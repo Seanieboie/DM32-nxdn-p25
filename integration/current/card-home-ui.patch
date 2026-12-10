@@ -24,10 +24,11 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -9078,4 +9078,4 @@
- 	TRN(SET_VALUE_STYLE_BUBBLE_GRAY, "Bubble Gray"), TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"),
--	TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"),
-+	TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"), TRX(SET_VALUE_STYLE_CARD_HOME, "Card Home"),
+@@ -9078,4 +9078,5 @@
+ 	TRN(SET_VALUE_STYLE_BUBBLE_BLUE, "Bubble Blue"), TRN(SET_VALUE_STYLE_BUBBLE_GRAY, "Bubble Gray"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"),
++	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"),
++	TRX(SET_VALUE_STYLE_CARD_HOME, "Mr513"),
  #endif
  };
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
@@ -44,13 +45,14 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -108,4 +108,6 @@
+@@ -108,5 +108,7 @@
  #if CONFIG_UI_BUBBLES
  static bool custom_ui_enabled(void);
  static bool cu_home(const radio_view_t *v, const ui_state_t *s);
  static bool cu_quick(const radio_view_t *v, const ui_state_t *s);
 +static bool card_home_enabled(void);
 +static bool card_home(const radio_view_t *v, const ui_state_t *s);
+ #if CONFIG_UI_BUBBLE_FONT
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
@@ -78,24 +80,24 @@ new file mode 100644
 +++ b/core/ui/card_home.inc
 @@ -0,0 +1,238 @@
 +// SPDX-License-Identifier: MIT
-+// Card Home: an optional Home layout for the DM-32UV fork — dark screen, teal/blue cards, big channel
++// Mr513: an optional Home layout for the DM-32UV fork — dark screen, dark green cards, big channel
 +// name, RX/TX frequency bars, target chips and an S-meter scale. Layout inspired by modern card-style
 +// radio screens; all drawing code here is original to this fork. No OpenDMR code or assets are used.
 +//
-+// Select it under Settings > Display > Visual style > Card Home. It only draws the single-watch Home
++// Select it under Settings > Display > Visual style > Mr513. It only draws the single-watch Home
 +// screen; menus, lists, Quick settings, dual watch, TX and every state cu_single_ok() rejects keep
 +// their existing screens. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
 +// that file's helpers (cu_bubble, cu_text, cu_single_ok, the render buffers).
 +
-+#define CH_BG		RGB565(4, 10, 14)	// near-black blue
-+#define CH_CARD		RGB565(10, 42, 66)	// deep blue card
-+#define CH_BAR		RGB565(8, 32, 52)	// frequency bar
-+#define CH_TEAL		RGB565(32, 199, 186)	// accents, RX
-+#define CH_TEAL_DK	RGB565(10, 92, 96)
-+#define CH_TEXT		RGB565(235, 248, 250)
-+#define CH_DIM		RGB565(140, 180, 196)
-+#define CH_LINE		RGB565(28, 84, 110)
-+#define CH_RX		RGB565(46, 220, 130)
++#define CH_BG		RGB565(6, 14, 8)	// near-black green
++#define CH_CARD		RGB565(34, 64, 42)	// dark green card
++#define CH_BAR		RGB565(24, 48, 32)	// frequency bar
++#define CH_TEAL		RGB565(72, 224, 110)	// accents, RX (bright green)
++#define CH_TEAL_DK	RGB565(28, 96, 52)
++#define CH_TEXT		RGB565(242, 250, 244)
++#define CH_DIM		RGB565(168, 196, 174)
++#define CH_LINE		RGB565(52, 96, 64)
++#define CH_RX		RGB565(64, 232, 116)
 +#define CH_TX		RGB565(255, 92, 92)
 +#define CH_AMBER	RGB565(245, 176, 65)
 +
