@@ -179,7 +179,7 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 new file mode 100644
 --- /dev/null
 +++ b/core/ui/card_home.inc
-@@ -0,0 +1,397 @@
+@@ -0,0 +1,407 @@
 +// SPDX-License-Identifier: MIT
 +// Mr513: an optional Home layout for the DM-32UV fork — dark screen, dark green cards, big channel
 +// name, RX/TX frequency bars, target chips and an S-meter scale. Layout inspired by modern card-style
@@ -258,7 +258,17 @@ new file mode 100644
 +	ui_col.line = CU_LINE;
 +	ui_col.focus = CU_SEL;
 +	ui_col.focus_fg = CU_INK;
-+	ui_col.strip_warn = CU_AMBER;
++	// Every remaining stock role follows too, so no fallback screen keeps a stock
++	// color: warnings/editing amber, idle/disabled the line color, privacy and RX
++	// the style's own, pills readable on their fills. TX red stays: it means TX.
++	ui_col.warn = CU_AMBER;
++	ui_col.idle = CU_LINE;
++	ui_col.priv = CU_SEL;
++	ui_col.rx = CU_RXC;
++	ui_col.pill_fg = CU_TAN;
++	ui_col.pill_dark_fg = CU_INK;
++	ui_col.strip_warn = (ui_style == UI_STYLE_BUBBLE_TAN || ui_style == UI_STYLE_BUBBLE_SKY) ?
++		RGB565(104, 55, 0) : CU_AMBER;
 +	ch_stock_themed = true;
 +}
 +
@@ -752,6 +762,145 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  		cu_meter(cx - CU_METER_W / 2, sq_y,
  			 receiving ? cu_rssi_segments(v->rssi_dbm, true) : 0, CU_RXC, CU_DIM);
  	}
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1022,15 +1022,49 @@
+ 	cu_pal();
+-	if (l->body != NULL || l->header != NULL || gfx_width() < 200 || gfx_height() < 300)
+-		return false;	// text pages and search results keep their own layout
+-	const ui_layout_t *L = &ui_layout;
+-	int w = gfx_width(), h = gfx_height();
+-	int top = CU_BODY_Y + 17, bot = h - CU_BAR_H - CU_STRIP_Y - CU_GAP;
+-	int rowh = 45, step = rowh + CU_GAP;
+-	int rows = (bot - top + CU_GAP) / step;
+-	if (rows < 1)
+-		rows = 1;
+-	gfx_clear(CU_BG);
+-	cu_strip(v, s, v->state, NULL);
++	if (gfx_width() < 200 || gfx_height() < 300)
++		return false;	// inset displays keep the stock layout, in the style's colors
++	const ui_layout_t *L = &ui_layout;
++	int w = gfx_width(), h = gfx_height();
++	int top = CU_BODY_Y + 17, bot = h - CU_BAR_H - CU_STRIP_Y - CU_GAP;
++	// A header line (the Find query) and a body text (a message, a confirm, an info
++	// page) draw as cards in the same palette, above the rows: no menu flips to the
++	// stock layout for having text in it. The body takes at most half the room when
++	// rows follow, all of it when none do, shortened with an ellipsis like stock.
++	int head_h = l->header != NULL ? 26 : 0;
++	int body_lines = 0, body_h = 0;
++	if (l->body != NULL) {
++		int room = bot - top - head_h;
++		int max_h = l->count ? room / 2 : room;
++		int max_lines = (max_h - 16) / L->small->h;
++		char *line = cu_buf.page.list.text;
++		for (const char *t = l->body; *t && body_lines < max_lines; body_lines++)
++			t = wrap_line(L->small, t, w - 28, line, sizeof cu_buf.page.list.text);
++		if (body_lines > 0)
++			body_h = body_lines * L->small->h + 16 + CU_GAP;
++	}
++	int rowh = 45, step = rowh + CU_GAP;
++	int rows = (bot - top - head_h - body_h + CU_GAP) / step;
++	if (rows < 1)
++		rows = 1;
++	gfx_clear(CU_BG);
++	cu_strip(v, s, v->state, NULL);
++	if (head_h) {
++		cu_bubble(CU_STRIP_X_PAD, top, w - 2 * CU_STRIP_X_PAD, head_h - CU_GAP, 9, CU_BOX);
++		cu_text(L->small, w / 2, top + (head_h - CU_GAP) / 2, l->header, CU_AMBER, CU_CENTER, w - 24);
++		top += head_h;
++	}
++	if (body_h) {
++		cu_bubble(CU_STRIP_X_PAD, top, w - 2 * CU_STRIP_X_PAD, body_h - CU_GAP, 11, CU_BOX);
++		char *line = cu_buf.page.list.text;
++		const char *t = l->body;
++		for (int i = 0; i < body_lines; i++) {
++			const char *next = wrap_line(L->small, t, w - 28, line, sizeof cu_buf.page.list.text);
++			if (i == body_lines - 1 && *next)
++				fit_end(L->small, t, w - 28, line, sizeof cu_buf.page.list.text);
++			gfx_text(L->small, 14, top + 8 + i * L->small->h, line, CU_TAN);
++			t = next;
++		}
++		top += body_h;
++	}
+ 
+ 	uint16_t first = l->top != NULL ? *l->top : 0;
+ 	if (l->focus < first)
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -898,4 +898,7 @@
+ int ui_draw_top(const radio_view_t *v, const ui_state_t *s, const char *prefix, const char *name)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	return draw_top_as(v, v->state, s, prefix, name, NULL);
+ }
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1314,3 +1314,6 @@
+ void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	int w = gfx_width(), h = gfx_height();
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5400,4 +5400,7 @@
+ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+ 	uint16_t *first, bool labels)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	const ui_layout_t *L = &ui_layout;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5540,4 +5540,7 @@
+ void ui_draw_volume(const radio_view_t *v, const ui_state_t *s)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width();
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5574,4 +5574,7 @@
+ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width();
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5596,4 +5596,7 @@
+ void ui_draw_emergency(const radio_view_t *v, const ui_state_t *s, uint32_t id, const char *name)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width();
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -6450,3 +6450,6 @@
+ void ui_draw_diag(const radio_view_t *v, uint32_t keys, int32_t enc_total, uint8_t first_line)
+ {
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++#endif
+ 	const ui_layout_t *L = &ui_layout;
 diff --git a/core/ui/cjk_font_data.c b/core/ui/cjk_font_data.c
 index 12ab86e..52981f8 100644
 --- a/core/ui/cjk_font_data.c
