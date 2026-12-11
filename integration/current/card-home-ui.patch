@@ -44,7 +44,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -108,5 +108,8 @@
+@@ -108,5 +108,9 @@
  #if CONFIG_UI_BUBBLES
  static bool custom_ui_enabled(void);
  static bool cu_home(const radio_view_t *v, const ui_state_t *s);
@@ -52,14 +52,16 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 +static bool card_home_enabled(void);
 +static bool card_home(const radio_view_t *v, const ui_state_t *s);
 +static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
++static void ch_theme_sync(void);
  #if CONFIG_UI_BUBBLE_FONT
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -4372,6 +4372,8 @@
+@@ -4372,6 +4372,9 @@
  void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
  {
  #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	ch_theme_sync();
 +	if (card_home_enabled() && card_home(v, s))
 +		return;
  	if (custom_ui_enabled() && cu_home(v, s))
@@ -68,10 +70,11 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -5062,6 +5067,8 @@
+@@ -5062,6 +5067,9 @@
  void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
  {
  #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && CONFIG_UI_BUBBLE_FONT
++	ch_theme_sync();
 +	if (card_home_enabled() && card_home_dual(v, s))
 +		return;
  	if (custom_ui_enabled() && cu_home_dual(v, s))
@@ -86,11 +89,97 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  #include "custom_ui.inc"
 +#include "card_home.inc"
  #endif
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -15,3 +15,3 @@
+ 
+-#define CU_BG		RGB565(0, 0, 0)
++#define CU_BG		cu_p.bg		// screen background (black, Mr513 dark green)
+ #define CU_ONCOL	RGB565(35, 35, 31)	// text on green and amber, in both palettes
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -50,3 +50,4 @@ static void cu_pal(void)
+ 	// Common colors. Each style supplies its own bubble and selection colors.
++	cu_p.bg = RGB565(0, 0, 0);
+ 	cu_p.box = RGB565(58, 58, 57);
+ 	cu_p.tan = RGB565(201, 191, 159);
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -136,5 +137,18 @@ static void cu_pal(void)
+ 		cu_p.sel = cu_p.heard = cu_p.tag_line = cu_p.tag_ink = cu_p.tan;
+ 		break;
++	case UI_STYLE_CARD_HOME:	// Mr513: dark green cards, bright green selection, white text
++		cu_p.bg = RGB565(6, 14, 8);
++		cu_p.box = RGB565(34, 64, 42);
++		cu_p.tan = cu_p.heard = RGB565(242, 250, 244);
++		cu_p.ink = RGB565(6, 14, 8);
++		cu_p.dim = RGB565(168, 196, 174);
++		cu_p.line = RGB565(52, 96, 64);
++		cu_p.sel = cu_p.tag_line = RGB565(72, 224, 110);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(64, 232, 116);
++		cu_p.rxink = cu_p.ink;
++		break;
+ 	default:
+ 		break;
+ 	}
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -38,3 +38,3 @@
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-typedef struct { color_t box, tan, ink, dim, line, sel, edit, heard, tag, tag_line, tag_ink, rx, rxink, sel_line; } cu_palette_t;
++typedef struct { color_t bg, box, tan, ink, dim, line, sel, edit, heard, tag, tag_line, tag_ink, rx, rxink, sel_line; } cu_palette_t;
+ typedef struct { char buf[64], l1[48], l2[48], up[64], call[24], rest[48], loc[40]; } cu_home_buf_t;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -362,8 +362,12 @@ void ui_theme_set(uint8_t theme)
+ 	accent_apply();
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && !CONFIG_UI_BUBBLE_FONT
+ 	if (custom_ui_enabled())
+ 		cu_compact_palette();
+ #endif
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	if (custom_ui_enabled() || card_home_enabled())
++		ch_theme_sync();
++#endif
+ }
+ 
+ uint8_t ui_theme_get(void) { return ui_theme; }
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5578,6 +5582,7 @@ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && CONFIG_UI_BUBBLE_FONT
+-	if (custom_ui_enabled() && cu_list(v, s, l))
++	ch_theme_sync();
++	if ((custom_ui_enabled() || card_home_enabled()) && cu_list(v, s, l))
+ 		return;
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -6452,6 +6457,7 @@ void ui_draw_quick(const radio_view_t *v, const ui_state_t *s)
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-	if (custom_ui_enabled() && cu_quick(v, s))
++	ch_theme_sync();
++	if ((custom_ui_enabled() || card_home_enabled()) && cu_quick(v, s))
+ 		return;
+ #endif
+ 	if (gfx_width() < 150)
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 new file mode 100644
 --- /dev/null
 +++ b/core/ui/card_home.inc
-@@ -0,0 +1,342 @@
+@@ -0,0 +1,372 @@
 +// SPDX-License-Identifier: MIT
 +// Mr513: an optional Home layout for the DM-32UV fork — dark screen, dark green cards, big channel
 +// name, RX/TX frequency bars, target chips and an S-meter scale. Layout inspired by modern card-style
@@ -98,9 +187,11 @@ new file mode 100644
 +//
 +// Select it under Settings > Display > Visual style > Mr513. It draws the Home screen single and
 +// dual watch, including while transmitting, so TX keeps the same cards and palette with a red TX
-+// badge and timer instead of reverting to the stock screen. Menus, lists, Quick settings and the
-+// states ch_ok() rejects (denied TX, trunk following, hotspot, scan, lock, entry...) keep their
-+// existing screens. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
++// badge and timer instead of reverting to the stock screen. Menus, lists and Quick settings draw
++// through the Bubble list/Quick screens with the Mr513 palette (cu_pal), and ch_theme_sync() puts
++// the same palette into the stock colors, so text pages and other fallback screens keep the theme
++// too; the same mechanism themes every Bubble variant. States ch_ok() rejects (denied TX, trunk
++// following, hotspot, scan, lock, entry...) keep their layouts, in the style's colors. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
 +// that file's helpers (cu_bubble, cu_text, cu_single_ok, the render buffers).
 +
 +#define CH_BG		RGB565(6, 14, 8)	// near-black green
@@ -125,6 +216,7 @@ new file mode 100644
 +static void ch_palette(void)
 +{
 +	cu_pal();
++	cu_p.bg = CH_BG;
 +	cu_p.box = CH_CARD;
 +	cu_p.tan = CH_TEXT;
 +	cu_p.ink = CH_BG;
@@ -138,6 +230,33 @@ new file mode 100644
 +	cu_p.tag_line = CH_TEAL;
 +	cu_p.tag_ink = CH_TEXT;
 +	cu_p.sel_line = 0;
++}
++
++// Theme throughout: whichever Bubble-family style (Bubble variants or Mr513) is selected, its
++// palette also drives the stock colors, so screens the card/bubble layouts do not draw (text
++// pages, entry, lock, scan...) keep the style's colors instead of reverting to stock. Leaving
++// the family restores the theme colors. Called from ui_theme_set and the home/list/Quick draws.
++static bool ch_stock_themed;
++
++static void ch_theme_sync(void)
++{
++	if (!custom_ui_enabled() && !card_home_enabled()) {
++		if (ch_stock_themed) {
++			ch_stock_themed = false;
++			ui_theme_set(ui_theme);
++		}
++		return;
++	}
++	cu_pal();
++	ui_col.bg = CU_BG;
++	ui_col.hint_bg = ui_col.strip_bg = CU_BOX;
++	ui_col.fg = ui_col.chnum = CU_TAN;
++	ui_col.dim = CU_DIM;
++	ui_col.line = CU_LINE;
++	ui_col.focus = CU_SEL;
++	ui_col.focus_fg = CU_INK;
++	ui_col.strip_warn = CU_AMBER;
++	ch_stock_themed = true;
 +}
 +
 +// cu_single_ok(), except transmitting (RS_TX) is drawn in this style too; a denied TX
