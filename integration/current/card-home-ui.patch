@@ -179,7 +179,7 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 new file mode 100644
 --- /dev/null
 +++ b/core/ui/card_home.inc
-@@ -0,0 +1,373 @@
+@@ -0,0 +1,397 @@
 +// SPDX-License-Identifier: MIT
 +// Mr513: an optional Home layout for the DM-32UV fork — dark screen, dark green cards, big channel
 +// name, RX/TX frequency bars, target chips and an S-meter scale. Layout inspired by modern card-style
@@ -191,7 +191,9 @@ new file mode 100644
 +// through the Bubble list/Quick screens with the Mr513 palette (cu_pal), and ch_theme_sync() puts
 +// the same palette into the stock colors, so text pages and other fallback screens keep the theme
 +// too; the same mechanism themes every Bubble variant. Locked keys draw here too (LOCK in the strip, unlock hint in the
-+// bottom bar), so locking never drops the theme. States ch_ok() rejects (denied TX, trunk
++// bottom bar), so locking never drops the theme. Large text draws here too, bigger: the
++// name stays at the largest face, everything under it steps up a face, and the chips row
++// and S-meter scale numbers are dropped to make room (detail stays in the bottom bar). States ch_ok() rejects (denied TX, trunk
 +// following, hotspot, scan, entry...) keep their layouts, in the style's colors. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
 +// that file's helpers (cu_bubble, cu_text, cu_single_ok, the render buffers).
 +
@@ -265,7 +267,7 @@ new file mode 100644
 +static bool ch_ok(const radio_view_t *v, const ui_state_t *s)
 +{
 +	if (v->hotspot || v->am_unavailable || v->bcast || v->state > RS_TX || s->dmr_off ||
-+	    s->scanning || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
++	    s->scanning || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
 +		return false;
 +#if CONFIG_DMR
 +	if (v->ch.mode == RADIO_MODE_DMR &&
@@ -333,6 +335,7 @@ new file mode 100644
 +	bool receiving = v->state == RS_RX;
 +	bool transmitting = v->state == RS_TX;
 +	bool analog = v->ch.mode == RADIO_MODE_FM;
++	bool lg = s->large_text;	// large text: step secondary text up a face, trim rows
 +	cu_home_buf_t *frame = &cu_buf.page.home;
 +	frame->call[0] = frame->rest[0] = frame->loc[0] = frame->l1[0] = frame->l2[0] = 0;
 +	sbuf_t b;
@@ -391,13 +394,13 @@ new file mode 100644
 +	int y = CU_BODY_Y;
 +
 +	// Zone (left) and mode (right)
-+	cu_text(L->tiny, x0 + bw - 4, y + 8, mode_word(v), CH_TEAL, CU_RIGHT, bw / 3);
-+	cu_text(L->tiny, x0 + 4, y + 8, v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name,
++	cu_text_px(lg ? 19 : 15, x0 + bw - 4, y + (lg ? 10 : 8), mode_word(v), CH_TEAL, CU_RIGHT, bw / 3);
++	cu_text_px(lg ? 19 : 15, x0 + 4, y + (lg ? 10 : 8), v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name,
 +		CH_DIM, CU_LEFT, bw * 2 / 3);
-+	y += 18;
++	y += lg ? 22 : 18;
 +
 +	// Name card: channel name (or caller on RX) large, target under it
-+	int card_h = 66;
++	int card_h = lg ? 84 : 66;
 +	cu_bubble(x0, y, bw, card_h, 10, CH_CARD);
 +	gfx_fill(x0, y + card_h - 3, bw, 3, transmitting ? CH_TX : rx ? CH_RX : s->locked ? CH_AMBER : CH_TEAL_DK);
 +	if (v->vfo) {
@@ -406,21 +409,24 @@ new file mode 100644
 +	} else
 +		str_copy(frame->buf, sizeof frame->buf, v->ch.name);
 +	cu_upper(frame->up, sizeof frame->up, frame->buf);
-+	cu_text_px(40, cx, y + 26, rx && frame->call[0] ? frame->call : frame->up,
++	cu_text_px(40, cx, y + (lg ? 30 : 26), rx && frame->call[0] ? frame->call : frame->up,
 +		   transmitting ? CH_TX : rx ? CH_RX : CH_TEXT, CU_CENTER, inner);
 +	if (frame->l1[0])
-+		cu_text(L->small, cx, y + 52, frame->l1, CH_DIM, CU_CENTER, inner);
++		if (lg)
++			cu_text_px(31, cx, y + 66, frame->l1, CH_DIM, CU_CENTER, inner);
++		else
++			cu_text(L->small, cx, y + 52, frame->l1, CH_DIM, CU_CENTER, inner);
 +	y += card_h + CU_GAP;
 +
 +	// RX and TX frequency bars
 +	for (int i = 0; i < 2; i++) {
 +		bool txbar = i == 1;
 +		uint32_t hz = txbar ? v->ch.tx_hz : v->ch.rx_hz;
-+		int bh = 34;
++		int bh = lg ? 44 : 34;
 +		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
 +		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? CH_TX : CH_TEAL);
-+		cu_text(L->tiny, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
-+			txbar ? CH_TX : CH_TEAL, CU_LEFT, 30);
++		cu_text_px(lg ? 19 : 15, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
++			txbar ? CH_TX : CH_TEAL, CU_LEFT, 34);
 +		sb_init(&b, frame->buf, sizeof frame->buf);
 +		if (txbar && (v->ch.rx_only || v->am || !hz))
 +			sb_str(&b, "RX only");
@@ -428,22 +434,24 @@ new file mode 100644
 +			sb_freq(&b, hz);
 +			sb_str(&b, " MHz");
 +		}
-+		cu_text_px(31, x0 + bw - 12, y + bh / 2, frame->buf,
++		cu_text_px(lg ? 40 : 31, x0 + bw - 12, y + bh / 2, frame->buf,
 +			   txbar && transmitting ? CH_TX : CH_TEXT, CU_RIGHT, bw - 60);
 +		y += bh + CU_GAP;
 +	}
 +
-+	// Chips: detail (TS/CC, NAC, RAN...) and channel number
-+	if (frame->l2[0])
++	// Chips: detail (TS/CC, NAC, RAN...) and channel number; large text drops the row
++	// (the detail is in the bottom bar, the channel number moves to the meter row)
++	if (!lg && frame->l2[0])
 +		ch_chip(x0, y, 26, frame->l2, CH_TEAL_DK, CH_TEXT, bw / 2);
-+	if (!v->vfo) {
++	if (!lg && !v->vfo) {
 +		sb_init(&b, frame->buf, sizeof frame->buf);
 +		sb_str(&b, "CH ");
 +		sb_u32(&b, v->channel_number, 1);
 +		int tw = cu_tw(L->small, frame->buf) + 16;
 +		ch_chip(x0 + bw - tw, y, 26, frame->buf, CH_BAR, CH_DIM, bw / 2);
 +	}
-+	y += 26 + CU_GAP + 2;
++	if (!lg)
++		y += 26 + CU_GAP + 2;
 +
 +	// S-meter: label, segmented bar, 1-9 +20 +40 scale
 +	int su = receiving ? ch_s_units(v->rssi_dbm) : 0;
@@ -458,8 +466,18 @@ new file mode 100644
 +		sb_str(&b, " +");
 +		sb_u32(&b, (uint32_t)(v->rssi_dbm + 73), 1);
 +	}
-+	cu_text(L->small, x0 + 4, y + 8, frame->buf,
-+		transmitting ? CH_TX : receiving ? CH_RX : CH_DIM, CU_LEFT, 70);
++	if (lg)
++		cu_text_px(19, x0 + 4, y + 8, frame->buf,
++			   transmitting ? CH_TX : receiving ? CH_RX : CH_DIM, CU_LEFT, 70);
++	else
++		cu_text(L->small, x0 + 4, y + 8, frame->buf,
++			transmitting ? CH_TX : receiving ? CH_RX : CH_DIM, CU_LEFT, 70);
++	if (lg && !v->vfo) {
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		sb_str(&b, "CH ");
++		sb_u32(&b, v->channel_number, 1);
++		cu_text_px(19, x0 + bw - 4, y + 26, frame->buf, CH_DIM, CU_RIGHT, bw / 3);
++	}
 +	int mx = x0 + 64, mw = bw - 68, segs = 24;
 +	// -127 dBm (S0) to -33 dBm (S9+40)
 +	int lit = 0;
@@ -473,10 +491,10 @@ new file mode 100644
 +	for (int i = 0; i < segs; i++) {
 +		int sx = mx + i * mw / segs, sw = mw / segs - 2;
 +		color_t c = i < segs * 2 / 3 ? CH_TEAL : i < segs * 5 / 6 ? CH_RX : CH_AMBER;
-+		cu_bubble(sx, y, sw, 14, 2, transmitting ? CH_TX : i < lit ? c : CH_LINE);
++		cu_bubble(sx, y, sw, lg ? 16 : 14, 2, transmitting ? CH_TX : i < lit ? c : CH_LINE);
 +	}
 +	static const char *const scale[] = { "1", "3", "5", "7", "9", "+20", "+40" };
-+	for (int i = 0; i < 7; i++) {
++	for (int i = 0; !lg && i < 7; i++) {
 +		// S1..S9 sit at 6/94..54/94 of the bar, +20 at 74/94, +40 at the end
 +		int num = i < 5 ? 6 + i * 12 : i == 5 ? 74 : 94;
 +		int sx = mx + num * mw / 94;
@@ -504,7 +522,10 @@ new file mode 100644
 +			sb_str(&b, "   ");
 +			sb_str(&b, frame->l2);
 +		}
-+		cu_text(L->small, cx, by + CU_BAR_H / 2, frame->buf, CH_TEXT, CU_CENTER, inner);
++		if (lg)
++			cu_text_px(19, cx, by + CU_BAR_H / 2, frame->buf, CH_TEXT, CU_CENTER, inner);
++		else
++			cu_text(L->small, cx, by + CU_BAR_H / 2, frame->buf, CH_TEXT, CU_CENTER, inner);
 +	}
 +	ui_draw_banner(s);
 +	return true;
@@ -516,7 +537,7 @@ new file mode 100644
 +// except RS_TX is drawn here instead of reverting to the stock dual screen.
 +static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, const ui_state_t *s)
 +{
-+	if (s->home_compact_dual || s->large_text || s->entry || s->scanning ||
++	if (s->home_compact_dual || s->entry || s->scanning ||
 +	    v->state > RS_TX || v->temporary || board_hwopt_pending() ||
 +	    gfx_width() < 200 || gfx_height() < 300)
 +		return false;
@@ -544,7 +565,10 @@ new file mode 100644
 +		sb_str(&b, mode_word(v));
 +		sb_str(&b, "   ");
 +		sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
-+		cu_text(ui_layout.small, w / 2, by + CU_BAR_H / 2, frame->buf, CH_TX, CU_CENTER, bw - 24);
++		if (s->large_text)
++			cu_text_px(19, w / 2, by + CU_BAR_H / 2, frame->buf, CH_TX, CU_CENTER, bw - 24);
++		else
++			cu_text(ui_layout.small, w / 2, by + CU_BAR_H / 2, frame->buf, CH_TX, CU_CENTER, bw - 24);
 +		ui_draw_banner(s);
 +		return true;
 +	}
@@ -574,6 +598,160 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 -	    s->scanning || s->locked || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
 +	    s->scanning || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
  		return false;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -397,13 +397,16 @@ static void cu_bottom(const ui_state_t *s, const char *hint, bool always)
+ 		return;
+ 	const font_t *font = ui_layout.tiny;
+ 	int width = gfx_width();
+-	if (cu_tw(font, hint) > width - 24) {
++	if (!s->large_text && cu_tw(font, hint) > width - 24) {
+ 		ui_draw_hint(hint, false);
+ 		return;
+ 	}
+ 	int y = gfx_height() - CU_BAR_H - CU_STRIP_Y;
+ 	cu_bubble(CU_STRIP_X_PAD, y, width - 2 * CU_STRIP_X_PAD, CU_BAR_H, 9, CU_BOX);
+-	cu_text(font, width / 2, y + CU_BAR_H / 2, hint, CU_TAN, CU_CENTER, width - 24);
++	if (s->large_text)	// large text: the hint (lock included) steps up a face, shrinking to fit
++		cu_text_px(19, width / 2, y + CU_BAR_H / 2, hint, CU_TAN, CU_CENTER, width - 24);
++	else
++		cu_text(font, width / 2, y + CU_BAR_H / 2, hint, CU_TAN, CU_CENTER, width - 24);
+ }
+ 
+ #if CONFIG_UI_BUBBLE_FONT
+@@ -589,7 +592,7 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ 	const ui_dual_pane_t *p = &s->dual.pane[i];
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width(), x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD;
+-	bool sel = s->dual.sel == i, rx = p->rx;
++	bool sel = s->dual.sel == i, rx = p->rx, lg = s->large_text;
+ 	color_t main = rx ? CU_RXC : CU_TAN;
+ 	cu_bubble(x0, y, bw, ph, 10, CU_BOX);
+ 
+@@ -614,14 +617,15 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ 	sbuf_t b;
+ 	// The zone, and the channel's mode at the right of the same line
+ 	const char *pm = p->am ? "AM" : ui_mode_name(p->mode);
+-	int mw = cu_text(L->tiny, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
+-	cu_text(L->tiny, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
++	int mw = cu_text_px(lg ? 19 : 15, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
++	cu_text_px(lg ? 19 : 15, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
+ 		CU_TAN, CU_CENTER, tw_max - 2 * (mw + 8));
+ 	// Name (a VFO shows its frequency, or the digits being typed)
+ 	dual_name(s, i, frame->buf, sizeof frame->buf);
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 	const font_t *nf[] = { L->large, L->medium, L->small };
+-	cu_text(cu_font_for(nf, 3, frame->up, tw_max), tx0, y + 36, frame->up, main, CU_LEFT, tw_max);
++	// Large text: the name never drops below the medium face, and sits lower in the pane
++	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 40 : 36), frame->up, main, CU_LEFT, tw_max);
+ 	// What PTT talks to and the channel's settings, or the caller while a call comes in
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+ 	if (rx) {
+@@ -636,22 +640,26 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ 		sb_str(&b, p->detail);
+ 	}
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+-	cu_text(L->small, tx0, y + 66, frame->up, main, CU_LEFT, tw_max);
++	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
++		cu_text_px(31, tx0, y + 80, frame->up, main, CU_LEFT, tw_max - CU_METER_W - 8);
++	else
++		cu_text(L->small, tx0, y + 66, frame->up, main, CU_LEFT, tw_max);
+ 	// Frequency, and the level
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+ 	sb_freq(&b, p->rx_hz);
+-	cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - CU_METER_W - 8);
++	if (!lg)
++		cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - CU_METER_W - 8);
+ 	// The meter has its own place at the right and is always drawn
+ 	int mx = x0 + bw - 8 - CU_METER_W;
+ 	if (rx)
+-		cu_meter(mx, y + 87, cu_rssi_segments(p->rssi_dbm, true), CU_RXC, CU_DIM);
++		cu_meter(mx, y + (lg ? 92 : 87), cu_rssi_segments(p->rssi_dbm, true), CU_RXC, CU_DIM);
+ 	else
+-		cu_meter(mx, y + 87, 0, CU_DIM, CU_DIM);
++		cu_meter(mx, y + (lg ? 92 : 87), 0, CU_DIM, CU_DIM);
+ }
+ 
+ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+-	if (s->home_compact_dual || s->large_text || s->entry || s->scanning ||
++	if (s->home_compact_dual || s->entry || s->scanning ||
+ 	    v->state >= RS_TX || v->temporary || board_hwopt_pending())
+ 		return false;
+ 	cu_pal();
+@@ -784,7 +792,7 @@ static void cu_heard(const radio_view_t *v, const ui_state_t *s, int y, int rows
+ static bool cu_single_ok(const radio_view_t *v, const ui_state_t *s)
+ {
+ 	if (v->hotspot || v->am_unavailable || v->bcast || v->state >= RS_TX || s->dmr_off ||
+-	    s->scanning || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
++	    s->scanning || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
+ 		return false;
+ #if CONFIG_DMR
+ 	if (v->ch.mode == RADIO_MODE_DMR &&
+@@ -826,6 +834,7 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 	int w = gfx_width(), h = gfx_height();
+ 	bool receiving = v->state == RS_RX;
+ 	bool analog = v->ch.mode == RADIO_MODE_FM;
++	bool lg = s->large_text;
+ 	cu_home_buf_t *frame = &cu_buf.page.home;
+ 	frame->call[0] = frame->rest[0] = frame->loc[0] = 0;
+ 	sbuf_t b;
+@@ -892,15 +901,15 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 
+ 	gfx_clear(CU_BG);
+ 	cu_strip(v, s, v->state, NULL);
+-	int heard_rows = 4, heard_h = heard_rows * (L->small->h + 2);
++	int heard_rows = lg ? 2 : 4, heard_h = heard_rows * (L->small->h + 2);
+ 	int bar_y = h - CU_BAR_H - CU_STRIP_Y;
+ 	int heard_y = bar_y - CU_GAP - heard_h;
+ 	int my = CU_BODY_Y, mh = heard_y - CU_GAP - my, mw = w - 2 * CU_STRIP_X_PAD;
+ 	int mx = CU_STRIP_X_PAD, cx = w / 2, inner = mw - 24;
+ 	cu_bubble(mx, my, mw, mh, 10, CU_BOX);
+ 	{	// The zone, and the channel's mode at the right of the same line
+-		int mwid = cu_text(L->tiny, mx + mw - 12, my + 10, mode_word(v), CU_TAN, CU_RIGHT, inner / 3);
+-		cu_text(L->tiny, cx, my + 10, v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name, CU_TAN, CU_CENTER,
++		int mwid = cu_text_px(lg ? 19 : 15, mx + mw - 12, my + 10, mode_word(v), CU_TAN, CU_RIGHT, inner / 3);
++		cu_text_px(lg ? 19 : 15, cx, my + 10, v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name, CU_TAN, CU_CENTER,
+ 			inner - 2 * (mwid + 8));
+ 	}
+ 
+@@ -934,7 +943,7 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 		}
+ #endif
+ 		if (frame->up[0]) {
+-			cu_text(L->small, cx, my + 88, frame->up, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 88, frame->up, CU_TAN, CU_CENTER, inner);
+ 			sb_init(&b, frame->buf, sizeof frame->buf);
+ 			sb_str(&b, frame->l1);
+ 			if (frame->l2[0]) {
+@@ -942,19 +951,19 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 				sb_str(&b, frame->l2);
+ 			}
+ 			if (frame->loc[0]) {
+-				cu_text(L->small, cx, my + 105, frame->loc, CU_TAN, CU_CENTER, inner);
+-				cu_text(L->small, cx, my + 122, frame->buf, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 105, frame->loc, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 122, frame->buf, CU_TAN, CU_CENTER, inner);
+ 			} else
+-				cu_text(L->small, cx, my + 122, frame->buf, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 122, frame->buf, CU_TAN, CU_CENTER, inner);
+ 		} else {
+-			cu_text(L->small, cx, my + 98, frame->l1, CU_TAN, CU_CENTER, inner);
+-			cu_text(L->small, cx, my + 122, frame->l2, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 98, frame->l1, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 122, frame->l2, CU_TAN, CU_CENTER, inner);
+ 		}
+ 		cu_meter(cx - CU_METER_W / 2, sq_y, cu_rssi_segments(v->rssi_dbm, true), CU_RXC, CU_DIM);
+ 	} else {
+ 		cu_text_px(40, cx, my + 48, frame->up, rx ? CU_RXC : CU_TAN, CU_CENTER, inner);
+-		cu_text(L->small, cx, my + 88, frame->l1, CU_TAN, CU_CENTER, inner);
+-		cu_text(L->small, cx, my + 118, frame->buf, CU_TAN, CU_CENTER, inner);
++		cu_text_px(lg ? 19 : 15, cx, my + 88, frame->l1, CU_TAN, CU_CENTER, inner);
++		cu_text_px(lg ? 19 : 15, cx, my + 118, frame->buf, CU_TAN, CU_CENTER, inner);
+ 		cu_meter(cx - CU_METER_W / 2, sq_y,
+ 			 receiving ? cu_rssi_segments(v->rssi_dbm, true) : 0, CU_RXC, CU_DIM);
+ 	}
 diff --git a/core/ui/cjk_font_data.c b/core/ui/cjk_font_data.c
 index 12ab86e..52981f8 100644
 --- a/core/ui/cjk_font_data.c
