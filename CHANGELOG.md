@@ -21,7 +21,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Build #17 — December 11, 2026
+## Build #19 — December 11, 2026
 
 - **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
   scale numbers) now appears in all display styles, each in its own colors:
@@ -75,7 +75,7 @@ Status: built green; not yet flashed or tested on a radio.
   unlock gesture are unchanged.
 
 Status: built green; not yet flashed or tested on a radio. (Builds #7 and
-#8 are both included in build #17.)
+#8 are both included in build #19.)
 
 ## Build #6 — December 10, 2026
 
@@ -112,14 +112,14 @@ Status: flashed and tested on a radio; home screen confirmed working.
 - Information-dense screens — trunk following, scan, entry,
   emergency/withheld calls, monitor scan — keep their stock layout, drawn
   in the selected style's colors. Hotspot, denied TX, and compact dual
-  draw in cards as of build #17.
+  draw in cards as of build #19.
 - The Night, High-contrast, and Black-orange themes deliberately override
   display styles on home and menus alike, so nothing flips between them.
 - No clock in the Mr513 top bar; the strip shows state, mode, signal, and
   battery.
 - Pre-existing upstream display quirk, not caused by Mr513 and not yet
   fixed: garbled overlapping text on some AM/APRS channel cards. (P25
-  trunk channels showing "NAC 000" while searching is fixed in build #17:
+  trunk channels showing "NAC 000" while searching is fixed in build #19:
   it reads "NAC ---" until the control channel's NAC is decoded.)
 - On stock-layout home screens, the new S-meter row may cover the lowest
   last-heard line.
