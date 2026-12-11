@@ -179,7 +179,7 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 new file mode 100644
 --- /dev/null
 +++ b/core/ui/card_home.inc
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,373 @@
 +// SPDX-License-Identifier: MIT
 +// Mr513: an optional Home layout for the DM-32UV fork — dark screen, dark green cards, big channel
 +// name, RX/TX frequency bars, target chips and an S-meter scale. Layout inspired by modern card-style
@@ -190,8 +190,9 @@ new file mode 100644
 +// badge and timer instead of reverting to the stock screen. Menus, lists and Quick settings draw
 +// through the Bubble list/Quick screens with the Mr513 palette (cu_pal), and ch_theme_sync() puts
 +// the same palette into the stock colors, so text pages and other fallback screens keep the theme
-+// too; the same mechanism themes every Bubble variant. States ch_ok() rejects (denied TX, trunk
-+// following, hotspot, scan, lock, entry...) keep their layouts, in the style's colors. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
++// too; the same mechanism themes every Bubble variant. Locked keys draw here too (LOCK in the strip, unlock hint in the
++// bottom bar), so locking never drops the theme. States ch_ok() rejects (denied TX, trunk
++// following, hotspot, scan, entry...) keep their layouts, in the style's colors. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
 +// that file's helpers (cu_bubble, cu_text, cu_single_ok, the render buffers).
 +
 +#define CH_BG		RGB565(6, 14, 8)	// near-black green
@@ -234,7 +235,7 @@ new file mode 100644
 +
 +// Theme throughout: whichever Bubble-family style (Bubble variants or Mr513) is selected, its
 +// palette also drives the stock colors, so screens the card/bubble layouts do not draw (text
-+// pages, entry, lock, scan...) keep the style's colors instead of reverting to stock. Leaving
++// pages, entry, scan...) keep the style's colors instead of reverting to stock. Leaving
 +// the family restores the theme colors. Called from ui_theme_set and the home/list/Quick draws.
 +static bool ch_stock_themed;
 +
@@ -264,7 +265,7 @@ new file mode 100644
 +static bool ch_ok(const radio_view_t *v, const ui_state_t *s)
 +{
 +	if (v->hotspot || v->am_unavailable || v->bcast || v->state > RS_TX || s->dmr_off ||
-+	    s->scanning || s->locked || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
++	    s->scanning || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
 +		return false;
 +#if CONFIG_DMR
 +	if (v->ch.mode == RADIO_MODE_DMR &&
@@ -398,7 +399,7 @@ new file mode 100644
 +	// Name card: channel name (or caller on RX) large, target under it
 +	int card_h = 66;
 +	cu_bubble(x0, y, bw, card_h, 10, CH_CARD);
-+	gfx_fill(x0, y + card_h - 3, bw, 3, transmitting ? CH_TX : rx ? CH_RX : CH_TEAL_DK);
++	gfx_fill(x0, y + card_h - 3, bw, 3, transmitting ? CH_TX : rx ? CH_RX : s->locked ? CH_AMBER : CH_TEAL_DK);
 +	if (v->vfo) {
 +		sb_init(&b, frame->buf, sizeof frame->buf);
 +		sb_freq(&b, v->ch.rx_hz);
@@ -483,7 +484,7 @@ new file mode 100644
 +	}
 +
 +	// Bottom bar: mode, power, detail — or the hint/toast when there is one
-+	if (s->toast != NULL || s->hints) {
++	if (s->toast != NULL || s->hints || s->locked) {
 +		cu_bottom(s, home_hint(v, s), false);
 +	} else {
 +		int by = h - CU_BAR_H - CU_STRIP_Y;
@@ -515,7 +516,7 @@ new file mode 100644
 +// except RS_TX is drawn here instead of reverting to the stock dual screen.
 +static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, const ui_state_t *s)
 +{
-+	if (s->home_compact_dual || s->large_text || s->entry || s->locked || s->scanning ||
++	if (s->home_compact_dual || s->large_text || s->entry || s->scanning ||
 +	    v->state > RS_TX || v->temporary || board_hwopt_pending() ||
 +	    gfx_width() < 200 || gfx_height() < 300)
 +		return false;
@@ -553,6 +554,26 @@ new file mode 100644
 +}
 +#endif
 
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -652,5 +652,5 @@
+ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+-	if (s->home_compact_dual || s->large_text || s->entry || s->locked || s->scanning ||
++	if (s->home_compact_dual || s->large_text || s->entry || s->scanning ||
+ 	    v->state >= RS_TX || v->temporary || board_hwopt_pending())
+ 		return false;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -784,5 +784,5 @@
+ static bool cu_single_ok(const radio_view_t *v, const ui_state_t *s)
+ {
+ 	if (v->hotspot || v->am_unavailable || v->bcast || v->state >= RS_TX || s->dmr_off ||
+-	    s->scanning || s->locked || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
++	    s->scanning || s->large_text || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
+ 		return false;
 diff --git a/core/ui/cjk_font_data.c b/core/ui/cjk_font_data.c
 index 12ab86e..52981f8 100644
 --- a/core/ui/cjk_font_data.c
