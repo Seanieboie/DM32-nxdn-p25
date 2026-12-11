@@ -21,6 +21,45 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Build #12 — December 11, 2026
+
+- **Build fix.** Builds #10 and #11 failed before compiling: two patch hunks
+  no longer matched the source they apply to (the splash screen had gained a
+  block, and a forward-declaration hunk's context had been changed by an
+  earlier hunk in the same patch). Both fixed; the whole patch now applies
+  cleanly against a reconstruction of the exact tree it applies to in CI.
+- **P25 NAC readout.** A NAC that is not decoded yet showed as "NAC 000"; it
+  now shows "NAC ---", and the take-every-NAC value shows "NAC ANY" instead
+  of F7E.
+- **Dual watch.** Bubble dual watch now has the same display-size guard as
+  Mr513; the S label is dropped from dual panes so the frequency is no
+  longer truncated; the TX badge moved off the zone/mode line to the foot of
+  the A/B tag. Compact dual ("Hide second watch pane") draws in cards: the
+  selected pane big, the other watch a slim card at the bottom.
+- **Denied TX and hotspot in cards.** A denied transmit keeps the card
+  layout (amber, reason shown) in Mr513 and Bubble, single and dual, and
+  the hotspot screen draws as cards in the selected style.
+- **Toast and banner.** Toasts draw in the card bottom bar instead of the
+  stock full-width bar; the banner box is inset like the cards.
+- **Menu labels and dimming.** The Default style was mislabeled "Bubble
+  Pink" and the Dark theme "Pink"; both fixed. Visual style dims with an
+  explanation when a theme (Night, High contrast, Black/orange) overrides
+  it; Home text color dims in Bubble/Mr513, which set their own home
+  colors; Send position dims and points to Tools > APRS. The voice-prompts
+  row is hidden (not in this build), and the Hotspot and USB network
+  entries are back in Tools.
+- **About** now shows the build preset (full / multimode / dmr-fm / custom).
+
+Status: building at time of writing; not yet flashed or tested on a radio.
+Includes everything from builds #7–#10.
+
+## Build #11 — December 11, 2026
+
+- Changelog only; no firmware change.
+
+Status: failed the same way as build #10 (the patch had not been fixed yet);
+never produced an image.
+
 ## Build #10 — December 11, 2026
 
 - **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
@@ -33,7 +72,7 @@ Newest first.
   transmitting, single and dual, with red accents and the TX timer — the
   same treatment Mr513 already had.
 
-Status: building at time of writing; not yet flashed or tested on a radio.
+Status: failed to build (patch did not apply; see build #12); never produced an image.
 
 ## Build #9 — December 11, 2026
 
@@ -45,7 +84,7 @@ Status: building at time of writing; not yet flashed or tested on a radio.
 - Fallback screens (scan, entry, trunk following, denied TX, and similar)
   keep their stock layout but now use the selected style's full color set.
 
-Status: superseded by build #10 before flashing; not tested on a radio.
+Status: superseded by later builds before flashing; not tested on a radio.
 
 ## Build #8 — December 10, 2026
 
@@ -65,7 +104,7 @@ Status: built green; not yet flashed or tested on a radio.
   unlock gesture are unchanged.
 
 Status: built green; not yet flashed or tested on a radio. (Builds #7 and
-#8 are both included in build #10.)
+#8 are both included in build #12.)
 
 ## Build #6 — December 10, 2026
 
@@ -99,16 +138,18 @@ Status: flashed and tested on a radio; home screen confirmed working.
 
 ## Known issues
 
-- Information-dense screens — hotspot, trunk following, scan, entry, denied
-  TX, emergency/withheld calls, monitor scan, compact dual — keep their
-  stock layout, drawn in the selected style's colors.
+- Information-dense screens — trunk following, scan, entry,
+  emergency/withheld calls, monitor scan — keep their stock layout, drawn
+  in the selected style's colors. Hotspot, denied TX, and compact dual
+  draw in cards as of build #12.
 - The Night, High-contrast, and Black-orange themes deliberately override
   display styles on home and menus alike, so nothing flips between them.
 - No clock in the Mr513 top bar; the strip shows state, mode, signal, and
   battery.
-- Pre-existing upstream display quirks, not caused by Mr513 and not yet
-  fixed: garbled overlapping text on some AM/APRS channel cards, and P25
-  trunk channels showing "NAC 000" while searching for a control channel.
+- Pre-existing upstream display quirk, not caused by Mr513 and not yet
+  fixed: garbled overlapping text on some AM/APRS channel cards. (P25
+  trunk channels showing "NAC 000" while searching is fixed in build #12:
+  it reads "NAC ---" until the control channel's NAC is decoded.)
 - On stock-layout home screens, the new S-meter row may cover the lowest
   last-heard line.
 - Small/inset displays keep the stock layout in style colors; the DM-32UV's
