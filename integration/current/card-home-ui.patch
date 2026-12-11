@@ -2355,3 +2355,41 @@ index 01b6c58..7a214e5 100644
  		color_t c = i < 16 ? ui_col.focus : i < 20 ? ui_col.rx : ui_col.warn;
  		if (i < lit24)
  			gfx_fill(sx, y, sw, h, c);
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index b6703b1..30929a9 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7944,7 +7944,7 @@ static bool tool_shown(uint16_t i)
+ 	}
+ 	if (i == T_SATELLITE)
+ 		return CONFIG_SATELLITE_TLE;
+-	if (i == T_SFR)
++	if (i == T_HOTSPOT || i == T_USB_NET || i == T_SFR)
+ 		return false;
+ 	if (i == T_RSSI_GRAPH)
+ 		return CONFIG_RSSI_GRAPH;
+@@ -9354,6 +9354,7 @@ static const set_item_t s_sound[] = {
+ 	TOGGLE(TRN(SET_LABEL_TX_DENIED_TONE, "TX denied tone"), "refused", UI_SET_TX_DENY_TONE),
+ 	TOGGLE(TRN(SET_LABEL_SCAN_STOP_TONE, "Scan stop tone"), NULL, UI_SET_SCAN_TONE),
+ 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
++	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
+ 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message / alert tones"), NULL, UI_SET_MESSAGE_TONE),
+ #if CONFIG_VIBRATE
+ 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
+@@ -10059,8 +10060,6 @@ static const char *set_why_not(const set_item_t *s)
+ 			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
+ 		return NULL;
+ 	}
+-	case UI_SET_POS_SEND_S:
+-		return tr(TRX(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS"));
+ 	case UI_SET_THEME:
+ 	case UI_SET_ACCENT:
+ 	case UI_SET_HOME_TEXT_COLOR:
+@@ -10115,6 +10114,7 @@ static const char *set_why_not(const set_item_t *s)
+ 			TR(SET_WHY_PICK_KEY_TYPE_FIRST, "Pick a key type first") : NULL;
+ 	case UI_SET_GPS:
+ 	case UI_SET_POS_FORMAT:
++	case UI_SET_POS_SEND_S:
+ 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+ 	case UI_SET_POS_DMR_CALLS:
+ 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
