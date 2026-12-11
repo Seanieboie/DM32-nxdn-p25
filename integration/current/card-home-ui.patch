@@ -2439,7 +2439,7 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -83,8 +83,17 @@ static void ch_theme_sync(void)
+@@ -83,10 +83,19 @@ static void ch_theme_sync(void)
  	ui_col.priv = CU_SEL;
  	ui_col.rx = CU_RXC;
 -	ui_col.pill_fg = CU_TAN;
@@ -2459,6 +2459,8 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
  }
 +
 +static bool ch_stock_themed_now(void) { return ch_stock_themed; }
+ 
+ // cu_single_ok(), except transmitting (RS_TX) is drawn in this style too; a denied TX
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
@@ -2471,8 +2473,8 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  static void ch_slabel(char *buf, size_t cap, bool receiving, bool transmitting, int16_t dbm, uint32_t tx_ms);
  static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmitting, int16_t dbm,
  	color_t lo, color_t hi, color_t over, color_t off, color_t dim, color_t label_c, color_t tx_c,
-@@ -650,6 +651,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_
- 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
+@@ -801,6 +802,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_
+ 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1 && ui_theme != UI_THEME_BLACK_ORANGE;
  	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
  	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
 +#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
