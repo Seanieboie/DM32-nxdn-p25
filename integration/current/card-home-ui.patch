@@ -903,12 +903,18 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -1314,3 +1314,6 @@
+@@ -1440,9 +1440,12 @@
  void ui_draw_splash(const char *board_name, const char *version, const char *line1, const char *line2)
  {
 +#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
 +	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
 +#endif
+ #if CONFIG_UI_KAWAII
+ 	if (kawaii()) {
+ 		kawaii_boot(board_name, version, line1, line2);
+ 		return;
+ 	}
+ #endif
  	int w = gfx_width(), h = gfx_height();
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
@@ -1328,11 +1334,14 @@ index 12ab86e..52981f8 100644
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -108,5 +108,10 @@
- #if CONFIG_UI_BUBBLES
+@@ -115,8 +115,13 @@
  static bool custom_ui_enabled(void);
  static bool cu_home(const radio_view_t *v, const ui_state_t *s);
  static bool cu_quick(const radio_view_t *v, const ui_state_t *s);
+ static bool card_home_enabled(void);
+ static bool card_home(const radio_view_t *v, const ui_state_t *s);
+ static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
+ static void ch_theme_sync(void);
 +static void ch_slabel(char *buf, size_t cap, bool receiving, bool transmitting, int16_t dbm, uint32_t tx_ms);
 +static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmitting, int16_t dbm,
 +	color_t lo, color_t hi, color_t over, color_t off, color_t dim, color_t label_c, color_t tx_c,
@@ -1586,3 +1595,636 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 -	return n < 0 ? 0 : n > 8 ? 8 : n;
 -}
  #endif
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 2a070d3..01b6c58 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -125,6 +125,7 @@ static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmi
+ 	color_t lo, color_t hi, color_t over, color_t off, color_t dim, color_t label_c, color_t tx_c,
+ 	const char *label);
+ static void ch_stock_meter(const radio_view_t *v, const ui_state_t *s, bool dual_screen);
++static bool ch_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
+ #if CONFIG_UI_BUBBLE_FONT
+ static bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l);
+ #if CONFIG_DUAL_WATCH
+@@ -2034,6 +2035,18 @@ static int draw_chip_dmon(const font_t *f, int x, int y, int w, const radio_view
+ 	return x;
+ }
+ 
++// A NAC as the user should read it: zero is not a NAC (the control channel's is not
++// decoded yet while hunting, so "NAC 000" was a lie), F7E takes every NAC
++static void sb_nac(sbuf_t *b, uint16_t nac)
++{
++	if (nac == 0)
++		sb_str(b, "---");
++	else if (nac == 0xF7Eu)
++		sb_str(b, "ANY");
++	else
++		sb_hex(b, nac, 3);
++}
++
+ // Put the received access code before the destination and leave the line free until there is a call.
+ static bool monitor_air_fields(sbuf_t *b, const radio_view_t *v)
+ {
+@@ -2045,7 +2058,7 @@ static bool monitor_air_fields(sbuf_t *b, const radio_view_t *v)
+ #if CONFIG_P25
+ 	if (v->ch.mode == RADIO_MODE_P25 && (v->p25.flags & RADIO_P25_RX)) {
+ 		sb_str(b, "NAC ");
+-		sb_hex(b, v->p25.nac, 3);
++		sb_nac(b, v->p25.nac);
+ 		dst = v->p25.dst;
+ 		unit = (v->p25.flags & RADIO_P25_UNIT) != 0;
+ 	} else
+@@ -2150,7 +2163,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
+ 			x = draw_p25_trunk_freq(f, y, v);
+ 			sb_init(&b, buf, sizeof buf);
+ 			sb_str(&b, "NAC ");
+-			sb_hex(&b, (v->p25.flags & RADIO_P25_RX) ? v->p25.nac : v->p25.control_nac, 3);
++			sb_nac(&b, (v->p25.flags & RADIO_P25_RX) ? v->p25.nac : v->p25.control_nac);
+ 			if (x + gfx_text_width(f, buf) <= w)
+ 				gfx_text(f, x, y, buf, ui_col.fg);
+ 			return;
+@@ -2164,7 +2177,7 @@ static void draw_chips(const radio_view_t *v, const ui_state_t *s)
+ #if CONFIG_P25
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_str(&b, "NAC ");
+-		sb_hex(&b, (v->p25.flags & RADIO_P25_RX) ? v->p25.nac : v->p25.rx_nac, 3);
++		sb_nac(&b, (v->p25.flags & RADIO_P25_RX) ? v->p25.nac : v->p25.rx_nac);
+ 		if (x + gfx_text_width(f, buf) <= w)
+ 			gfx_text(f, x, y, buf, ui_col.fg);
+ #endif
+@@ -3967,7 +3980,7 @@ static void draw_tx(const radio_view_t *v, const ui_state_t *s)
+ #if CONFIG_P25
+ 	case RADIO_MODE_P25:
+ 		sb_str(&b, "NAC ");
+-		sb_hex(&b, v->p25.tx_nac, 3);
++		sb_nac(&b, v->p25.tx_nac);
+ 		break;
+ #endif
+ #if CONFIG_NXDN
+@@ -4119,7 +4132,7 @@ static void classic_air_fields(const radio_view_t *v, bool rx, bool tx, char *ta
+         sb_str(&b, (v->p25.flags & (rx ? RADIO_P25_UNIT : RADIO_P25_TALK_UNIT)) ? "ID " : "TG ");
+         sb_u32(&b, rx ? v->p25.dst : v->p25.talk, 1);
+         if (rx && v->air_dst_name[0]) { sb_chr(&b, ' '); sb_str(&b, v->air_dst_name); }
+-        sb_str(&d, "NAC "); sb_hex(&d, rx ? v->p25.nac : tx ? v->p25.tx_nac : v->p25.rx_nac, 3);
++        sb_str(&d, "NAC "); sb_nac(&d, rx ? v->p25.nac : tx ? v->p25.tx_nac : v->p25.rx_nac);
+         if (rx && (v->p25.flags & RADIO_P25_ENC)) sb_str(&d, " ENC");
+         break;
+ #endif
+@@ -5190,24 +5203,25 @@ void ui_draw_banner(const ui_state_t *s)
+ 	int y = L->hint_y - h;
+ 	int top = overlay_top(y);	// the box grows up to a gap between lines; its text stays at the bottom
+ 	color_t edge = bn->warn ? ui_col.warn : ui_col.focus;
++	int bx = w >= 200 ? 3 : 0;	// inset like the cards, not edge to edge, on a color display
+ 	if (gfx_bpp() == 1) {
+ 		// inverse video box (wireframe 128x64)
+-		gfx_fill(0, top, w, L->hint_y - top, ui_col.fg);
++		gfx_fill(bx, top, w - 2 * bx, L->hint_y - top, ui_col.fg);
+ 	} else {
+-		gfx_fill(0, top, w, L->hint_y - top, ui_col.hint_bg);
+-		gfx_rect(0, top, w, L->hint_y - top, edge);
++		gfx_fill(bx, top, w - 2 * bx, L->hint_y - top, ui_col.hint_bg);
++		gfx_rect(bx, top, w - 2 * bx, L->hint_y - top, edge);
+ 	}
+ 	color_t fg = gfx_bpp() == 1 ? ui_col.bg : ui_col.fg;
+ 	int ty = y + pad;
+ 	for (int i = 0; i < nt; i++, ty += f->h)
+-		gfx_text(f, 2, ty, title[i], gfx_bpp() == 1 ? fg : bn->warn ? ui_col.warn : ui_col.fg);
++		gfx_text(f, bx + 2, ty, title[i], gfx_bpp() == 1 ? fg : bn->warn ? ui_col.warn : ui_col.fg);
+ 	for (int i = 0; i < nx; i++, ty += f->h)
+-		gfx_text(f, 2, ty, text[i], fg);
++		gfx_text(f, bx + 2, ty, text[i], fg);
+ 	const char *act = (bn->kind == UI_BANNER_MESSAGE || bn->kind == UI_BANNER_ZONE_OFFER) ?
+ 		TR(BANNER_HINT_OPEN, "# Open") :
+ 		(bn->kind == UI_BANNER_CALL_ALERT || bn->kind == UI_BANNER_PRIVATE) ?
+ 			TR(BANNER_HINT_ACTIONS, "# Actions") : TR(BANNER_HINT_HIDE, "Back hide");
+-	gfx_text(f, 2, ty, act, gfx_bpp() == 1 ? fg : ui_col.dim);
++	gfx_text(f, bx + 2, ty, act, gfx_bpp() == 1 ? fg : ui_col.dim);
+ 	if (bn->hold)
+ 		return;	// no countdown: it waits for the user
+ 	char sec[8];
+@@ -5842,6 +5856,8 @@ void ui_draw_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_st
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+ 	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++	if (ch_hotspot(v, h, s))
++		return;
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width();
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index b6faeae..71926b1 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -405,7 +405,18 @@ static int cu_text_px(int px, int x, int cy, const char *s, color_t c, int align
+ static void cu_bottom(const ui_state_t *s, const char *hint, bool always)
+ {
+ 	if (s->toast != NULL) {
+-		ui_draw_hint(s->toast, true);
++		// The toast in the card bottom bar, not the stock full-width inverted bar
++		int width = gfx_width();
++		if (width < 200) {
++			ui_draw_hint(s->toast, true);
++			return;
++		}
++		int y = gfx_height() - CU_BAR_H - CU_STRIP_Y;
++		cu_bubble(CU_STRIP_X_PAD, y, width - 2 * CU_STRIP_X_PAD, CU_BAR_H, 9, CU_SEL);
++		if (s->large_text)
++			cu_text_px(19, width / 2, y + CU_BAR_H / 2, s->toast, CU_INK, CU_CENTER, width - 24);
++		else
++			cu_text(ui_layout.tiny, width / 2, y + CU_BAR_H / 2, s->toast, CU_INK, CU_CENTER, width - 24);
+ 		return;
+ 	}
+ 	if (hint == NULL || (!always && !s->hints))
+@@ -640,26 +651,56 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ 	}
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
+-		cu_text_px(31, tx0, y + 80, frame->up, main, CU_LEFT, tw_max - 158);
++		cu_text_px(31, tx0, y + 80, frame->up, main, CU_LEFT, tw_max - 124);
+ 	else
+ 		cu_text(L->small, tx0, y + 66, frame->up, main, CU_LEFT, tw_max);
+ 	// Frequency, and the Mr513 S-meter (compact: S label + 24 segments, this style's palette)
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+ 	sb_freq(&b, p->rx_hz);
+ 	if (!lg)
+-		cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - 158);
+-	char lab[16];
+-	ch_slabel(lab, sizeof lab, rx, false, p->rssi_dbm, 0);
++		cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - 124);
++	// No S label in a dual pane: it stole the frequency's width and truncated it;
++	// the segments alone read at a glance (the single home keeps the label)
+ 	int mx = x0 + bw - 8 - 116;
+-	cu_text(L->small, mx - 6, y + (lg ? 97 : 92), lab, rx ? CU_RXC : CU_DIM, CU_RIGHT, 40);
+ 	ch_smeter(mx, y + (lg ? 92 : 87), 116, lg, rx, false, p->rssi_dbm, CU_SEL, CU_RXC,
+ 		  CU_AMBER, CU_LINE, CU_DIM, CU_DIM, CU_RED, NULL);
+ }
+ 
++// Compact dual in cards: the selected pane big (frequency and meter under it),
++// the other watch a slim card at the bottom with its name and frequency
++static void cu_compact_dual(const radio_view_t *v, const ui_state_t *s, int top, int bot)
++{
++	int w = gfx_width(), x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD;
++	int sel = s->dual.sel, oth = sel ^ 1;
++	int slim_h = 40, ph = bot - top - CU_GAP - slim_h;
++	cu_dual_pane(s, sel, top, ph);
++	const ui_dual_pane_t *p = &s->dual.pane[sel];
++	cu_dual_buf_t *frame = &cu_buf.page.dual;
++	sbuf_t b;
++	sb_init(&b, frame->buf, sizeof frame->buf);
++	sb_freq(&b, p->rx_hz);
++	sb_str(&b, " MHz");
++	cu_text_px(s->large_text ? 31 : 25, w / 2, top + ph - 52, frame->buf, CU_TAN, CU_CENTER, bw - 24);
++	ch_smeter(x0 + 8, top + ph - 34, bw - 16, s->large_text, p->rx, v->state == RS_TX, p->rssi_dbm,
++		  CU_SEL, CU_RXC, CU_AMBER, CU_LINE, CU_DIM, CU_DIM, CU_RED, NULL);
++	int sy = bot - slim_h;
++	cu_bubble(x0, sy, bw, slim_h, 10, CU_BOX);
++	const ui_dual_pane_t *q = &s->dual.pane[oth];
++	cu_text(ui_layout.medium, x0 + 18, sy + slim_h / 2, oth ? "B" : "A", q->rx ? CU_RXC : CU_DIM,
++		CU_CENTER, 24);
++	dual_name(s, oth, frame->buf, sizeof frame->buf);
++	cu_upper(frame->up, sizeof frame->up, frame->buf);
++	cu_text(ui_layout.small, x0 + 36, sy + slim_h / 2, frame->up, q->rx ? CU_RXC : CU_TAN, CU_LEFT,
++		bw - 150);
++	sb_init(&b, frame->buf, sizeof frame->buf);
++	sb_freq(&b, q->rx_hz);
++	cu_text(ui_layout.small, x0 + bw - 8, sy + slim_h / 2, frame->buf, CU_DIM, CU_RIGHT, 110);
++}
++
+ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+-	if (s->home_compact_dual || s->entry || s->scanning ||
+-	    v->state > RS_TX || v->temporary || board_hwopt_pending())
++	if (s->entry || s->scanning || (v->state > RS_TX && v->state != RS_TX_DENIED) ||
++	    v->temporary || board_hwopt_pending() || gfx_width() < 200 || gfx_height() < 300)
+ 		return false;
+ 	cu_pal();
+ 	int h = gfx_height();
+@@ -667,32 +708,47 @@ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const
+ 	int ph = (bot - top - CU_GAP) / 2;
+ 	gfx_clear(CU_BG);
+ 	cu_strip(v, s, v->state, NULL);
+-	cu_dual_pane(s, 0, top, ph);
+-	cu_dual_pane(s, 1, top + ph + CU_GAP, ph);
+-	if (v->state == RS_TX) {
++	if (s->home_compact_dual)
++		cu_compact_dual(v, s, top, bot);
++	else {
++		cu_dual_pane(s, 0, top, ph);
++		cu_dual_pane(s, 1, top + ph + CU_GAP, ph);
++	}
++	if (v->state == RS_TX || v->state == RS_TX_DENIED) {
+ 		// TX carries over like Mr513: same panes/palette, red outline + TX badge on the
+ 		// transmitting pane, timer in the bottom bar (denied TX still falls back)
+-		int py = s->dual.sel ? top + ph + CU_GAP : top;
++		bool denied = v->state == RS_TX_DENIED;
++		int py = s->home_compact_dual ? top : s->dual.sel ? top + ph + CU_GAP : top;
++		int pph = s->home_compact_dual ? bot - top - CU_GAP - 40 : ph;
+ 		int x0 = CU_STRIP_X_PAD, bw = gfx_width() - 2 * CU_STRIP_X_PAD;
+-		gfx_fill(x0 + 10, py, bw - 20, 3, CU_RED);
+-		gfx_fill(x0 + 10, py + ph - 3, bw - 20, 3, CU_RED);
+-		cu_bubble(x0 + bw - 64, py + 6, 64, 24, 6, CU_RED);
+-		cu_text(ui_layout.small, x0 + bw - 32, py + 18, "TX", CU_WHITE, CU_CENTER, 64);
++		gfx_fill(x0 + 10, py, bw - 20, 3, denied ? CU_AMBER : CU_RED);
++		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, denied ? CU_AMBER : CU_RED);
++		// The badge over the A/B tag's foot, where it covers no text (it used to sit
++		// on the zone/mode line at the pane's top right)
++		cu_bubble(x0 + 5, py + pph - 32, 34, 24, 6, denied ? CU_AMBER : CU_RED);
++		cu_text(ui_layout.small, x0 + 22, py + pph - 20, denied ? "NO" : "TX",
++			denied ? CU_ONCOL : CU_WHITE, CU_CENTER, 34);
+ 		int by = h - CU_BAR_H - CU_STRIP_Y;
+ 		cu_bubble(x0, by, bw, CU_BAR_H, 9, CU_BOX);
+ 		cu_dual_buf_t *frame = &cu_buf.page.dual;
+ 		sbuf_t b;
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
+-		sb_str(&b, "TX ");
+-		sb_mmss(&b, v->tx_elapsed_ms / 1000u);
+-		sb_str(&b, "   ");
+-		sb_str(&b, mode_word(v));
+-		sb_str(&b, "   ");
+-		sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++		if (denied) {
++			sb_str(&b, deny_reason(v, frame->up, sizeof frame->up));
++		} else {
++			sb_str(&b, "TX ");
++			sb_mmss(&b, v->tx_elapsed_ms / 1000u);
++			sb_str(&b, "   ");
++			sb_str(&b, mode_word(v));
++			sb_str(&b, "   ");
++			sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++		}
+ 		if (s->large_text)
+-			cu_text_px(19, gfx_width() / 2, by + CU_BAR_H / 2, frame->buf, CU_RED, CU_CENTER, bw - 24);
++			cu_text_px(19, gfx_width() / 2, by + CU_BAR_H / 2, frame->buf, denied ? CU_AMBER : CU_RED,
++				   CU_CENTER, bw - 24);
+ 		else
+-			cu_text(ui_layout.small, gfx_width() / 2, by + CU_BAR_H / 2, frame->buf, CU_RED, CU_CENTER, bw - 24);
++			cu_text(ui_layout.small, gfx_width() / 2, by + CU_BAR_H / 2, frame->buf,
++				denied ? CU_AMBER : CU_RED, CU_CENTER, bw - 24);
+ 	} else
+ 		cu_bottom(s, dual_hint(v, s), false);
+ 	ui_draw_banner(s);
+@@ -815,7 +871,8 @@ static void cu_heard(const radio_view_t *v, const ui_state_t *s, int y, int rows
+ // room for (a denied TX with its reason, trunk following, a hotspot, an emergency, a withheld encrypted call ...)
+ static bool cu_single_ok(const radio_view_t *v, const ui_state_t *s)
+ {
+-	if (v->hotspot || v->am_unavailable || v->bcast || v->state > RS_TX || s->dmr_off ||
++	if (v->hotspot || v->am_unavailable || v->bcast ||
++	    (v->state > RS_TX && v->state != RS_TX_DENIED) || s->dmr_off ||
+ 	    s->scanning || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
+ 		return false;
+ #if CONFIG_DMR
+@@ -988,8 +1045,12 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 			  CU_LINE, CU_DIM, CU_RXC, CU_RED, frame->buf);
+ 	} else {
+ 		bool tx = v->state == RS_TX;
+-		cu_text_px(40, cx, my + 48, frame->up, tx ? CU_RED : rx ? CU_RXC : CU_TAN, CU_CENTER, inner);
+-		cu_text_px(lg ? 19 : 15, cx, my + 88, frame->l1, CU_TAN, CU_CENTER, inner);
++		bool denied = v->state == RS_TX_DENIED;
++		cu_text_px(40, cx, my + 48, frame->up, tx ? CU_RED : denied ? CU_AMBER : rx ? CU_RXC : CU_TAN,
++			   CU_CENTER, inner);
++		cu_text_px(lg ? 19 : 15, cx, my + 88,
++			   denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
++			   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
+ 		cu_text_px(lg ? 19 : 15, cx, my + 118, frame->buf, CU_TAN, CU_CENTER, inner);
+ 		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
+ 		ch_smeter(mx, sq_y, mw, lg, receiving, tx, v->rssi_dbm, CU_SEL, CU_RXC, CU_AMBER,
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 8187cc0..2873bf2 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -94,7 +94,8 @@ static void ch_theme_sync(void)
+ // (RS_TX_DENIED, with its reason) and the other warning states still fall back
+ static bool ch_ok(const radio_view_t *v, const ui_state_t *s)
+ {
+-	if (v->hotspot || v->am_unavailable || v->bcast || v->state > RS_TX || s->dmr_off ||
++	if (v->hotspot || v->am_unavailable || v->bcast ||
++	    (v->state > RS_TX && v->state != RS_TX_DENIED) || s->dmr_off ||
+ 	    s->scanning || s->entry || s->home_text_color || v->temporary || board_hwopt_pending())
+ 		return false;
+ #if CONFIG_DMR
+@@ -330,7 +331,8 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 	// Name card: channel name (or caller on RX) large, target under it
+ 	int card_h = lg ? 84 : 66;
+ 	cu_bubble(x0, y, bw, card_h, 10, CH_CARD);
+-	gfx_fill(x0, y + card_h - 3, bw, 3, transmitting ? CH_TX : rx ? CH_RX : s->locked ? CH_AMBER : CH_TEAL_DK);
++	gfx_fill(x0, y + card_h - 3, bw, 3,
++		 transmitting ? CH_TX : v->state == RS_TX_DENIED || s->locked ? CH_AMBER : rx ? CH_RX : CH_TEAL_DK);
+ 	if (v->vfo) {
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
+ 		sb_freq(&b, v->ch.rx_hz);
+@@ -338,7 +340,10 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		str_copy(frame->buf, sizeof frame->buf, v->ch.name);
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 	cu_text_px(40, cx, y + (lg ? 30 : 26), rx && frame->call[0] ? frame->call : frame->up,
+-		   transmitting ? CH_TX : rx ? CH_RX : CH_TEXT, CU_CENTER, inner);
++		   transmitting ? CH_TX : v->state == RS_TX_DENIED ? CH_AMBER : rx ? CH_RX : CH_TEXT,
++		   CU_CENTER, inner);
++	if (v->state == RS_TX_DENIED)
++		str_copy(frame->l1, sizeof frame->l1, deny_reason(v, frame->rest, sizeof frame->rest));
+ 	if (frame->l1[0])
+ 		if (lg)
+ 			cu_text_px(31, cx, y + 66, frame->l1, CH_DIM, CU_CENTER, inner);
+@@ -393,7 +398,7 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		  CH_LINE, CH_DIM, transmitting ? CH_TX : receiving ? CH_RX : CH_DIM, CH_TX, frame->buf);
+ 
+ 	// Bottom bar: mode, power, detail — or the hint/toast when there is one
+-	if (s->toast != NULL || s->hints || s->locked) {
++	if (s->toast != NULL || s->hints || s->locked || v->state == RS_TX_DENIED) {
+ 		cu_bottom(s, home_hint(v, s), false);
+ 	} else {
+ 		int by = h - CU_BAR_H - CU_STRIP_Y;
+@@ -428,38 +433,54 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ // except RS_TX is drawn here instead of reverting to the stock dual screen.
+ static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+-	if (s->home_compact_dual || s->entry || s->scanning ||
+-	    v->state > RS_TX || v->temporary || board_hwopt_pending() ||
++	if (s->entry || s->scanning || (v->state > RS_TX && v->state != RS_TX_DENIED) ||
++	    v->temporary || board_hwopt_pending() ||
+ 	    gfx_width() < 200 || gfx_height() < 300)
+ 		return false;
+ 	ch_palette();
++	cu_pal();	// the compact pane and badge draw in the shared palette (Mr513's case is in cu_pal)
+ 	int h = gfx_height(), w = gfx_width();
+ 	int top = CU_BODY_Y, bot = h - CU_BAR_H - CU_STRIP_Y - CU_GAP;
+ 	int ph = (bot - top - CU_GAP) / 2;
+ 	gfx_clear(CH_BG);
+ 	cu_strip(v, s, v->state, NULL);
+-	cu_dual_pane(s, 0, top, ph);
+-	cu_dual_pane(s, 1, top + ph + CU_GAP, ph);
+-	if (v->state == RS_TX) {
+-		int py = s->dual.sel ? top + ph + CU_GAP : top;
++	if (s->home_compact_dual)
++		cu_compact_dual(v, s, top, bot);
++	else {
++		cu_dual_pane(s, 0, top, ph);
++		cu_dual_pane(s, 1, top + ph + CU_GAP, ph);
++	}
++	if (v->state == RS_TX || v->state == RS_TX_DENIED) {
++		bool denied = v->state == RS_TX_DENIED;
++		int py = s->home_compact_dual ? top : s->dual.sel ? top + ph + CU_GAP : top;
++		int pph = s->home_compact_dual ? bot - top - CU_GAP - 40 : ph;
+ 		int x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD;
+-		gfx_fill(x0 + 10, py, bw - 20, 3, CH_TX);
+-		gfx_fill(x0 + 10, py + ph - 3, bw - 20, 3, CH_TX);
+-		ch_chip(x0 + bw - 64, py + 6, 24, "TX", CH_TX, CH_BG, 64);
++		gfx_fill(x0 + 10, py, bw - 20, 3, denied ? CH_AMBER : CH_TX);
++		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, denied ? CH_AMBER : CH_TX);
++		// The badge over the A/B tag's foot, where it covers no text
++		cu_bubble(x0 + 5, py + pph - 32, 34, 24, 6, denied ? CH_AMBER : CH_TX);
++		cu_text(ui_layout.small, x0 + 22, py + pph - 20, denied ? "NO" : "TX",
++			denied ? CH_BG : CU_WHITE, CU_CENTER, 34);
+ 		int by = h - CU_BAR_H - CU_STRIP_Y;
+ 		cu_bubble(x0, by, bw, CU_BAR_H, 9, CH_CARD);
+ 		cu_home_buf_t *frame = &cu_buf.page.home;
+ 		sbuf_t b;
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
+-		ch_tx_timer(&b, v);
+-		sb_str(&b, "   ");
+-		sb_str(&b, mode_word(v));
+-		sb_str(&b, "   ");
+-		sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++		if (denied) {
++			sb_str(&b, deny_reason(v, frame->rest, sizeof frame->rest));
++		} else {
++			ch_tx_timer(&b, v);
++			sb_str(&b, "   ");
++			sb_str(&b, mode_word(v));
++			sb_str(&b, "   ");
++			sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++		}
+ 		if (s->large_text)
+-			cu_text_px(19, w / 2, by + CU_BAR_H / 2, frame->buf, CH_TX, CU_CENTER, bw - 24);
++			cu_text_px(19, w / 2, by + CU_BAR_H / 2, frame->buf, denied ? CH_AMBER : CH_TX,
++				   CU_CENTER, bw - 24);
+ 		else
+-			cu_text(ui_layout.small, w / 2, by + CU_BAR_H / 2, frame->buf, CH_TX, CU_CENTER, bw - 24);
++			cu_text(ui_layout.small, w / 2, by + CU_BAR_H / 2, frame->buf, denied ? CH_AMBER : CH_TX,
++				CU_CENTER, bw - 24);
+ 		ui_draw_banner(s);
+ 		return true;
+ 	}
+@@ -468,3 +489,102 @@ static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, cons
+ 	return true;
+ }
+ #endif
++
++// Hotspot in cards (Bubble and Mr513): state card, frequency bar, CC/power and
++// last-call chips, toast/hint in the card bottom bar. Stock layout otherwise.
++static __attribute__((noinline)) bool ch_hotspot(const radio_view_t *v, const hotspot_view_t *h,
++						  const ui_state_t *s)
++{
++	if ((!custom_ui_enabled() && !card_home_enabled()) || gfx_width() < 200 || gfx_height() < 300)
++		return false;
++	cu_pal();
++	int w = gfx_width(), hgt = gfx_height();
++	int x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD, cx = w / 2;
++	bool lg = s->large_text;
++#if CONFIG_HOTSPOT_M17
++	bool m17 = h->m17;
++#else
++	const bool m17 = false;
++#endif
++	gfx_clear(CU_BG);
++	cu_strip(v, s, h->transmitting ? RS_TX : h->receiving ? RS_RX : RS_IDLE, NULL);
++	int y = CU_BODY_Y;
++	cu_text_px(lg ? 19 : 15, x0 + 4, y + 8, TR(TITLE_HOTSPOT, "Hotspot"), CU_DIM, CU_LEFT, bw / 2);
++	cu_text_px(lg ? 19 : 15, x0 + bw - 4, y + 8, m17 ? "M17" : "DMR", CU_DIM, CU_RIGHT, bw / 3);
++	y += 18;
++	const char *word = !h->running ? TR(HOTSPOT_STATE_STARTING, "STARTING") :
++		h->transmitting ? TR(HOTSPOT_STATE_TX_NET, "TX NET") :
++		h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") : TR(HOTSPOT_STATE_READY, "READY");
++	int card_h = lg ? 84 : 66;
++	cu_bubble(x0, y, bw, card_h, 10, CU_BOX);
++	gfx_fill(x0, y + card_h - 3, bw, 3, h->transmitting ? CU_RED : h->receiving ? CU_RXC : CU_SEL);
++	cu_text_px(40, cx, y + card_h / 2, word,
++		   h->transmitting ? CU_RED : h->receiving ? CU_RXC : CU_TAN, CU_CENTER, bw - 24);
++	y += card_h + CU_GAP;
++	char buf[64];
++	sbuf_t b;
++	sb_init(&b, buf, sizeof buf);
++	if (h->rx_hz == 0) {
++		sb_str(&b, TR(HOTSPOT_BODY_NO_FREQUENCY, "No frequency yet"));
++	} else if (h->rx_hz == h->tx_hz) {
++		sb_freq(&b, h->rx_hz);
++		sb_str(&b, " MHz");
++	} else {
++		sb_str(&b, "RX ");
++		sb_freq(&b, h->rx_hz);
++		sb_str(&b, " TX ");
++		sb_freq(&b, h->tx_hz);
++	}
++	int bh = lg ? 44 : 34;
++	cu_bubble(x0, y, bw, bh, 8, CU_BOX);
++	cu_text_px(lg ? 31 : 25, cx, y + bh / 2, buf, CU_TAN, CU_CENTER, bw - 24);
++	y += bh + CU_GAP;
++	sb_init(&b, buf, sizeof buf);
++	if (!m17) {
++		sb_str(&b, "CC");
++		sb_u32(&b, h->cc, 1);
++		sb_str(&b, "  ");
++	}
++#if CONFIG_HOTSPOT_M17
++	else if (h->m17_call) {
++		sb_str(&b, "CAN ");
++		sb_u32(&b, h->m17_can, 1);
++		sb_str(&b, "  ");
++	}
++#endif
++	sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++	cu_bubble(x0, y, bw, 30, 8, CU_BOX);
++	cu_text(ui_layout.small, cx, y + 15, buf, CU_DIM, CU_CENTER, bw - 24);
++	y += 30 + CU_GAP;
++	sb_init(&b, buf, sizeof buf);
++#if CONFIG_HOTSPOT_M17
++	if (m17) {
++		if (h->m17_call) {
++			sb_str(&b, h->m17_from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
++			sb_str(&b, h->m17_src[0] != '\0' ? h->m17_src : "?");
++			if (h->m17_dst[0] != '\0') {
++				sb_str(&b, " " GLYPH_ARROW " ");
++				sb_str(&b, h->m17_dst);
++			}
++		} else {
++			sb_str(&b, TR(HOTSPOT_EMPTY_NO_CALLS, "No calls yet"));
++		}
++	} else
++#endif
++	if (h->src != 0) {
++		sb_str(&b, h->from_net ? TR(HOTSPOT_BODY_FROM_NET, "Net ") : "RF ");
++		sb_u32(&b, h->src, 1);
++		sb_str(&b, " " GLYPH_ARROW " ");
++		if (h->group)
++			sb_str(&b, "TG ");
++		sb_u32(&b, h->dst, 1);
++	} else {
++		sb_str(&b, TR(HOTSPOT_EMPTY_NO_CALLS, "No calls yet"));
++	}
++	cu_bubble(x0, y, bw, 30, 8, CU_BOX);
++	cu_text(ui_layout.small, cx, y + 15, buf, CU_TAN, CU_CENTER, bw - 24);
++	(void)hgt;
++	cu_bottom(s, TR(HOTSPOT_HINT_OK_STOPS, "OK stop hotspot"), true);
++	ui_draw_banner(s);
++	return true;
++}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 2cc59c7..9605066 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6853,7 +6853,7 @@ static uint16_t about_max;	// the largest first line (from the last draw)
+ 
+ // The text's bytes: the two lists make generated, this build's font lines, and 296 for the rest (the version lines,
+ // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
+-#define ABOUT_TEXT_MAX (296u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (340u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
+ 
+ static const char *about_text(void)
+ {
+@@ -6886,6 +6886,14 @@ static const char *about_text(void)
+ 		sb_str(&b, RFOUNDRY_GIT_DATE);
+ 	}
+ 	sb_chr(&b, '\n');
++	sb_str(&b, TR(ABOUT_BODY_PRESET, "Preset: "));
++	// The release variant this image was built as, from the modes in it: full
++	// carries every mode, multimode drops D-STAR/M17, dmr-fm is DMR/FM/APRS only
++	sb_str(&b, CONFIG_DSTAR && CONFIG_M17 && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF ? "full" :
++		   CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF ? "multimode" :
++		   !CONFIG_P25 && !CONFIG_NXDN && !CONFIG_YSF && !CONFIG_DSTAR && !CONFIG_M17 ? "dmr-fm" :
++		   "custom");
++	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
+ 	sb_str(&b, board.name);
+ 	sb_chr(&b, '\n');
+@@ -7936,7 +7944,7 @@ static bool tool_shown(uint16_t i)
+ 	}
+ 	if (i == T_SATELLITE)
+ 		return CONFIG_SATELLITE_TLE;
+-	if (i == T_HOTSPOT || i == T_USB_NET || i == T_SFR)
++	if (i == T_SFR)
+ 		return false;
+ 	if (i == T_RSSI_GRAPH)
+ 		return CONFIG_RSSI_GRAPH;
+@@ -9067,11 +9075,7 @@ static const int16_t v_style[] = { UI_STYLE_DEFAULT, UI_STYLE_RADIOFOUNDRY, UI_S
+ #endif
+ };
+ static const tr_id_t n_style[] = {
+-#if CONFIG_UI_BUBBLES
+-	TRN(SET_VALUE_STYLE_BUBBLE_PINK, "Bubble Pink"),
+-#else
+-	TRN(SET_VALUE_ACCENT_PINK, "Pink"),
+-#endif
++	TRN(VALUE_DEFAULT, "Default"),
+ 	TRX(SET_VALUE_STYLE_CLASSIC, "RadioFoundry"),
+ 	TRN(SET_VALUE_STYLE_CENTERED, "Centered Home"), TRX(SET_VALUE_STYLE_FACTORY, "Factory Classic"),
+ #if CONFIG_UI_BUBBLES
+@@ -9087,11 +9091,7 @@ static const tr_id_t n_style[] = {
+ static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_HIGH_CONTRAST, UI_THEME_NIGHT,
+ 	UI_THEME_BLACK_ORANGE };
+ static const tr_id_t n_theme[] = {
+-#if CONFIG_UI_KAWAII
+-	TRN(SET_VALUE_ACCENT_PINK, "Pink"),
+-#else
+ 	TRN(SET_VALUE_THEME_DARK, "Dark"),
+-#endif
+ 	TRN(SET_VALUE_THEME_LIGHT, "Light"),
+ 	TRN(SET_VALUE_THEME_HIGH_CONTRAST, "High contrast"), TRN(SET_VALUE_THEME_NIGHT, "Night (red)"),
+ 	TRN(SET_VALUE_THEME_BLACK_ORANGE, "Black/orange") };
+@@ -9354,7 +9354,6 @@ static const set_item_t s_sound[] = {
+ 	TOGGLE(TRN(SET_LABEL_TX_DENIED_TONE, "TX denied tone"), "refused", UI_SET_TX_DENY_TONE),
+ 	TOGGLE(TRN(SET_LABEL_SCAN_STOP_TONE, "Scan stop tone"), NULL, UI_SET_SCAN_TONE),
+ 	TOGGLE(TRN(SET_LABEL_EMERGENCY_TONE, "Emergency tone"), "alarm", UI_SET_EMERGENCY_TONE),
+-	TOGGLE(TRN(SET_LABEL_VOICE_PROMPTS, "Voice prompts"), "speech", UI_SET_VOICE_PROMPTS),
+ 	TOGGLE(TRN(SET_LABEL_MESSAGE_TONE, "Message / alert tones"), NULL, UI_SET_MESSAGE_TONE),
+ #if CONFIG_VIBRATE
+ 	TOGGLE(TRN(SET_LABEL_VIBRATE, "Vibrate"), "vibration motor silent", UI_SET_VIBRATE),
+@@ -9856,17 +9855,6 @@ static void set_value_text(const set_item_t *s, int32_t v, char *out, size_t len
+ 		sb_str(&b, v ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off"));
+ 		break;
+ 	case ST_LIST:
+-#if CONFIG_UI_KAWAII
+-		if (s->id == UI_SET_THEME && v == UI_THEME_DARK) {
+-			int32_t style = ui_svc_setting_get(UI_SET_CLASSIC_STYLE);
+-			bool pink = style == UI_STYLE_PINK || style == UI_STYLE_RADIOFOUNDRY || style == UI_STYLE_FACTORY;
+-#if CONFIG_UI_BUBBLES
+-			pink = pink || style == UI_STYLE_BUBBLE_PINK;
+-#endif
+-			sb_str(&b, pink ? TR(SET_VALUE_ACCENT_PINK, "Pink") : TR(SET_VALUE_THEME_DARK, "Dark"));
+-			break;
+-		}
+-#endif
+ #if CONFIG_KEY_ASSIGN
+ 		{
+ 			const char *home = home_key_default(s->id, v);
+@@ -10064,6 +10052,15 @@ static const char *set_why_not(const set_item_t *s)
+ 	case UI_SET_VIBRATE:
+ 		return feats() & UI_FEAT_VIBRATE ? NULL :
+ 			TR(SET_WHY_NO_VIBRATION_MOTOR, "This radio has no vibration motor");
++	case UI_SET_CLASSIC_STYLE: {
++		int32_t theme = ui_svc_setting_get(UI_SET_THEME);
++		if (theme == UI_THEME_NIGHT || theme == UI_THEME_HIGH_CONTRAST ||
++		    theme == UI_THEME_BLACK_ORANGE)
++			return TR(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style");
++		return NULL;
++	}
++	case UI_SET_POS_SEND_S:
++		return TR(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS");
+ 	case UI_SET_THEME:
+ 	case UI_SET_ACCENT:
+ 	case UI_SET_HOME_TEXT_COLOR:
+@@ -10075,6 +10072,15 @@ static const char *set_why_not(const set_item_t *s)
+ 		if ((s->id == UI_SET_ACCENT || s->id == UI_SET_HOME_TEXT_COLOR) &&
+ 		    ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT)
+ 			return TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only");
++#if CONFIG_UI_BUBBLES
++		if (s->id == UI_SET_HOME_TEXT_COLOR) {
++			int32_t style = ui_svc_setting_get(UI_SET_CLASSIC_STYLE);
++			if (style == UI_STYLE_BUBBLE_PINK || style == UI_STYLE_CARD_HOME ||
++			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
++				return TR(SET_WHY_STYLE_SETS_HOME_COLOR,
++					  "This visual style sets the home colors");
++		}
++#endif
+ 		return NULL;
+ 	case UI_SET_VOX_LEVEL:
+ 	case UI_SET_VOX_TAIL_MS:
