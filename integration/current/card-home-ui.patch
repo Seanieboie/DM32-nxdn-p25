@@ -2393,3 +2393,46 @@ index b6703b1..30929a9 100644
  		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
  	case UI_SET_POS_DMR_CALLS:
  		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -198,9 +198,24 @@
+ 	if (label != NULL && !lg) {
+ 		static const char *const scale[] = { "1", "3", "5", "7", "9", "+20", "+40" };
++		// Labels never overlap: each is clamped after the previous one and
++		// before the right-aligned +40, whose width is reserved; a label
++		// that cannot fit in the room left is dropped (narrow/inset bars).
++		// (+20 centered on its tick ran into +40 at Bubble widths.)
++		int prev = mx - 2, end = mx + mw;
++		int w40 = cu_tw(ui_layout.tiny, scale[6]);
+ 		for (int i = 0; i < 7; i++) {
+ 			// S1..S9 sit at 6/94..54/94 of the bar, +20 at 74/94, +40 at the end
+ 			int num = i < 5 ? 6 + i * 12 : i == 5 ? 74 : 94;
+-			int sx = mx + num * mw / 94;
+-			cu_text(ui_layout.tiny, sx, y + 24, scale[i], dim, i == 6 ? CU_RIGHT : CU_CENTER, 34);
++			int tw = cu_tw(ui_layout.tiny, scale[i]);
++			int left = i == 6 ? end - tw : mx + num * mw / 94 - tw / 2;
++			int limit = i == 6 ? end : end - w40 - 2;
++			if (left + tw > limit)
++				left = limit - tw;
++			if (left < prev + 2)
++				left = prev + 2;
++			if (left + tw > limit)
++				continue;
++			cu_text(ui_layout.tiny, left, y + 24, scale[i], dim, CU_LEFT, tw);
++			prev = left + tw;
+ 		}
+ 	}
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -115,7 +115,9 @@
+ static bool cu_quick(const radio_view_t *v, const ui_state_t *s);
+ static bool card_home_enabled(void);
+ static bool card_home(const radio_view_t *v, const ui_state_t *s);
++#if CONFIG_DUAL_WATCH && CONFIG_UI_BUBBLE_FONT
+ static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
++#endif
+ static void ch_theme_sync(void);
+ static void ch_slabel(char *buf, size_t cap, bool receiving, bool transmitting, int16_t dbm, uint32_t tx_ms);
+ static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmitting, int16_t dbm,
