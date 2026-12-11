@@ -2228,3 +2228,130 @@ index 2cc59c7..9605066 100644
  		return NULL;
  	case UI_SET_VOX_LEVEL:
  	case UI_SET_VOX_TAIL_MS:
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 2873bf2..d4094d1 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -15,6 +15,9 @@
+ // following, hotspot, scan, entry...) keep their layouts, in the style's colors. Included at the end of ui_screens.c, after custom_ui.inc, so it can use
+ // that file's helpers (cu_bubble, cu_text, cu_single_ok, the render buffers).
+ 
++// NOTE: i18n.py scans core/**/*.c|h only, not .inc files: every TR key used here must
++// also appear in a scanned .c file, or its TR_<KEY> id is never generated.
++
+ #define CH_BG		RGB565(6, 14, 8)	// near-black green
+ #define CH_CARD		RGB565(34, 64, 42)	// dark green card
+ #define CH_BAR		RGB565(24, 48, 32)	// frequency bar
+@@ -210,7 +213,7 @@ static __attribute__((noinline)) void ch_smeter(int x, int y, int w, bool lg, bo
+ // single-watch RX already has the activity meter (draw_meter, same design now), so this row
+ // covers idle and TX, large text (which had no meter), and compact/large dual (selected or
+ // receiving pane). Scan, entry, hotspot and denied TX keep their info screens.
+-static void ch_stock_meter(const radio_view_t *v, const ui_state_t *s, bool dual_screen)
++static __attribute__((noinline)) void ch_stock_meter(const radio_view_t *v, const ui_state_t *s, bool dual_screen)
+ {
+ 	if (gfx_width() < 200 || gfx_height() < 300 || v->state > RS_TX || s->scanning || s->entry || v->hotspot)
+ 		return;
+@@ -490,6 +493,7 @@ static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, cons
+ }
+ #endif
+ 
++#if CONFIG_HOTSPOT
+ // Hotspot in cards (Bubble and Mr513): state card, frequency bar, CC/power and
+ // last-call chips, toast/hint in the card bottom bar. Stock layout otherwise.
+ static __attribute__((noinline)) bool ch_hotspot(const radio_view_t *v, const hotspot_view_t *h,
+@@ -588,3 +592,4 @@ static __attribute__((noinline)) bool ch_hotspot(const radio_view_t *v, const ho
+ 	ui_draw_banner(s);
+ 	return true;
+ }
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 9605066..1d0e240 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6851,7 +6851,7 @@ static const char *const about_third[][2] = RFOUNDRY_ABOUT_THIRD_PARTY;
+ static uint16_t about_first;	// first line shown
+ static uint16_t about_max;	// the largest first line (from the last draw)
+ 
+-// The text's bytes: the two lists make generated, this build's font lines, and 296 for the rest (the version lines,
++// The text's bytes: the two lists make generated, this build's font lines, and 340 for the rest (the version lines,
+ // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
+ #define ABOUT_TEXT_MAX (340u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
+ 
+@@ -6886,7 +6886,7 @@ static const char *about_text(void)
+ 		sb_str(&b, RFOUNDRY_GIT_DATE);
+ 	}
+ 	sb_chr(&b, '\n');
+-	sb_str(&b, TR(ABOUT_BODY_PRESET, "Preset: "));
++	sb_str(&b, TRX(ABOUT_BODY_PRESET, "Preset: "));
+ 	// The release variant this image was built as, from the modes in it: full
+ 	// carries every mode, multimode drops D-STAR/M17, dmr-fm is DMR/FM/APRS only
+ 	sb_str(&b, CONFIG_DSTAR && CONFIG_M17 && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF ? "full" :
+@@ -10056,11 +10056,11 @@ static const char *set_why_not(const set_item_t *s)
+ 		int32_t theme = ui_svc_setting_get(UI_SET_THEME);
+ 		if (theme == UI_THEME_NIGHT || theme == UI_THEME_HIGH_CONTRAST ||
+ 		    theme == UI_THEME_BLACK_ORANGE)
+-			return TR(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style");
++			return TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style");
+ 		return NULL;
+ 	}
+ 	case UI_SET_POS_SEND_S:
+-		return TR(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS");
++		return TRX(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS");
+ 	case UI_SET_THEME:
+ 	case UI_SET_ACCENT:
+ 	case UI_SET_HOME_TEXT_COLOR:
+@@ -10077,7 +10077,7 @@ static const char *set_why_not(const set_item_t *s)
+ 			int32_t style = ui_svc_setting_get(UI_SET_CLASSIC_STYLE);
+ 			if (style == UI_STYLE_BUBBLE_PINK || style == UI_STYLE_CARD_HOME ||
+ 			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
+-				return TR(SET_WHY_STYLE_SETS_HOME_COLOR,
++				return TRX(SET_WHY_STYLE_SETS_HOME_COLOR,
+ 					  "This visual style sets the home colors");
+ 		}
+ #endif
+@@ -10115,7 +10115,6 @@ static const char *set_why_not(const set_item_t *s)
+ 			TR(SET_WHY_PICK_KEY_TYPE_FIRST, "Pick a key type first") : NULL;
+ 	case UI_SET_GPS:
+ 	case UI_SET_POS_FORMAT:
+-	case UI_SET_POS_SEND_S:
+ 		return board_has_gps() ? NULL : TR(SET_WHY_NO_GPS_ON_RADIO, "No GPS on this radio");
+ 	case UI_SET_POS_DMR_CALLS:
+ 		return CONFIG_DMR_GPS ? NULL : TR(WHY_DMR_POSITION_NOT_IN_BUILD, "DMR position: not in this build");
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 01b6c58..7a214e5 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -125,7 +125,9 @@ static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmi
+ 	color_t lo, color_t hi, color_t over, color_t off, color_t dim, color_t label_c, color_t tx_c,
+ 	const char *label);
+ static void ch_stock_meter(const radio_view_t *v, const ui_state_t *s, bool dual_screen);
++#if CONFIG_HOTSPOT
+ static bool ch_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
++#endif
+ #if CONFIG_UI_BUBBLE_FONT
+ static bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l);
+ #if CONFIG_DUAL_WATCH
+@@ -2037,6 +2039,7 @@ static int draw_chip_dmon(const font_t *f, int x, int y, int w, const radio_view
+ 
+ // A NAC as the user should read it: zero is not a NAC (the control channel's is not
+ // decoded yet while hunting, so "NAC 000" was a lie), F7E takes every NAC
++#if CONFIG_P25 || CONFIG_P25_TRUNK
+ static void sb_nac(sbuf_t *b, uint16_t nac)
+ {
+ 	if (nac == 0)
+@@ -2046,6 +2049,7 @@ static void sb_nac(sbuf_t *b, uint16_t nac)
+ 	else
+ 		sb_hex(b, nac, 3);
+ }
++#endif
+ 
+ // Put the received access code before the destination and leave the line free until there is a call.
+ static bool monitor_air_fields(sbuf_t *b, const radio_view_t *v)
+@@ -2307,6 +2311,7 @@ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
+ 	}
+ 	for (int i = 0; i < 24; i++) {
+ 		int sx = x + i * w / 24, sw = x + (i + 1) * w / 24 - sx - 2;
++		if (sw < 1) sw = 1;
+ 		color_t c = i < 16 ? ui_col.focus : i < 20 ? ui_col.rx : ui_col.warn;
+ 		if (i < lit24)
+ 			gfx_fill(sx, y, sw, h, c);
