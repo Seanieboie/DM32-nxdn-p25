@@ -521,11 +521,11 @@ new file mode 100644
 +	cu_upper(frame->up, sizeof frame->up, frame->buf);
 +	cu_text_px(40, cx, y + (lg ? 30 : 26), rx && frame->call[0] ? frame->call : frame->up,
 +		   transmitting ? CH_TX : rx ? CH_RX : CH_TEXT, CU_CENTER, inner);
-+	if (frame->l1[0])
++	if (frame->l1[0]) {
 +		if (lg)
 +			cu_text_px(31, cx, y + 66, frame->l1, CH_DIM, CU_CENTER, inner);
 +		else
-+			cu_text(L->small, cx, y + 52, frame->l1, CH_DIM, CU_CENTER, inner);
++			cu_text(L->small, cx, y + 52, frame->l1, CH_DIM, CU_CENTER, inner); }
 +	y += card_h + CU_GAP;
 +
 +	// RX and TX frequency bars
@@ -1922,7 +1922,7 @@ index 8187cc0..2873bf2 100644
 +		   CU_CENTER, inner);
 +	if (v->state == RS_TX_DENIED)
 +		str_copy(frame->l1, sizeof frame->l1, deny_reason(v, frame->rest, sizeof frame->rest));
- 	if (frame->l1[0])
+ 	if (frame->l1[0]) {
  		if (lg)
  			cu_text_px(31, cx, y + 66, frame->l1, CH_DIM, CU_CENTER, inner);
 @@ -393,7 +398,7 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
@@ -2222,7 +2222,7 @@ index 2cc59c7..9605066 100644
 +			if (style == UI_STYLE_BUBBLE_PINK || style == UI_STYLE_CARD_HOME ||
 +			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
 +				return TR(SET_WHY_STYLE_SETS_HOME_COLOR,
-+					  "This visual style sets the home colors");
++					  "This visual style sets the home colors"));
 +		}
 +#endif
  		return NULL;
@@ -2282,7 +2282,7 @@ index 9605066..1d0e240 100644
  	}
  	sb_chr(&b, '\n');
 -	sb_str(&b, TR(ABOUT_BODY_PRESET, "Preset: "));
-+	sb_str(&b, TRX(ABOUT_BODY_PRESET, "Preset: "));
++	sb_str(&b, tr(TRX(ABOUT_BODY_PRESET, "Preset: ")));
  	// The release variant this image was built as, from the modes in it: full
  	// carries every mode, multimode drops D-STAR/M17, dmr-fm is DMR/FM/APRS only
  	sb_str(&b, CONFIG_DSTAR && CONFIG_M17 && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF ? "full" :
@@ -2291,12 +2291,12 @@ index 9605066..1d0e240 100644
  		if (theme == UI_THEME_NIGHT || theme == UI_THEME_HIGH_CONTRAST ||
  		    theme == UI_THEME_BLACK_ORANGE)
 -			return TR(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style");
-+			return TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style");
++			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
  		return NULL;
  	}
  	case UI_SET_POS_SEND_S:
 -		return TR(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS");
-+		return TRX(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS");
++		return tr(TRX(SET_WHY_SEND_POSITION_TOOLS, "Send position is in Tools > APRS"));
  	case UI_SET_THEME:
  	case UI_SET_ACCENT:
  	case UI_SET_HOME_TEXT_COLOR:
@@ -2305,8 +2305,8 @@ index 9605066..1d0e240 100644
  			if (style == UI_STYLE_BUBBLE_PINK || style == UI_STYLE_CARD_HOME ||
  			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
 -				return TR(SET_WHY_STYLE_SETS_HOME_COLOR,
-+				return TRX(SET_WHY_STYLE_SETS_HOME_COLOR,
- 					  "This visual style sets the home colors");
++				return tr(TRX(SET_WHY_STYLE_SETS_HOME_COLOR,
+ 					  "This visual style sets the home colors"));
  		}
  #endif
 @@ -10115,7 +10115,6 @@ static const char *set_why_not(const set_item_t *s)
