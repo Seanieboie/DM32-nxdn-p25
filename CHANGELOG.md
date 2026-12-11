@@ -21,7 +21,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Build #21 — December 11, 2026
+## Build #23 — December 11, 2026
 
 - **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
   scale numbers) now appears in all display styles, each in its own colors:
