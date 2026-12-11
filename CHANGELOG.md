@@ -21,13 +21,17 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Build #12 — December 11, 2026
+## Build #15 — December 11, 2026
 
-- **Build fix.** Builds #10 and #11 failed before compiling: two patch hunks
-  no longer matched the source they apply to (the splash screen had gained a
-  block, and a forward-declaration hunk's context had been changed by an
-  earlier hunk in the same patch). Both fixed; the whole patch now applies
-  cleanly against a reconstruction of the exact tree it applies to in CI.
+- **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
+  scale numbers) now appears in all display styles, each in its own colors:
+  every Bubble variant, Pink, RadioFoundry, Centered, Factory Classic, and
+  Default, in single and dual watch, large text, and locked. On transmit the
+  meter turns red and shows the TX timer.
+- **Bubble TX fixed.** Transmitting in any Bubble variant used to drop back
+  to the stock-looking layout. Bubble cards now stay on screen while
+  transmitting, single and dual, with red accents and the TX timer — the
+  same treatment Mr513 already had.
 - **P25 NAC readout.** A NAC that is not decoded yet showed as "NAC 000"; it
   now shows "NAC ---", and the take-every-NAC value shows "NAC ANY" instead
   of F7E.
@@ -51,28 +55,7 @@ Newest first.
 - **About** now shows the build preset (full / multimode / dmr-fm / custom).
 
 Status: building at time of writing; not yet flashed or tested on a radio.
-Includes everything from builds #7–#10.
-
-## Build #11 — December 11, 2026
-
-- Changelog only; no firmware change.
-
-Status: failed the same way as build #10 (the patch had not been fixed yet);
-never produced an image.
-
-## Build #10 — December 11, 2026
-
-- **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
-  scale numbers) now appears in all display styles, each in its own colors:
-  every Bubble variant, Pink, RadioFoundry, Centered, Factory Classic, and
-  Default, in single and dual watch, large text, and locked. On transmit the
-  meter turns red and shows the TX timer.
-- **Bubble TX fixed.** Transmitting in any Bubble variant used to drop back
-  to the stock-looking layout. Bubble cards now stay on screen while
-  transmitting, single and dual, with red accents and the TX timer — the
-  same treatment Mr513 already had.
-
-Status: failed to build (patch did not apply; see build #12); never produced an image.
+Includes everything from builds #7–#9.
 
 ## Build #9 — December 11, 2026
 
@@ -104,7 +87,7 @@ Status: built green; not yet flashed or tested on a radio.
   unlock gesture are unchanged.
 
 Status: built green; not yet flashed or tested on a radio. (Builds #7 and
-#8 are both included in build #12.)
+#8 are both included in build #15.)
 
 ## Build #6 — December 10, 2026
 
@@ -141,14 +124,14 @@ Status: flashed and tested on a radio; home screen confirmed working.
 - Information-dense screens — trunk following, scan, entry,
   emergency/withheld calls, monitor scan — keep their stock layout, drawn
   in the selected style's colors. Hotspot, denied TX, and compact dual
-  draw in cards as of build #12.
+  draw in cards as of build #15.
 - The Night, High-contrast, and Black-orange themes deliberately override
   display styles on home and menus alike, so nothing flips between them.
 - No clock in the Mr513 top bar; the strip shows state, mode, signal, and
   battery.
 - Pre-existing upstream display quirk, not caused by Mr513 and not yet
   fixed: garbled overlapping text on some AM/APRS channel cards. (P25
-  trunk channels showing "NAC 000" while searching is fixed in build #12:
+  trunk channels showing "NAC 000" while searching is fixed in build #15:
   it reads "NAC ---" until the control channel's NAC is decoded.)
 - On stock-layout home screens, the new S-meter row may cover the lowest
   last-heard line.
