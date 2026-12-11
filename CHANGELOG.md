@@ -21,7 +21,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Build #15 — December 11, 2026
+## Build #17 — December 11, 2026
 
 - **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
   scale numbers) now appears in all display styles, each in its own colors:
@@ -49,25 +49,13 @@ Newest first.
   Pink" and the Dark theme "Pink"; both fixed. Visual style dims with an
   explanation when a theme (Night, High contrast, Black/orange) overrides
   it; Home text color dims in Bubble/Mr513, which set their own home
-  colors; Send position dims and points to Tools > APRS. The voice-prompts
-  row is hidden (not in this build), and the Hotspot and USB network
-  entries are back in Tools.
+  colors.
 - **About** now shows the build preset (full / multimode / dmr-fm / custom).
 
 Status: building at time of writing; not yet flashed or tested on a radio.
-Includes everything from builds #7–#9.
-
-## Build #9 — December 11, 2026
-
-- **Every menu, every style.** Message views, confirm dialogs, info pages,
-  and Find search used to flip to the stock layout in Bubble and Mr513; they
-  now draw as cards in the selected style's colors. Volume, hotspot, About,
-  emergency, diagnostics, and splash screens now always pick up the selected
-  style's colors instead of sometimes showing stale stock colors.
-- Fallback screens (scan, entry, trunk following, denied TX, and similar)
-  keep their stock layout but now use the selected style's full color set.
-
-Status: superseded by later builds before flashing; not tested on a radio.
+Includes everything from builds #7 and #8, plus the every-menu
+theme work: message views, confirm dialogs, info pages, and Find search
+draw as cards in the selected style instead of flipping to stock layout.
 
 ## Build #8 — December 10, 2026
 
@@ -87,7 +75,7 @@ Status: built green; not yet flashed or tested on a radio.
   unlock gesture are unchanged.
 
 Status: built green; not yet flashed or tested on a radio. (Builds #7 and
-#8 are both included in build #15.)
+#8 are both included in build #17.)
 
 ## Build #6 — December 10, 2026
 
@@ -124,14 +112,14 @@ Status: flashed and tested on a radio; home screen confirmed working.
 - Information-dense screens — trunk following, scan, entry,
   emergency/withheld calls, monitor scan — keep their stock layout, drawn
   in the selected style's colors. Hotspot, denied TX, and compact dual
-  draw in cards as of build #15.
+  draw in cards as of build #17.
 - The Night, High-contrast, and Black-orange themes deliberately override
   display styles on home and menus alike, so nothing flips between them.
 - No clock in the Mr513 top bar; the strip shows state, mode, signal, and
   battery.
 - Pre-existing upstream display quirk, not caused by Mr513 and not yet
   fixed: garbled overlapping text on some AM/APRS channel cards. (P25
-  trunk channels showing "NAC 000" while searching is fixed in build #15:
+  trunk channels showing "NAC 000" while searching is fixed in build #17:
   it reads "NAC ---" until the control channel's NAC is decoded.)
 - On stock-layout home screens, the new S-meter row may cover the lowest
   last-heard line.
