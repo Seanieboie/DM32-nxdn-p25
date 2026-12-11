@@ -2436,3 +2436,52 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  static void ch_theme_sync(void);
  static void ch_slabel(char *buf, size_t cap, bool receiving, bool transmitting, int16_t dbm, uint32_t tx_ms);
  static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmitting, int16_t dbm,
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -83,8 +83,17 @@ static void ch_theme_sync(void)
+ 	ui_col.priv = CU_SEL;
+ 	ui_col.rx = CU_RXC;
+-	ui_col.pill_fg = CU_TAN;
+-	ui_col.pill_dark_fg = CU_INK;
++	// Pill words keep the stock meaning colors' ink: white on the TX red and
++	// the idle line color, the RX ink (dark, white for Bubble Green whose RX
++	// fill is black) on the RX green and the NO TX amber. CU_INK here made
++	// the filled strip's IDLE pill invisible in Bubble Tan and Sky, the two
++	// palettes whose ink is their box color: pill_dark_fg is also the filled
++	// strip's text color, so the pill drew box-on-box. The strip's own text
++	// is decoupled in draw_top_as (the style's fg on its box).
++	ui_col.pill_fg = CU_WHITE;
++	ui_col.pill_dark_fg = CU_RXINK;
+ 	ui_col.strip_warn = (ui_style == UI_STYLE_BUBBLE_TAN || ui_style == UI_STYLE_BUBBLE_SKY) ?
+ 		RGB565(104, 55, 0) : CU_AMBER;
+ 	ch_stock_themed = true;
+ }
++
++static bool ch_stock_themed_now(void) { return ch_stock_themed; }
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -118,5 +118,8 @@ static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
+ #endif
+ static void ch_theme_sync(void);
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++static bool ch_stock_themed_now(void);
++#endif
+ static void ch_slabel(char *buf, size_t cap, bool receiving, bool transmitting, int16_t dbm, uint32_t tx_ms);
+ static void ch_smeter(int x, int y, int w, bool lg, bool receiving, bool transmitting, int16_t dbm,
+ 	color_t lo, color_t hi, color_t over, color_t off, color_t dim, color_t label_c, color_t tx_c,
+@@ -650,6 +651,13 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_
+ 	bool filled = CONFIG_UI_COLOR && ui_strip_fill && gfx_bpp() != 1;
+ 	color_t sbg = filled ? ui_col.strip_bg : ui_col.bg, sfg = filled ? ui_col.pill_dark_fg : ui_col.fg;
+ 	color_t swarn = filled ? ui_col.strip_warn : ui_col.warn;
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	// A Bubble-family style fills the strip with its box color, whose text
++	// color is the style's fg, not pill_dark_fg (the ink for the RX/NO TX
++	// pills): Tan and Sky set ink = box, so their IDLE pill was box-on-box.
++	if (filled && ch_stock_themed_now())
++		sfg = ui_col.fg;
++#endif
+ 	if (filled && st == RS_IDLE) {
+ 		pbg = sfg;
+ 		pfg = sbg;
