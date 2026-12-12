@@ -21,6 +21,20 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased
+
+- **Three new card styles: Mr758, Mr202, Mr349.** Same card layout as
+  Mr513 in amber sunset, deep blue/cyan, and purple/magenta. They sit
+  right after Mr513 in Settings > Display > Visual style; every existing
+  style is still there, unchanged.
+- **Seven new Card display settings** in Settings > Display: S-meter
+  style (segments, bar, numeric dBm, big S), home density (full, no
+  chips, minimal, roomy), TX style, toast style, lock style, caller
+  emphasis, and a card accent color override. Every one defaults to the
+  current look, so nothing changes until you pick something.
+
+Status: not yet built or tested on a radio.
+
 ## Build #23 — December 11, 2026
 
 - **S-meter in every style.** Mr513's 24-segment S-meter (S0 to S9+40, with
