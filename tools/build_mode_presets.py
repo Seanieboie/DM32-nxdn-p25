@@ -65,12 +65,17 @@ def main():
         config.extend(f"CONFIG_{name} ?= {'y' if mode in modes else 'n'}" for mode, name in SWITCHES.items())
         config.extend(("CONFIG_NET_HTTP ?= n", "CONFIG_SFR ?= n", "CONFIG_MDC1200 ?= y"))
         (tree / "config" / "variants" / f"{variant}.mk").write_text("\n".join(config) + "\n", encoding="utf-8")
+        # The prepared tree carries P25 Phase 2 (tools/build_current.py full build). Presets with
+        # P25 compile that code, so DMR call replay stays off there (the RAM trade Phase 2 needs,
+        # Sean Dec 12, 2026); presets without P25 keep replay. The same flags go to release.py so
+        # the manifest lists replay truthfully.
+        replay_off = ("CONFIG_DMR_REPLAY=n", "CONFIG_AIR_RAW=n") if "p25" in modes else ()
         subprocess.run([
             "make", f"-j{args.jobs}", "BOARD=dm32", f"VARIANT={variant}", f"CROSS={args.cross}",
             "RFOUNDRY_PRESET=custom", f"GITVERSION={args.git[:8]}", "GITDIRTY=",
-            f"RFOUNDRY_GIT_TIME={commit_time}", "all", "stack-check",
+            f"RFOUNDRY_GIT_TIME={commit_time}", *replay_off, "all", "stack-check",
         ], cwd=tree, check=True)
-        env = dict(os.environ, MAKEFLAGS=f"CROSS={args.cross}")
+        env = dict(os.environ, MAKEFLAGS=" ".join((f"CROSS={args.cross}", *replay_off)))
         subprocess.run([
             "python3", "tools/release.py", "--board", "dm32", "--variant", variant,
             "--version", args.version, "--git", args.git, "--out", str(output),
