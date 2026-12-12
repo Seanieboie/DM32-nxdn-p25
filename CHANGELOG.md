@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased
+## Builds #38/#39 — December 11, 2026
 
 - **Four display styles and two themes removed** (Sean's call, to free
   flash): Centered Home, Factory Classic, Pink, and the RadioFoundry
@@ -58,9 +58,8 @@ Newest first.
   emphasis, and a card accent color override. Every one defaults to the
   current look, so nothing changes until you pick something.
 
-Status: not yet built or tested on a radio. (Builds #36/#37 failed the
-host UI flow tests; the fix above passes them locally against a
-reconstructed tree — still awaiting a green build.)
+Status: builds #38 and #39 built green; not yet flashed or tested on a
+radio.
 
 ## Build #23 — December 11, 2026
 
