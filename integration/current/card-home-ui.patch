@@ -3078,3 +3078,193 @@ index 0d89ce3..ca81736 100644
  			     error, sizeof error) || ui_svc_setting_get(UI_SET_SCAN_CHANNEL_NUMBER) != 0 ||
  		    !sim_run("reboot expect:scanning=0", error, sizeof error) || !sim_text_height(number) ||
  		    !sim_run("scankey expect:scanning=1 expect:shows=SCAN", error, sizeof error) ||
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 900c1e7..7303659 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -18,8 +18,9 @@
+ // NOTE: i18n.py scans core/**/*.c|h only, not .inc files: every TR key used here must
+ // also appear in a scanned .c file, or its TR_<KEY> id is never generated.
+ 
+-// Card palettes: Mr513 dark green, Mr758 amber, Mr202 blue, Mr349 purple. One table feeds the
+-// home cards here and (mirrored in cu_pal) menus/lists/Quick, so home and menus never desync.
++// Card palettes: Mr513 dark green, Mr758 amber, Mr202 blue, Mr349 purple, then the repeater
++// family Mr675 emerald/gold, Mr650 teal, Mr600 coral, Mr700 slate, Mr625 olive, Mr725 burgundy.
++// One table feeds the home cards here and (mirrored in cu_pal) menus/lists/Quick, so home and menus never desync.
+ typedef struct { color_t bg, card, bar, accent, accent_dk, text, dim, line, rx; } ch_pal_t;
+ static const ch_pal_t ch_pals[] = {
+ 	{ RGB565(6, 14, 8), RGB565(34, 64, 42), RGB565(24, 48, 32), RGB565(72, 224, 110),
+@@ -30,10 +31,22 @@ static const ch_pal_t ch_pals[] = {
+ 	  RGB565(24, 96, 150), RGB565(236, 248, 255), RGB565(160, 196, 224), RGB565(40, 84, 130), RGB565(80, 224, 255) },
+ 	{ RGB565(16, 6, 20), RGB565(54, 24, 72), RGB565(40, 18, 54), RGB565(232, 120, 255),
+ 	  RGB565(110, 52, 150), RGB565(250, 238, 255), RGB565(204, 172, 224), RGB565(92, 56, 120), RGB565(240, 150, 255) },
++	{ RGB565(4, 16, 12), RGB565(12, 54, 40), RGB565(8, 40, 30), RGB565(255, 205, 64),
++	  RGB565(150, 110, 24), RGB565(240, 255, 246), RGB565(170, 220, 190), RGB565(30, 95, 68), RGB565(80, 255, 170) },
++	{ RGB565(2, 18, 20), RGB565(10, 52, 56), RGB565(6, 38, 42), RGB565(64, 230, 210),
++	  RGB565(20, 120, 110), RGB565(235, 255, 252), RGB565(160, 215, 210), RGB565(24, 90, 96), RGB565(110, 255, 230) },
++	{ RGB565(22, 8, 6), RGB565(72, 30, 22), RGB565(54, 22, 16), RGB565(255, 130, 90),
++	  RGB565(160, 70, 40), RGB565(255, 240, 230), RGB565(235, 185, 165), RGB565(115, 56, 42), RGB565(255, 170, 120) },
++	{ RGB565(10, 14, 20), RGB565(38, 52, 68), RGB565(28, 40, 54), RGB565(150, 200, 255),
++	  RGB565(70, 105, 150), RGB565(240, 248, 255), RGB565(175, 195, 215), RGB565(62, 84, 110), RGB565(170, 220, 255) },
++	{ RGB565(14, 18, 4), RGB565(48, 60, 20), RGB565(36, 46, 14), RGB565(190, 240, 80),
++	  RGB565(100, 130, 36), RGB565(248, 255, 230), RGB565(205, 225, 160), RGB565(74, 92, 36), RGB565(215, 255, 120) },
++	{ RGB565(20, 6, 12), RGB565(66, 22, 38), RGB565(50, 16, 28), RGB565(255, 130, 170),
++	  RGB565(150, 60, 95), RGB565(255, 238, 244), RGB565(230, 175, 195), RGB565(110, 48, 70), RGB565(255, 165, 195) },
+ };
+ static const ch_pal_t *ch_pal(void)
+ {
+-	int i = ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR349 ? ui_style - UI_STYLE_CARD_HOME : 0;
++	int i = ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725 ? ui_style - UI_STYLE_CARD_HOME : 0;
+ 	return &ch_pals[i];
+ }
+ // Card accent override also drives the home accent (cu_pal applies it to menus)
+@@ -59,7 +72,7 @@ static color_t ch_accent(void)
+ 
+ static bool card_home_enabled(void)
+ {
+-	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR349 && ui_style_available() &&
++	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725 && ui_style_available() &&
+ 	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
+ }
+ 
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 0836c90..4e03276 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -189,12 +189,90 @@ static void cu_pal(void)
+ 		cu_p.rx = RGB565(240, 150, 255);
+ 		cu_p.rxink = cu_p.ink;
+ 		break;
++	case UI_STYLE_MR675:	// emerald cards, gold selection, mint text
++		cu_p.bg = RGB565(4, 16, 12);
++		cu_p.box = RGB565(12, 54, 40);
++		cu_p.tan = cu_p.heard = RGB565(240, 255, 246);
++		cu_p.ink = RGB565(4, 16, 12);
++		cu_p.dim = RGB565(170, 220, 190);
++		cu_p.line = RGB565(30, 95, 68);
++		cu_p.sel = cu_p.tag_line = RGB565(255, 205, 64);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(80, 255, 170);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR650:	// teal cards, aqua selection, pale cyan text
++		cu_p.bg = RGB565(2, 18, 20);
++		cu_p.box = RGB565(10, 52, 56);
++		cu_p.tan = cu_p.heard = RGB565(235, 255, 252);
++		cu_p.ink = RGB565(2, 18, 20);
++		cu_p.dim = RGB565(160, 215, 210);
++		cu_p.line = RGB565(24, 90, 96);
++		cu_p.sel = cu_p.tag_line = RGB565(64, 230, 210);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(110, 255, 230);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR600:	// coral cards, coral selection, cream text
++		cu_p.bg = RGB565(22, 8, 6);
++		cu_p.box = RGB565(72, 30, 22);
++		cu_p.tan = cu_p.heard = RGB565(255, 240, 230);
++		cu_p.ink = RGB565(22, 8, 6);
++		cu_p.dim = RGB565(235, 185, 165);
++		cu_p.line = RGB565(115, 56, 42);
++		cu_p.sel = cu_p.tag_line = RGB565(255, 130, 90);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(255, 170, 120);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR700:	// slate cards, steel-blue selection, ice text
++		cu_p.bg = RGB565(10, 14, 20);
++		cu_p.box = RGB565(38, 52, 68);
++		cu_p.tan = cu_p.heard = RGB565(240, 248, 255);
++		cu_p.ink = RGB565(10, 14, 20);
++		cu_p.dim = RGB565(175, 195, 215);
++		cu_p.line = RGB565(62, 84, 110);
++		cu_p.sel = cu_p.tag_line = RGB565(150, 200, 255);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(170, 220, 255);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR625:	// olive cards, lime selection, pale lime text
++		cu_p.bg = RGB565(14, 18, 4);
++		cu_p.box = RGB565(48, 60, 20);
++		cu_p.tan = cu_p.heard = RGB565(248, 255, 230);
++		cu_p.ink = RGB565(14, 18, 4);
++		cu_p.dim = RGB565(205, 225, 160);
++		cu_p.line = RGB565(74, 92, 36);
++		cu_p.sel = cu_p.tag_line = RGB565(190, 240, 80);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(215, 255, 120);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR725:	// burgundy cards, rose selection, blush text
++		cu_p.bg = RGB565(20, 6, 12);
++		cu_p.box = RGB565(66, 22, 38);
++		cu_p.tan = cu_p.heard = RGB565(255, 238, 244);
++		cu_p.ink = RGB565(20, 6, 12);
++		cu_p.dim = RGB565(230, 175, 195);
++		cu_p.line = RGB565(110, 48, 70);
++		cu_p.sel = cu_p.tag_line = RGB565(255, 130, 170);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(255, 165, 195);
++		cu_p.rxink = cu_p.ink;
++		break;
+ 	default:
+ 		break;
+ 	}
+ 	// Card accent override (Settings > Display): recolors selection/tags in Bubble and card styles;
+ 	// 0 keeps the style's own accent. Ink stays dark on every choice, so selection text reads.
+-	if (custom_ui_enabled() || (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR349)) {
++	if (custom_ui_enabled() || (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725)) {
+ 		static const color_t mr_accents[] = { 0, RGB565(255, 170, 40), RGB565(64, 220, 255),
+ 			RGB565(255, 96, 220), RGB565(255, 225, 77), RGB565(255, 255, 255),
+ 			RGB565(255, 128, 32), RGB565(96, 160, 255) };
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 965756d..6a3e87c 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9069,7 +9069,8 @@ static const tr_id_t n_backlight[] = { TRX(SET_VALUE_BACKLIGHT_5S_20S, "5s/20s")
+ #if CONFIG_UI_KAWAII
+ static const int16_t v_style[] = { UI_STYLE_DEFAULT, UI_STYLE_RADIOFOUNDRY, UI_STYLE_CENTERED, UI_STYLE_FACTORY,
+ #if CONFIG_UI_BUBBLES
+-	UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349, UI_STYLE_PINK, UI_STYLE_BUBBLE_TAN, UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY,
++	UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349,
++	UI_STYLE_MR675, UI_STYLE_MR650, UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725, UI_STYLE_PINK, UI_STYLE_BUBBLE_TAN, UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY,
+ 	UI_STYLE_BUBBLE_DARK,
+ 	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY,
+ #endif
+@@ -9081,6 +9082,9 @@ static const tr_id_t n_style[] = {
+ #if CONFIG_UI_BUBBLES
+ 	TRX(SET_VALUE_STYLE_CARD_HOME, "Mr513"), TRX(SET_VALUE_STYLE_MR758, "Mr758"),
+ 	TRX(SET_VALUE_STYLE_MR202, "Mr202"), TRX(SET_VALUE_STYLE_MR349, "Mr349"),
++	TRX(SET_VALUE_STYLE_MR675, "Mr675"), TRX(SET_VALUE_STYLE_MR650, "Mr650"),
++	TRX(SET_VALUE_STYLE_MR600, "Mr600"), TRX(SET_VALUE_STYLE_MR700, "Mr700"),
++	TRX(SET_VALUE_STYLE_MR625, "Mr625"), TRX(SET_VALUE_STYLE_MR725, "Mr725"),
+ 	TRN(SET_VALUE_ACCENT_PINK, "Pink"), TRN(SET_VALUE_STYLE_BUBBLE_TAN, "Bubble Tan"),
+ 	TRN(SET_VALUE_STYLE_BUBBLE_OLIVE, "Bubble Olive"), TRN(SET_VALUE_STYLE_BUBBLE_NAVY, "Bubble Navy"),
+ 	TRN(SET_VALUE_STYLE_BUBBLE_DARK, "Bubble Dark"), TRN(SET_VALUE_STYLE_BUBBLE_PURPLE, "Bubble Purple"),
+@@ -10104,7 +10108,7 @@ static const char *set_why_not(const set_item_t *s)
+ #if CONFIG_UI_BUBBLES
+ 		if (s->id == UI_SET_HOME_TEXT_COLOR) {
+ 			int32_t style = ui_svc_setting_get(UI_SET_CLASSIC_STYLE);
+-			if (style == UI_STYLE_BUBBLE_PINK || (style >= UI_STYLE_CARD_HOME && style <= UI_STYLE_MR349) ||
++			if (style == UI_STYLE_BUBBLE_PINK || (style >= UI_STYLE_CARD_HOME && style <= UI_STYLE_MR725) ||
+ 			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
+ 				return tr(TRX(SET_WHY_STYLE_SETS_HOME_COLOR,
+ 					  "This visual style sets the home colors"));
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index a0a0921..778a0b0 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -537,6 +537,7 @@ enum {
+ 	UI_STYLE_PINK, UI_STYLE_BUBBLE_TAN, UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY, UI_STYLE_BUBBLE_DARK,
+ 	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY,
+ 	UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349,
++	UI_STYLE_MR675, UI_STYLE_MR650, UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725,
+ #endif
+ 	UI_STYLE_COUNT };
+ #define UI_STYLE_DEFAULT 0
