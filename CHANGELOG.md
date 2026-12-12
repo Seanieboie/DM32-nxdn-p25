@@ -20,6 +20,18 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased — plain list rows again (local, not built yet)
+
+- **Menus and lists are back to the plain rows, in Mr colors.** Card list
+  rows cut channel names to "...675" on Channels. Lists (main menu,
+  Settings, Zones, Channels, Contacts) now draw the simple stock rows
+  again — full readable names, value at the right — with the selected
+  style's colors and highlight. Home, Quick, dual watch, and the trunk
+  screen stay cards. Bubble and all ten Mr styles alike.
+- **Dual watch frequency fits.** The pane meter shortened (116 to 96 px)
+  so the full frequency shows instead of "45...00"; the compact slim
+  pane's name gets more room too.
+
 ## Build #56 — December 12, 2026
 
 - **Menus and dual watch are cards again in the Phase 2 main build.**
