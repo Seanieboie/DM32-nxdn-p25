@@ -7895,3 +7895,83 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
  // Dual watch in the same cards/palette, TX included: the transmitting pane gets a red
  // outline and TX badge, the bottom bar carries the timer. Same fallbacks as cu_home_dual,
  // except RS_TX is drawn here instead of reverting to the stock dual screen.
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index ef7e241..26512ec 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -130,9 +130,9 @@ static void ch_stock_meter(const radio_view_t *v, const ui_state_t *s, bool dual
+ #if CONFIG_HOTSPOT
+ static bool ch_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
+ #endif
+-// Lists and dual watch draw as cards with or without the proportional font:
+-// Phase 2 builds drop that font for flash (features.mk), and the card screens
+-// must not drop with it -- cu_text/cu_text_px fall back to the stock faces.
++// Dual watch draws as cards with or without the proportional font (Phase 2
++// builds drop that font for flash, features.mk; cu_text/cu_text_px fall back
++// to the stock faces). Lists keep the plain stock rows in theme colors.
+ static bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l);
+ #if CONFIG_DUAL_WATCH
+ static bool cu_home_dual(const radio_view_t *v, const ui_state_t *s);
+@@ -4927,9 +4927,12 @@ int ui_list_rows(const ui_list_t *l)
+ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	// Lists keep the plain stock rows (full readable names, value at the
++	// right) in the selected style's colors: ch_theme_sync puts the Mr/Bubble
++	// palette into ui_col, so rows and the focus highlight carry the theme
++	// while Home/Quick/dual/trunk stay cards. Card list rows cut channel
++	// names to "...675" (Sean, Dec 12, 2026: "make it look like it used to be").
+ 	ch_theme_sync();
+-	if ((custom_ui_enabled() || card_home_enabled()) && cu_list(v, s, l))
+-		return;
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->small;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index aac6bb5..361dc44 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1190,7 +1190,7 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 
+ // ---- lists: the menu and every submenu ---------------------------------------------------------------------
+ 
+-static __attribute__((noinline)) bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
++static __attribute__((noinline, unused)) bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+ 	cu_pal();
+ 	if (gfx_width() < 200 || gfx_height() < 300)
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 361dc44..d390e11 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -742,11 +742,12 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+ 	sb_freq(&b, p->rx_hz);
+ 	if (!lg)
+-		cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - 124);
+-	// No S label in a dual pane: it stole the frequency's width and truncated it;
+-	// the segments alone read at a glance (the single home keeps the label)
+-	int mx = x0 + bw - 8 - 116;
+-	ch_smeter(mx, y + (lg ? 92 : 87), 116, lg, rx, false, p->rssi_dbm, CU_SEL, CU_RXC,
++		cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - 104);
++	// No S label in a dual pane, and a shorter meter: the frequency gets the
++	// width first (9 chars at the small face = 81px; at 116px of meter it had
++	// 65 and cut to "45...00", Sean's photo). Segments alone read at a glance.
++	int mx = x0 + bw - 8 - 96;
++	ch_smeter(mx, y + (lg ? 92 : 87), 96, lg, rx, false, p->rssi_dbm, CU_SEL, CU_RXC,
+ 		  CU_AMBER, CU_LINE, CU_DIM, CU_DIM, CU_RED, NULL);
+ }
+ 
+@@ -778,10 +779,10 @@ static void cu_compact_dual(const radio_view_t *v, const ui_state_t *s, int top,
+ 	dual_name(s, oth, frame->buf, sizeof frame->buf);
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 	cu_text(ui_layout.small, x0 + 36, sy + slim_h / 2, frame->up, q->rx ? CU_RXC : CU_TAN, CU_LEFT,
+-		bw - 150);
++		bw - 130);
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+ 	sb_freq(&b, q->rx_hz);
+-	cu_text(ui_layout.small, x0 + bw - 8, sy + slim_h / 2, frame->buf, CU_DIM, CU_RIGHT, 110);
++	cu_text(ui_layout.small, x0 + bw - 8, sy + slim_h / 2, frame->buf, CU_DIM, CU_RIGHT, 90);
+ }
+ 
+ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
