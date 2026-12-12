@@ -22,6 +22,22 @@ Newest first.
 
 ## Unreleased — audit fix batch (local, not built yet)
 
+- **Build #41 fix:** the trunk card used a Phase 2-only field, so the
+  plain build did not compile. An RX-only trunk channel camped on the
+  control channel now shows "RX only" (with the LOCK chip) in both
+  the plain and Phase 2 builds; TX-enabled channels still show
+  "Control channel".
+- **P25 Phase 2 in the main build:** the plain full build now
+  includes Phase 2 TDMA trunk following, which the style removals
+  made room for. Sean approved the trade-off on December 12, 2026:
+  DMR call replay is omitted to fit RAM, as in the experimental
+  Phase 2 build, and trunk hunting dwells on each control channel
+  about twice as long (Phase 1, then Phase 2) before moving on. The
+  multimode variant and the mode presets that include P25 omit
+  replay the same way; dmr-fm and presets without P25 keep it. The
+  separate experimental Phase 2 build keeps working and is now
+  redundant.
+
 - **Trunk following is a card screen now** (P25 trunk, DMR Tier III,
   NXDN trunk) in Mr, Bubble, and Default styles: status strip,
   zone/system and mode, big channel/system card with the caller or
