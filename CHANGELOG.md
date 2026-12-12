@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — menu/dual cards in Phase 2 builds (local, not built yet)
+## Build #56 — December 12, 2026
 
 - **Menus and dual watch are cards again in the Phase 2 main build.**
   Phase 2 drops the proportional Bubble font for flash, and the card
@@ -30,6 +30,8 @@ Newest first.
   carded. The card list and dual panes now draw with the stock faces
   when the proportional font is absent; Bubble and all ten Mr styles
   get card rows/panes, Default and Night unchanged.
+
+Status: build #56 built green; not yet flashed or tested on a radio.
 
 ## Builds #52/#53 — December 12, 2026
 
