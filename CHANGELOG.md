@@ -3,8 +3,7 @@
 This fork adds **Mr513**, a dark-green card-style display, to the
 RadioFoundry-based multimode firmware for the Baofeng DM-32UV. It is a
 display change only: radio behavior, modes, settings, and codeplug handling
-are upstream's, unchanged. Every existing display style stays available and
-selectable on the radio, right alongside Mr513.
+are upstream's, unchanged.
 
 Mr513 at a glance:
 
@@ -23,19 +22,25 @@ Newest first.
 
 ## Unreleased
 
+- **Four display styles and two themes removed** (Sean's call, to free
+  flash): Centered Home, Factory Classic, Pink, and the RadioFoundry
+  style are gone, as are the High contrast and Black/orange themes.
+  Default/Bubble Pink, all nine Bubble styles, Mr513 and the nine other
+  Mr styles, the seven Card settings, and the Dark/Light/Night themes
+  stay. If your radio was set to a removed style it comes up in Mr513;
+  a removed theme comes up Dark. Nothing else about your settings
+  moves.
 - Size shrink so the experimental P25 Phase 2 variant links again:
   shared palette table, cached colors, table-driven settings storage,
   and size optimization across the UI screen/menu/settings code.
-  No style, setting, or behavior removed or changed.
 
 - **Three new card styles: Mr758, Mr202, Mr349.** Same card layout as
   Mr513 in amber sunset, deep blue/cyan, and purple/magenta. They sit
-  right after Mr513 in Settings > Display > Visual style; every existing
-  style is still there, unchanged.
+  right after Mr513 in Settings > Display > Visual style.
 - **Six more card styles — the repeater family: Mr675, Mr650, Mr600,
   Mr700, Mr625, Mr725.** Emerald/gold, teal, coral, slate/steel blue,
   olive/lime, and burgundy/rose. Same card layout, right after Mr349
-  in Settings > Display > Visual style; nothing removed.
+  in Settings > Display > Visual style.
 - **Seven new Card display settings** in Settings > Display: S-meter
   style (segments, bar, numeric dBm, big S), home density (full, no
   chips, minimal, roomy), TX style, toast style, lock style, caller
@@ -44,8 +49,9 @@ Newest first.
 
 Status: not yet built or tested on a radio. (Builds #30/#31 linked the
 main firmware but the P25 Phase 2 variant still overflowed flash by
-1012 bytes; a second size-shrink round is validated against a
-reconstructed tree — still awaiting a green build.)
+1012 bytes; the size-shrink rounds and the style/theme removal above
+are validated against a reconstructed tree — still awaiting a green
+build.)
 
 ## Build #23 — December 11, 2026
 
@@ -143,8 +149,8 @@ Status: flashed and tested on a radio; home screen confirmed working.
   emergency/withheld calls, monitor scan — keep their stock layout, drawn
   in the selected style's colors. Hotspot, denied TX, and compact dual
   draw in cards as of build #21.
-- The Night, High-contrast, and Black-orange themes deliberately override
-  display styles on home and menus alike, so nothing flips between them.
+- The Night theme deliberately overrides display styles on home and
+  menus alike, so nothing flips between them.
 - No clock in the Mr513 top bar; the strip shows state, mode, signal, and
   battery.
 - Pre-existing upstream display quirk, not caused by Mr513 and not yet
