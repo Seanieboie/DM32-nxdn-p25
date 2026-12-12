@@ -20,14 +20,22 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — plain list rows again (local, not built yet)
+## Unreleased — the old card look is back (local, not built yet)
 
-- **Menus and lists are back to the plain rows, in Mr colors.** Card list
-  rows cut channel names to "...675" on Channels. Lists (main menu,
-  Settings, Zones, Channels, Contacts) now draw the simple stock rows
-  again — full readable names, value at the right — with the selected
-  style's colors and highlight. Home, Quick, dual watch, and the trunk
-  screen stay cards. Bubble and all ten Mr styles alike.
+- **The proportional Bubble font is back in the Phase 2 build.** Phase 2
+  dropped it for flash, which put stock faces in the card menus and
+  stripped the Bubble home to zone, name, and frequency — no meter, no
+  detail lines (Sean's purple photo). Spanish is off to pay for it
+  (English only, Sean's call): about 28 KB freed against the font's
+  about 17 KB. The Language setting now lists Spanish dimmed; a radio
+  set to Spanish falls back to English.
+- **Menus and lists are cards again, two lines a row.** The label owns
+  the full width on top, the value sits smaller under it, so channel
+  names read in full instead of "...675". Bubble and all ten Mr styles.
+- **No channel numbers.** Channels (and the zone Add-channel list) show
+  the name only, and the home screen's CH number chip is gone — detail
+  chips (TS/CC, NAC, RAN) stay. Find still matches on number and name,
+  and menu shortcut numbers stay.
 - **Dual watch frequency fits.** The pane meter shortened (116 to 96 px)
   so the full frequency shows instead of "45...00"; the compact slim
   pane's name gets more room too.
