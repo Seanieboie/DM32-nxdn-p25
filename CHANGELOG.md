@@ -24,7 +24,8 @@ Newest first.
 ## Unreleased
 
 - Size shrink so the experimental P25 Phase 2 variant links again:
-  shared palette table, cached colors, table-driven settings storage.
+  shared palette table, cached colors, table-driven settings storage,
+  and size optimization across the UI screen/menu/settings code.
   No style, setting, or behavior removed or changed.
 
 - **Three new card styles: Mr758, Mr202, Mr349.** Same card layout as
@@ -41,9 +42,10 @@ Newest first.
   emphasis, and a card accent color override. Every one defaults to the
   current look, so nothing changes until you pick something.
 
-Status: not yet built or tested on a radio. (The first shrink upload
-failed to apply in builds #28/#29; the patch contexts are fixed and
-validated against a reconstructed tree — still awaiting a green build.)
+Status: not yet built or tested on a radio. (Builds #30/#31 linked the
+main firmware but the P25 Phase 2 variant still overflowed flash by
+1012 bytes; a second size-shrink round is validated against a
+reconstructed tree — still awaiting a green build.)
 
 ## Build #23 — December 11, 2026
 
