@@ -22,6 +22,13 @@ Newest first.
 
 ## Unreleased — audit fix batch (local, not built yet)
 
+- **Host-test fix after builds #48/#49:** the firmware built with
+  Phase 2 in and passed the stack check, but a host test could not
+  find a Phase 2 header (`p2_modem_link.h`) that the air-interface
+  driver now includes. The test's include path now covers it; no
+  firmware change. Those runs produced no plain download — packaging
+  sits after the failing check in the workflow.
+
 - **Stack fix after builds #46/#47:** those builds failed the UI
   task's stack check (deepest drawing chain 24 bytes over). The DMR
   call screen's caller/wrap/alias buffers and the activity and
