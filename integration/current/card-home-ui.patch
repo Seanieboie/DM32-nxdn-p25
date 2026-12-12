@@ -6720,7 +6720,7 @@ index b7138aa..98ab24a 100644
 +		}
 +#endif
 +#if CONFIG_P25_TRUNK
-+		if (p->phase2 && v->ch.rx_only && !rx && p->trunk == RADIO_P25_TRUNK_CONTROL)
++		if (v->ch.rx_only && !rx && p->trunk == RADIO_P25_TRUNK_CONTROL)
 +			str_copy(frame->l1, sizeof frame->l1, TR(WORD_RX_ONLY, "RX only"));
 +#endif
 +		if (rx && p->src) {
@@ -7405,7 +7405,7 @@ index 7b2b51c..8876bd8 100644
 +	static const struct { const char *name, *script; } steps[] = {
 +		{ "p25 hunt", "dlmode:p25 p25t:1,201,851100000 wait:300 expect:screen=home expect:shows=Finding_system "
 +			       "expect:shows=HUNT expect:shows=SET_NAC_293 expect:shows=CC_NAC_2A7 expect:shows=851.100" },
-+		{ "p25 lock", "dlmode:p25 p25t:2,201,851100000 expect:shows=Control_channel expect:shows=LOCK" },
++		{ "p25 lock", "dlmode:p25 p25t:2,201,851100000 expect:shows=RX_only expect:shows=LOCK" },
 +		{ "p25 voice rx", "dlmode:p25 p25t:3,65001,851100000,852350000 p25rx:3101234,65001 "
 +				   "airdst:County_Fire_Main expect:shows=3101234 "
 +#if CONFIG_UI_BUBBLE_FONT
