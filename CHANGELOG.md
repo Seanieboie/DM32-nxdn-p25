@@ -22,6 +22,14 @@ Newest first.
 
 ## Unreleased — audit fix batch (local, not built yet)
 
+- **Stack fix after builds #46/#47:** those builds failed the UI
+  task's stack check (deepest drawing chain 24 bytes over). The DMR
+  call screen's caller/wrap/alias buffers and the activity and
+  large-text homes' text buffers now live in shared scratch instead
+  of on the stack, and the trunk card draws in its own frame like
+  the other card screens, so no Home path carries another screen's
+  buffers. No screen changes; the stack size is unchanged.
+
 - **Build #41 fix:** the trunk card used a Phase 2-only field, so the
   plain build did not compile. An RX-only trunk channel camped on the
   control channel now shows "RX only" (with the LOCK chip) in both
