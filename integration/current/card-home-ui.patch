@@ -3671,3 +3671,63 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #endif
  	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
  	// can't read the English
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 9af5b01..2e572ca 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -45,6 +45,10 @@
+ #include "hotspot/hotspot.h"
+ #endif
+ 
++// UI behavior glue is size-critical in the p25-phase2 variant (FLASH
++// overflow); optimize for size. Key handling is not timing-critical.
++#pragma GCC optimize ("Os")
++
+ #define UI_STACK_MAX		6
+ #define TOAST_MS		1800
+ #define VOLUME_MS		3000	// the volume screen closes this long after the last key, the knob's bar after its last turn
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 5aa819a..78dd406 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -68,6 +68,10 @@
+ 
+ #include "ui_pin.h"
+ 
++// Menu/settings screens are size-critical in the p25-phase2 variant (FLASH
++// overflow); optimize the whole file for size. Menus are not timing-critical.
++#pragma GCC optimize ("Os")
++
+ // Each selected function supplies text to the current synchronous draw only.
+ // Keep its original capacity (including truncation behavior). Boards without a
+ // splash retain their existing local static buffers. Never use for retained text.
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index abdd8f1..db72f72 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -30,6 +30,10 @@
+ #include "dmr/trunk/t3_ms.h"	// the engine's states, for the trunked status words
+ #endif
+ 
++// Display drawing is size-critical in the p25-phase2 variant (FLASH overflow);
++// optimize the whole screen file for size. Drawing is not timing-critical.
++#pragma GCC optimize ("Os")
++
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+ typedef struct { color_t bg, box, tan, ink, dim, line, sel, edit, heard, tag, tag_line, tag_ink, rx, rxink, sel_line; } cu_palette_t;
+ typedef struct { char buf[64], l1[48], l2[48], up[64], call[24], rest[48], loc[40]; } cu_home_buf_t;
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index af6e7a7..4fa1df9 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -78,6 +78,10 @@
+ #include "input/keyassign.h"
+ #endif
+ 
++// Settings storage glue is size-critical in the p25-phase2 variant (FLASH
++// overflow); optimize for size. Not timing-critical.
++#pragma GCC optimize ("Os")
++
+ // The crash report's target is a contact number in 11 spare bits (settings.h)
+ #if CONFIG_CRASH_REPORT
+ _Static_assert(CODEPLUG_CONTACTS_MAX <= 0x7FF, "the crash report's target doesn't fit settings_crash_contact");
