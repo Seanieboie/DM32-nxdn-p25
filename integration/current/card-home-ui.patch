@@ -2487,3 +2487,594 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
  	if (filled && st == RS_IDLE) {
  		pbg = sfg;
  		pfg = sbg;
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 927618a..2960dc1 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -278,7 +278,8 @@ typedef struct {
+ 	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type
+ 	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
+ 	uint8_t rs_airband_step;	// radio_settings_t.airband_step + 1, 0 = the default (25 kHz); appended
+-	uint8_t reserved_airband[3];	// keeps the record free of padding (settings-store.md 3)
++	uint8_t mr_disp[2];	// Mr513-family display options, packed (was reserved_airband[0..1]: 0 = as before)
++	uint8_t reserved_airband;	// keeps the record free of padding (settings-store.md 3)
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 7048cdb..900c1e7 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -18,21 +18,48 @@
+ // NOTE: i18n.py scans core/**/*.c|h only, not .inc files: every TR key used here must
+ // also appear in a scanned .c file, or its TR_<KEY> id is never generated.
+ 
+-#define CH_BG		RGB565(6, 14, 8)	// near-black green
+-#define CH_CARD		RGB565(34, 64, 42)	// dark green card
+-#define CH_BAR		RGB565(24, 48, 32)	// frequency bar
+-#define CH_TEAL		RGB565(72, 224, 110)	// accents, RX (bright green)
+-#define CH_TEAL_DK	RGB565(28, 96, 52)
+-#define CH_TEXT		RGB565(242, 250, 244)
+-#define CH_DIM		RGB565(168, 196, 174)
+-#define CH_LINE		RGB565(52, 96, 64)
+-#define CH_RX		RGB565(64, 232, 116)
++// Card palettes: Mr513 dark green, Mr758 amber, Mr202 blue, Mr349 purple. One table feeds the
++// home cards here and (mirrored in cu_pal) menus/lists/Quick, so home and menus never desync.
++typedef struct { color_t bg, card, bar, accent, accent_dk, text, dim, line, rx; } ch_pal_t;
++static const ch_pal_t ch_pals[] = {
++	{ RGB565(6, 14, 8), RGB565(34, 64, 42), RGB565(24, 48, 32), RGB565(72, 224, 110),
++	  RGB565(28, 96, 52), RGB565(242, 250, 244), RGB565(168, 196, 174), RGB565(52, 96, 64), RGB565(64, 232, 116) },
++	{ RGB565(18, 10, 4), RGB565(66, 38, 14), RGB565(48, 28, 10), RGB565(255, 170, 40),
++	  RGB565(140, 84, 20), RGB565(255, 244, 224), RGB565(216, 180, 140), RGB565(110, 72, 36), RGB565(255, 196, 64) },
++	{ RGB565(4, 10, 22), RGB565(18, 42, 78), RGB565(12, 32, 60), RGB565(64, 196, 255),
++	  RGB565(24, 96, 150), RGB565(236, 248, 255), RGB565(160, 196, 224), RGB565(40, 84, 130), RGB565(80, 224, 255) },
++	{ RGB565(16, 6, 20), RGB565(54, 24, 72), RGB565(40, 18, 54), RGB565(232, 120, 255),
++	  RGB565(110, 52, 150), RGB565(250, 238, 255), RGB565(204, 172, 224), RGB565(92, 56, 120), RGB565(240, 150, 255) },
++};
++static const ch_pal_t *ch_pal(void)
++{
++	int i = ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR349 ? ui_style - UI_STYLE_CARD_HOME : 0;
++	return &ch_pals[i];
++}
++// Card accent override also drives the home accent (cu_pal applies it to menus)
++static color_t ch_accent(void)
++{
++	static const color_t accents[] = { 0, RGB565(255, 170, 40), RGB565(64, 220, 255),
++		RGB565(255, 96, 220), RGB565(255, 225, 77), RGB565(255, 255, 255),
++		RGB565(255, 128, 32), RGB565(96, 160, 255) };
++	int acc = mr_disp(UI_SET_MR_ACCENT);
++	return acc > 0 && acc < 8 ? accents[acc] : ch_pal()->accent;
++}
++#define CH_BG		(ch_pal()->bg)
++#define CH_CARD		(ch_pal()->card)
++#define CH_BAR		(ch_pal()->bar)
++#define CH_TEAL		ch_accent()
++#define CH_TEAL_DK	(ch_pal()->accent_dk)
++#define CH_TEXT		(ch_pal()->text)
++#define CH_DIM		(ch_pal()->dim)
++#define CH_LINE		(ch_pal()->line)
++#define CH_RX		(ch_pal()->rx)
+ #define CH_TX		RGB565(255, 92, 92)
+ #define CH_AMBER	RGB565(245, 176, 65)
+ 
+ static bool card_home_enabled(void)
+ {
+-	return ui_style == UI_STYLE_CARD_HOME && ui_style_available() &&
++	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR349 && ui_style_available() &&
+ 	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
+ }
+ 
+@@ -47,6 +74,7 @@ static void ch_palette(void)
+ 	cu_p.dim = CH_DIM;
+ 	cu_p.line = CH_LINE;
+ 	cu_p.sel = CH_TEAL;
++	cu_p.tag_line = CH_TEAL;
+ 	cu_p.rx = CH_RX;
+ 	cu_p.rxink = CH_BG;
+ 	cu_p.heard = CH_TEXT;
+@@ -178,6 +206,10 @@ static void ch_slabel(char *buf, size_t cap, bool receiving, bool transmitting,
+ 		sb_str(&b, " +");
+ 		sb_u32(&b, (uint32_t)(dbm + 73), 1);
+ 	}
++	if (!transmitting && mr_disp(UI_SET_MR_METER) == 2 && receiving && dbm < 0) {
++		sb_str(&b, " -");
++		sb_u32(&b, (uint32_t)(-dbm), 1);
++	}
+ }
+ 
+ static __attribute__((noinline)) void ch_smeter(int x, int y, int w, bool lg, bool receiving,
+@@ -185,8 +217,9 @@ static __attribute__((noinline)) void ch_smeter(int x, int y, int w, bool lg, bo
+ 	color_t dim, color_t label_c, color_t tx_c, const char *label)
+ {
+ 	int mx = x, mw = w, segs = 24, lit = 0;
++	int meter_style = mr_disp(UI_SET_MR_METER);
+ 	if (label != NULL) {
+-		if (lg)
++		if (lg || meter_style == 3)
+ 			cu_text_px(19, x + 4, y + 8, label, label_c, CU_LEFT, 70);
+ 		else
+ 			cu_text(ui_layout.small, x + 4, y + 8, label, label_c, CU_LEFT, 70);
+@@ -200,11 +233,20 @@ static __attribute__((noinline)) void ch_smeter(int x, int y, int w, bool lg, bo
+ 		if (lit > segs)
+ 			lit = segs;
+ 	}
+-	for (int i = 0; i < segs; i++) {
+-		int sx = mx + i * mw / segs, sw = mw / segs - 2;
+-		color_t c = i < segs * 2 / 3 ? lo : i < segs * 5 / 6 ? hi : over;
+-		cu_bubble(sx, y, sw, label != NULL ? (lg ? 16 : 14) : 10, 2,
+-			  transmitting ? tx_c : i < lit ? c : off);
++	if (meter_style == 1) {
++		// Bar: same box and scale, one filled bar instead of segments
++		int bh = label != NULL ? (lg ? 16 : 14) : 10;
++		cu_bubble(mx, y, mw, bh, 2, off);
++		int fw = transmitting ? mw : lit * mw / segs;
++		if (fw > 0)
++			cu_bubble(mx, y, fw, bh, 2, transmitting ? tx_c : lit > segs * 5 / 6 ? over : lit > segs * 2 / 3 ? hi : lo);
++	} else {
++		for (int i = 0; i < segs; i++) {
++			int sx = mx + i * mw / segs, sw = mw / segs - 2;
++			color_t c = i < segs * 2 / 3 ? lo : i < segs * 5 / 6 ? hi : over;
++			cu_bubble(sx, y, sw, label != NULL ? (lg ? 16 : 14) : 10, 2,
++				  transmitting ? tx_c : i < lit ? c : off);
++		}
+ 	}
+ 	if (label != NULL && !lg) {
+ 		static const char *const scale[] = { "1", "3", "5", "7", "9", "+20", "+40" };
+@@ -292,6 +334,13 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 	bool transmitting = v->state == RS_TX;
+ 	bool analog = v->ch.mode == RADIO_MODE_FM;
+ 	bool lg = s->large_text;	// large text: step secondary text up a face, trim rows
++	int density = mr_disp(UI_SET_MR_DENSITY);
++	int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
++	int lock_style = mr_disp(UI_SET_MR_LOCK);
++	int caller_style = mr_disp(UI_SET_MR_CALLER);
++	color_t tx_col = tx_style == 3 ? CH_TEAL : CH_TX;
++	color_t lock_col = lock_style == 1 ? CH_TEAL : lock_style == 2 ? CH_TX :
++		lock_style == 3 ? CH_LINE : CH_AMBER;
+ 	cu_home_buf_t *frame = &cu_buf.page.home;
+ 	frame->call[0] = frame->rest[0] = frame->loc[0] = frame->l1[0] = frame->l2[0] = 0;
+ 	sbuf_t b;
+@@ -351,15 +400,17 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 
+ 	// Zone (left) and mode (right)
+ 	cu_text_px(lg ? 19 : 15, x0 + bw - 4, y + (lg ? 10 : 8), mode_word(v), CH_TEAL, CU_RIGHT, bw / 3);
+-	cu_text_px(lg ? 19 : 15, x0 + 4, y + (lg ? 10 : 8), v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name,
+-		CH_DIM, CU_LEFT, bw * 2 / 3);
++	if (density != 2)
++		cu_text_px(lg ? 19 : 15, x0 + 4, y + (lg ? 10 : 8), v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name,
++			CH_DIM, CU_LEFT, bw * 2 / 3);
+ 	y += lg ? 22 : 18;
+ 
+ 	// Name card: channel name (or caller on RX) large, target under it
+-	int card_h = lg ? 84 : 66;
++	int card_h = (lg ? 84 : 66) + (density == 3 && !lg ? 18 : 0);
+ 	cu_bubble(x0, y, bw, card_h, 10, CH_CARD);
+ 	gfx_fill(x0, y + card_h - 3, bw, 3,
+-		 transmitting ? CH_TX : v->state == RS_TX_DENIED || s->locked ? CH_AMBER : rx ? CH_RX : CH_TEAL_DK);
++		 transmitting && tx_style != 2 ? tx_col : v->state == RS_TX_DENIED ? CH_AMBER :
++		 s->locked ? lock_col : rx ? CH_RX : CH_TEAL_DK);
+ 	if (v->vfo) {
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
+ 		sb_freq(&b, v->ch.rx_hz);
+@@ -367,26 +418,30 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		str_copy(frame->buf, sizeof frame->buf, v->ch.name);
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 	cu_text_px(40, cx, y + (lg ? 30 : 26), rx && frame->call[0] ? frame->call : frame->up,
+-		   transmitting ? CH_TX : v->state == RS_TX_DENIED ? CH_AMBER : rx ? CH_RX : CH_TEXT,
++		   transmitting && tx_style != 1 ? tx_col : v->state == RS_TX_DENIED ? CH_AMBER :
++		   rx ? (caller_style == 1 || caller_style == 3 ? CH_TEAL : CH_RX) : CH_TEXT,
+ 		   CU_CENTER, inner);
+ 	if (v->state == RS_TX_DENIED)
+ 		str_copy(frame->l1, sizeof frame->l1, deny_reason(v, frame->rest, sizeof frame->rest));
+ 	if (frame->l1[0]) {
++		color_t target_c = caller_style == 3 && rx ? CH_TEAL : CH_DIM;
+ 		if (lg)
+-			cu_text_px(31, cx, y + 66, frame->l1, CH_DIM, CU_CENTER, inner);
++			cu_text_px(31, cx, y + 66, frame->l1, target_c, CU_CENTER, inner);
++		else if (caller_style >= 2)
++			cu_text_px(19, cx, y + (density == 3 ? 66 : 52), frame->l1, target_c, CU_CENTER, inner);
+ 		else
+-			cu_text(L->small, cx, y + 52, frame->l1, CH_DIM, CU_CENTER, inner); }
++			cu_text(L->small, cx, y + (density == 3 ? 66 : 52), frame->l1, target_c, CU_CENTER, inner); }
+ 	y += card_h + CU_GAP;
+ 
+ 	// RX and TX frequency bars
+-	for (int i = 0; i < 2; i++) {
++	for (int i = 0; i < (density == 2 ? 1 : 2); i++) {
+ 		bool txbar = i == 1;
+ 		uint32_t hz = txbar ? v->ch.tx_hz : v->ch.rx_hz;
+-		int bh = lg ? 44 : 34;
++		int bh = (lg ? 44 : 34) + (density == 3 && !lg ? 6 : 0);
+ 		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
+-		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? CH_TX : CH_TEAL);
++		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? (tx_style == 1 || tx_style == 2 ? CH_DIM : tx_col) : CH_TEAL);
+ 		cu_text_px(lg ? 19 : 15, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
+-			txbar ? CH_TX : CH_TEAL, CU_LEFT, 34);
++			txbar ? (tx_style == 1 || tx_style == 2 ? CH_DIM : tx_col) : CH_TEAL, CU_LEFT, 34);
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
+ 		if (txbar && (v->ch.rx_only || v->am || !hz))
+ 			sb_str(&b, "RX only");
+@@ -395,23 +450,25 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 			sb_str(&b, " MHz");
+ 		}
+ 		cu_text_px(lg ? 40 : 31, x0 + bw - 12, y + bh / 2, frame->buf,
+-			   txbar && transmitting ? CH_TX : CH_TEXT, CU_RIGHT, bw - 60);
++			   txbar && transmitting && tx_style != 1 && tx_style != 2 ? tx_col : CH_TEXT, CU_RIGHT, bw - 60);
+ 		y += bh + CU_GAP;
+ 	}
+ 
+ 	// Chips: detail (TS/CC, NAC, RAN...) and channel number; large text drops the row
+ 	// (the detail is in the bottom bar, the channel number moves to the meter row)
+-	if (!lg && frame->l2[0])
++	if (!lg && density == 0 && frame->l2[0])
+ 		ch_chip(x0, y, 26, frame->l2, CH_TEAL_DK, CH_TEXT, bw / 2);
+-	if (!lg && !v->vfo) {
++	if (!lg && density == 0 && !v->vfo) {
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
+ 		sb_str(&b, "CH ");
+ 		sb_u32(&b, v->channel_number, 1);
+ 		int tw = cu_tw(L->small, frame->buf) + 16;
+ 		ch_chip(x0 + bw - tw, y, 26, frame->buf, CH_BAR, CH_DIM, bw / 2);
+ 	}
+-	if (!lg)
++	if (!lg && density == 0)
+ 		y += 26 + CU_GAP + 2;
++	else if (!lg)
++		y += 6;
+ 
+ 	// S-meter: the shared Mr513 meter (every style draws this now, in its own palette)
+ 	ch_slabel(frame->buf, sizeof frame->buf, receiving, transmitting, v->rssi_dbm, v->tx_elapsed_ms);
+@@ -422,7 +479,7 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		cu_text_px(19, x0 + bw - 4, y + 26, frame->l1, CH_DIM, CU_RIGHT, bw / 3);
+ 	}
+ 	ch_smeter(x0, y, bw, lg, receiving, transmitting, v->rssi_dbm, CH_TEAL, CH_RX, CH_AMBER,
+-		  CH_LINE, CH_DIM, transmitting ? CH_TX : receiving ? CH_RX : CH_DIM, CH_TX, frame->buf);
++		  CH_LINE, CH_DIM, transmitting ? tx_col : receiving ? CH_RX : CH_DIM, tx_col, frame->buf);
+ 
+ 	// Bottom bar: mode, power, detail — or the hint/toast when there is one
+ 	if (s->toast != NULL || s->hints || s->locked || v->state == RS_TX_DENIED) {
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 71926b1..0836c90 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -150,9 +150,60 @@ static void cu_pal(void)
+ 		cu_p.rx = RGB565(64, 232, 116);
+ 		cu_p.rxink = cu_p.ink;
+ 		break;
++	case UI_STYLE_MR758:	// amber sunset cards, amber selection, cream text
++		cu_p.bg = RGB565(18, 10, 4);
++		cu_p.box = RGB565(66, 38, 14);
++		cu_p.tan = cu_p.heard = RGB565(255, 244, 224);
++		cu_p.ink = RGB565(18, 10, 4);
++		cu_p.dim = RGB565(216, 180, 140);
++		cu_p.line = RGB565(110, 72, 36);
++		cu_p.sel = cu_p.tag_line = RGB565(255, 170, 40);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(255, 196, 64);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR202:	// deep blue cards, cyan selection, ice text
++		cu_p.bg = RGB565(4, 10, 22);
++		cu_p.box = RGB565(18, 42, 78);
++		cu_p.tan = cu_p.heard = RGB565(236, 248, 255);
++		cu_p.ink = RGB565(4, 10, 22);
++		cu_p.dim = RGB565(160, 196, 224);
++		cu_p.line = RGB565(40, 84, 130);
++		cu_p.sel = cu_p.tag_line = RGB565(64, 196, 255);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(80, 224, 255);
++		cu_p.rxink = cu_p.ink;
++		break;
++	case UI_STYLE_MR349:	// purple cards, magenta selection, lilac text
++		cu_p.bg = RGB565(16, 6, 20);
++		cu_p.box = RGB565(54, 24, 72);
++		cu_p.tan = cu_p.heard = RGB565(250, 238, 255);
++		cu_p.ink = RGB565(16, 6, 20);
++		cu_p.dim = RGB565(204, 172, 224);
++		cu_p.line = RGB565(92, 56, 120);
++		cu_p.sel = cu_p.tag_line = RGB565(232, 120, 255);
++		cu_p.tag = cu_p.box;
++		cu_p.tag_ink = cu_p.tan;
++		cu_p.rx = RGB565(240, 150, 255);
++		cu_p.rxink = cu_p.ink;
++		break;
+ 	default:
+ 		break;
+ 	}
++	// Card accent override (Settings > Display): recolors selection/tags in Bubble and card styles;
++	// 0 keeps the style's own accent. Ink stays dark on every choice, so selection text reads.
++	if (custom_ui_enabled() || (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR349)) {
++		static const color_t mr_accents[] = { 0, RGB565(255, 170, 40), RGB565(64, 220, 255),
++			RGB565(255, 96, 220), RGB565(255, 225, 77), RGB565(255, 255, 255),
++			RGB565(255, 128, 32), RGB565(96, 160, 255) };
++		int acc = mr_disp(UI_SET_MR_ACCENT);
++		if (acc > 0 && acc < 8) {
++			cu_p.sel = cu_p.tag_line = mr_accents[acc];
++			cu_p.ink = RGB565(16, 16, 16);
++		}
++	}
+ }
+ 
+ // ---- drawing primitives -------------------------------------------------------------------------------------
+@@ -412,11 +463,15 @@ static void cu_bottom(const ui_state_t *s, const char *hint, bool always)
+ 			return;
+ 		}
+ 		int y = gfx_height() - CU_BAR_H - CU_STRIP_Y;
+-		cu_bubble(CU_STRIP_X_PAD, y, width - 2 * CU_STRIP_X_PAD, CU_BAR_H, 9, CU_SEL);
++		int toast_style = mr_disp(UI_SET_MR_TOAST);
++		color_t toast_bg = toast_style == 1 ? CU_BOX : toast_style == 2 ? CU_AMBER :
++			toast_style == 3 ? CU_WHITE : CU_SEL;
++		color_t toast_fg = toast_style == 1 ? CU_TAN : CU_INK;
++		cu_bubble(CU_STRIP_X_PAD, y, width - 2 * CU_STRIP_X_PAD, CU_BAR_H, 9, toast_bg);
+ 		if (s->large_text)
+-			cu_text_px(19, width / 2, y + CU_BAR_H / 2, s->toast, CU_INK, CU_CENTER, width - 24);
++			cu_text_px(19, width / 2, y + CU_BAR_H / 2, s->toast, toast_fg, CU_CENTER, width - 24);
+ 		else
+-			cu_text(ui_layout.tiny, width / 2, y + CU_BAR_H / 2, s->toast, CU_INK, CU_CENTER, width - 24);
++			cu_text(ui_layout.tiny, width / 2, y + CU_BAR_H / 2, s->toast, toast_fg, CU_CENTER, width - 24);
+ 		return;
+ 	}
+ 	if (hint == NULL || (!always && !s->hints))
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 712171c..d857ccc 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2679,6 +2679,8 @@ void ui_app_init(void)
+ #endif
+ #if CONFIG_UI_KAWAII
+ 					  UI_SET_CLASSIC_STYLE, UI_SET_HOME_NAME_FIRST,
++					  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
++					  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+ #endif
+ #if CONFIG_DUAL_WATCH
+ 					  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
+@@ -2829,6 +2831,15 @@ void ui_apply_setting(uint8_t id, int32_t v)
+ 	case UI_SET_HOME_NAME_FIRST:
+ 		ui_home_name_first_set(v != 0);
+ 		break;
++	case UI_SET_MR_METER:
++	case UI_SET_MR_DENSITY:
++	case UI_SET_MR_TX_STYLE:
++	case UI_SET_MR_TOAST:
++	case UI_SET_MR_LOCK:
++	case UI_SET_MR_CALLER:
++	case UI_SET_MR_ACCENT:
++		ui_mr_disp_set(id, v);
++		break;
+ #endif
+ 	case UI_SET_THEME:
+ 		ui_theme_set((uint8_t)v);
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 30929a9..965756d 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9069,7 +9069,7 @@ static const tr_id_t n_backlight[] = { TRX(SET_VALUE_BACKLIGHT_5S_20S, "5s/20s")
+ #if CONFIG_UI_KAWAII
+ static const int16_t v_style[] = { UI_STYLE_DEFAULT, UI_STYLE_RADIOFOUNDRY, UI_STYLE_CENTERED, UI_STYLE_FACTORY,
+ #if CONFIG_UI_BUBBLES
+-	UI_STYLE_CARD_HOME, UI_STYLE_PINK, UI_STYLE_BUBBLE_TAN, UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY,
++	UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349, UI_STYLE_PINK, UI_STYLE_BUBBLE_TAN, UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY,
+ 	UI_STYLE_BUBBLE_DARK,
+ 	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY,
+ #endif
+@@ -9079,7 +9079,8 @@ static const tr_id_t n_style[] = {
+ 	TRX(SET_VALUE_STYLE_CLASSIC, "RadioFoundry"),
+ 	TRN(SET_VALUE_STYLE_CENTERED, "Centered Home"), TRX(SET_VALUE_STYLE_FACTORY, "Factory Classic"),
+ #if CONFIG_UI_BUBBLES
+-	TRX(SET_VALUE_STYLE_CARD_HOME, "Mr513"),
++	TRX(SET_VALUE_STYLE_CARD_HOME, "Mr513"), TRX(SET_VALUE_STYLE_MR758, "Mr758"),
++	TRX(SET_VALUE_STYLE_MR202, "Mr202"), TRX(SET_VALUE_STYLE_MR349, "Mr349"),
+ 	TRN(SET_VALUE_ACCENT_PINK, "Pink"), TRN(SET_VALUE_STYLE_BUBBLE_TAN, "Bubble Tan"),
+ 	TRN(SET_VALUE_STYLE_BUBBLE_OLIVE, "Bubble Olive"), TRN(SET_VALUE_STYLE_BUBBLE_NAVY, "Bubble Navy"),
+ 	TRN(SET_VALUE_STYLE_BUBBLE_DARK, "Bubble Dark"), TRN(SET_VALUE_STYLE_BUBBLE_PURPLE, "Bubble Purple"),
+@@ -9389,6 +9390,26 @@ static const tr_id_t n_led_mode[] = { TRN(VALUE_DEFAULT, "Default"),
+ #endif
+ 	TRN(VALUE_OFF, "Off") };
+ 
++#if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++static const int16_t v_mr4[] = { 0, 1, 2, 3 };
++static const tr_id_t n_mr_meter[] = { TRX(SET_VALUE_MR_METER_SEG, "Segments"), TRX(SET_VALUE_MR_METER_BAR, "Bar"),
++	TRX(SET_VALUE_MR_METER_NUM, "Numeric"), TRX(SET_VALUE_MR_METER_BIG, "Big S") };
++static const tr_id_t n_mr_density[] = { TRX(SET_VALUE_MR_DENS_FULL, "Full"), TRX(SET_VALUE_MR_DENS_NOCHIP, "No chips"),
++	TRX(SET_VALUE_MR_DENS_MIN, "Minimal"), TRX(SET_VALUE_MR_DENS_ROOMY, "Roomy") };
++static const tr_id_t n_mr_tx[] = { TRX(SET_VALUE_MR_TX_FULL, "Full red"), TRX(SET_VALUE_MR_TX_EDGE, "Edge only"),
++	TRX(SET_VALUE_MR_TX_NAME, "Name only"), TRX(SET_VALUE_MR_TX_ACCENT, "Accent") };
++static const tr_id_t n_mr_toast[] = { TRX(SET_VALUE_MR_TOAST_ACCENT, "Accent"), TRX(SET_VALUE_MR_TOAST_CARD, "Card"),
++	TRX(SET_VALUE_MR_TOAST_AMBER, "Amber"), TRX(SET_VALUE_MR_TOAST_WHITE, "White") };
++static const tr_id_t n_mr_lock[] = { TRX(SET_VALUE_MR_LOCK_AMBER, "Amber"), TRX(SET_VALUE_MR_LOCK_ACCENT, "Accent"),
++	TRX(SET_VALUE_MR_LOCK_RED, "Red"), TRX(SET_VALUE_MR_LOCK_DIM, "Dim") };
++static const tr_id_t n_mr_caller[] = { TRX(SET_VALUE_MR_CALL_NORMAL, "Normal"), TRX(SET_VALUE_MR_CALL_ACCENT, "Accent"),
++	TRX(SET_VALUE_MR_CALL_BIG, "Big target"), TRX(SET_VALUE_MR_CALL_BOTH, "Caller + target") };
++static const int16_t v_mr_accent[] = { 0, 1, 2, 3, 4, 5, 6, 7 };
++static const tr_id_t n_mr_accent[] = { TRX(SET_VALUE_MR_ACC_STYLE, "Style"), TRX(SET_VALUE_MR_ACC_AMBER, "Amber"),
++	TRX(SET_VALUE_MR_ACC_CYAN, "Cyan"), TRX(SET_VALUE_MR_ACC_MAGENTA, "Magenta"),
++	TRX(SET_VALUE_MR_ACC_YELLOW, "Yellow"), TRX(SET_VALUE_MR_ACC_WHITE, "White"),
++	TRX(SET_VALUE_MR_ACC_ORANGE, "Orange"), TRX(SET_VALUE_MR_ACC_BLUE, "Blue") };
++#endif
+ static const set_item_t s_display[] = {
+ 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
+ 	LIST(TRN(SET_LABEL_BACKLIGHT_DIM_OFF, "Backlight Dim/Off"), "timeout", UI_SET_BACKLIGHT_S, v_backlight,
+@@ -9420,6 +9441,15 @@ static const set_item_t s_display[] = {
+ #if CONFIG_SCAN
+ 	TOGGLE(TRN(SET_LABEL_SCAN_CHANNEL_NUMBER, "Scan channel number"), "hide prefix zone scan name",
+ 		UI_SET_SCAN_CHANNEL_NUMBER),
++#endif
++#if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	LIST(TRX(SET_LABEL_MR_METER, "Card S-meter"), "mr513 meter segments bar numeric", UI_SET_MR_METER, v_mr4, n_mr_meter),
++	LIST(TRX(SET_LABEL_MR_DENSITY, "Card home density"), "mr513 home chips minimal roomy", UI_SET_MR_DENSITY, v_mr4, n_mr_density),
++	LIST(TRX(SET_LABEL_MR_TX_STYLE, "Card TX style"), "mr513 transmit red edge", UI_SET_MR_TX_STYLE, v_mr4, n_mr_tx),
++	LIST(TRX(SET_LABEL_MR_TOAST, "Card toast"), "mr513 toast popup", UI_SET_MR_TOAST, v_mr4, n_mr_toast),
++	LIST(TRX(SET_LABEL_MR_LOCK, "Card lock style"), "mr513 locked keys", UI_SET_MR_LOCK, v_mr4, n_mr_lock),
++	LIST(TRX(SET_LABEL_MR_CALLER, "Card caller"), "mr513 caller target", UI_SET_MR_CALLER, v_mr4, n_mr_caller),
++	LIST(TRX(SET_LABEL_MR_ACCENT, "Card accent"), "mr513 accent color highlight", UI_SET_MR_ACCENT, v_mr_accent, n_mr_accent),
+ #endif
+ 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
+ 	// can't read the English
+@@ -10074,7 +10104,7 @@ static const char *set_why_not(const set_item_t *s)
+ #if CONFIG_UI_BUBBLES
+ 		if (s->id == UI_SET_HOME_TEXT_COLOR) {
+ 			int32_t style = ui_svc_setting_get(UI_SET_CLASSIC_STYLE);
+-			if (style == UI_STYLE_BUBBLE_PINK || style == UI_STYLE_CARD_HOME ||
++			if (style == UI_STYLE_BUBBLE_PINK || (style >= UI_STYLE_CARD_HOME && style <= UI_STYLE_MR349) ||
+ 			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
+ 				return tr(TRX(SET_WHY_STYLE_SETS_HOME_COLOR,
+ 					  "This visual style sets the home colors"));
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 44b6f1a..9d897ef 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -57,6 +57,15 @@ static cu_render_buf_t cu_buf;
+ #endif
+ #endif
+ 
++// Mr513-family display options, cached from UI_SET_MR_* (0 = the look as before)
++static uint8_t mr_opt[7];
++void ui_mr_disp_set(uint8_t id, int32_t value)
++{
++	if (id >= UI_SET_MR_METER && id <= UI_SET_MR_ACCENT)
++		mr_opt[id - UI_SET_MR_METER] = (uint8_t)(value < 0 ? 0 : value > 7 ? 7 : value);
++}
++static __attribute__((unused)) int mr_disp(uint8_t id) { return mr_opt[id - UI_SET_MR_METER]; }
++
+ ui_layout_t ui_layout;
+ static const font_t *font_largest;	// the large text setting's font (large_font)
+ 
+@@ -2321,6 +2330,13 @@ static void draw_meter(int x, int y, int w, int h, int16_t dbm)
+ 		if (lit24 > 24)
+ 			lit24 = 24;
+ 	}
++	if (mr_disp(UI_SET_MR_METER) == 1) {
++		gfx_fill(x, y, w, h, ui_col.line);
++		int fw = lit24 * w / 24;
++		if (fw > 0)
++			gfx_fill(x, y, fw, h, lit24 > 20 ? ui_col.warn : lit24 > 16 ? ui_col.rx : ui_col.focus);
++		return;
++	}
+ 	for (int i = 0; i < 24; i++) {
+ 		int sx = x + i * w / 24, sw = x + (i + 1) * w / 24 - sx - 2;
+ 		if (sw < 1) sw = 1;
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+index b05ef2c..8e25446 100644
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -228,6 +228,7 @@ uint8_t ui_theme_get(void);
+ #if CONFIG_UI_KAWAII
+ bool ui_style_available(void);
+ void ui_visual_style_set(uint8_t style);
++void ui_mr_disp_set(uint8_t id, int32_t value);
+ bool ui_home_name_first_available(void);
+ void ui_home_name_first_set(bool on);
+ #endif
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index d8387d1..a0a0921 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -519,6 +519,9 @@ typedef enum {
+ 	// The VFO's automatic step in the AM air band (Settings > Talk, CONFIG_AM_RX; radio_settings_t.airband_step), in 10 Hz
+ 	// units like the VFO step: 2500 (25 kHz) or 833 (the 8.33 kHz grid)
+ 	UI_SET_AIRBAND_STEP,
++	// Mr513-family display options (Settings > Display; settings_t.mr_disp packed bits, 0 = as before)
++	UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
++	UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
+@@ -533,7 +536,7 @@ enum {
+ #if CONFIG_UI_BUBBLES
+ 	UI_STYLE_PINK, UI_STYLE_BUBBLE_TAN, UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY, UI_STYLE_BUBBLE_DARK,
+ 	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY,
+-	UI_STYLE_CARD_HOME,
++	UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349,
+ #endif
+ 	UI_STYLE_COUNT };
+ #define UI_STYLE_DEFAULT 0
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 60a741f..ff56973 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -162,6 +162,23 @@ static uint16_t data_row_key(uint8_t id)
+ static bool data_id_post(uint16_t key, uint32_t id);	// a job too: the key's write is the housekeeping task's
+ #endif
+ 
++// Mr513-family display options packed in settings_t.mr_disp[2] (was reserved padding, so an older
++// record reads 0 = every default). Byte 0: meter 0-1, density 2-3, TX style 4-5, toast 6-7.
++// Byte 1: lock 0-1, caller 2-3, accent 4-6. Values are clamped to their field on set and on get.
++static bool mr_disp_field(uint8_t id, int *byte, int *shift, int *mask)
++{
++	switch (id) {
++	case UI_SET_MR_METER: *byte = 0; *shift = 0; *mask = 3; return true;
++	case UI_SET_MR_DENSITY: *byte = 0; *shift = 2; *mask = 3; return true;
++	case UI_SET_MR_TX_STYLE: *byte = 0; *shift = 4; *mask = 3; return true;
++	case UI_SET_MR_TOAST: *byte = 0; *shift = 6; *mask = 3; return true;
++	case UI_SET_MR_LOCK: *byte = 1; *shift = 0; *mask = 3; return true;
++	case UI_SET_MR_CALLER: *byte = 1; *shift = 2; *mask = 3; return true;
++	case UI_SET_MR_ACCENT: *byte = 1; *shift = 4; *mask = 7; return true;
++	default: return false;
++	}
++}
++
+ int32_t ui_svc_setting_get(uint8_t id)
+ {
+ 	radio_settings_t rs;
+@@ -395,6 +412,18 @@ int32_t ui_svc_setting_get(uint8_t id)
+ 		radio_get_settings(&rs);
+ 		return rs.airband_step == RADIO_AIRBAND_STEP_833 ? 833 : 2500;
+ #endif
++	case UI_SET_MR_METER:
++	case UI_SET_MR_DENSITY:
++	case UI_SET_MR_TX_STYLE:
++	case UI_SET_MR_TOAST:
++	case UI_SET_MR_LOCK:
++	case UI_SET_MR_CALLER:
++	case UI_SET_MR_ACCENT: {
++		int byte, shift, mask;
++		mr_disp_field(id, &byte, &shift, &mask);
++		settings_read(&st);
++		return (st.mr_disp[byte] >> shift) & mask;
++	}
+ 	case UI_SET_DMR_ROGER:
+ 		radio_get_settings(&rs);
+ 		return rs.dmr_roger;
+@@ -933,6 +962,21 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 		return true;
+ 	}
+ #endif
++	case UI_SET_MR_METER:
++	case UI_SET_MR_DENSITY:
++	case UI_SET_MR_TX_STYLE:
++	case UI_SET_MR_TOAST:
++	case UI_SET_MR_LOCK:
++	case UI_SET_MR_CALLER:
++	case UI_SET_MR_ACCENT: {
++		int byte, shift, mask;
++		mr_disp_field(id, &byte, &shift, &mask);
++		st = settings_begin();
++		st->mr_disp[byte] = (uint8_t)((st->mr_disp[byte] & ~(mask << shift)) |
++					      ((value < 0 ? 0 : value > mask ? mask : value) << shift));
++		settings_end(hal_millis());
++		return true;
++	}
+ 	default:
+ 		return ui_svc_ram_set(id, value);
+ 	}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 0d89ce3..ca81736 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2568,7 +2568,13 @@ static void scan_channel_number_checks(void)
+ 			continue;
+ 		}
+ 		int name_height = sim_text_height(name);
+-		if (!sim_run("back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
++		// Seven Card display rows sit between Scan channel number and Language in bubble builds
++		if (!sim_run(
++#if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++			    "back ok 7 2 up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
++#else
++			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
++#endif
+ 			     error, sizeof error) || ui_svc_setting_get(UI_SET_SCAN_CHANNEL_NUMBER) != 0 ||
+ 		    !sim_run("reboot expect:scanning=0", error, sizeof error) || !sim_text_height(number) ||
+ 		    !sim_run("scankey expect:scanning=1 expect:shows=SCAN", error, sizeof error) ||
