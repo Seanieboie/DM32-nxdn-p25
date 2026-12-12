@@ -20,6 +20,17 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased — December 12, 2026
+
+- **LOCK tag back in the top strip.** With a long mode word (Sean's
+  D-STAR photos, single and dual) the mode took the whole strip and
+  crowded the LOCK tag out, leaving only the bottom unlock hint. The
+  strip now reserves LOCK's room first; the mode word shrinks or drops
+  into what is left, and the GPS pin takes what remains after that.
+  Bubble and all ten Mr styles.
+
+Status: local only; not yet built or tested on a radio.
+
 ## Builds #60/#61 — December 12, 2026
 
 - **The proportional Bubble font is back in the Phase 2 build.** Phase 2
