@@ -27,6 +27,10 @@ Newest first.
   Mr513 in amber sunset, deep blue/cyan, and purple/magenta. They sit
   right after Mr513 in Settings > Display > Visual style; every existing
   style is still there, unchanged.
+- **Six more card styles — the repeater family: Mr675, Mr650, Mr600,
+  Mr700, Mr625, Mr725.** Emerald/gold, teal, coral, slate/steel blue,
+  olive/lime, and burgundy/rose. Same card layout, right after Mr349
+  in Settings > Display > Visual style; nothing removed.
 - **Seven new Card display settings** in Settings > Display: S-meter
   style (segments, bar, numeric dBm, big S), home density (full, no
   chips, minimal, roomy), TX style, toast style, lock style, caller
