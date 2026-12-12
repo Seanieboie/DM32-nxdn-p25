@@ -7779,3 +7779,119 @@ index 435d183..8b2f959 100644
  		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/call/dmr_lc.c
  
  # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -115,7 +115,7 @@
+ static bool ch_trunk(const radio_view_t *v, const ui_state_t *s);
+ static void ch_dual_trunk_chip(const radio_view_t *v, const ui_state_t *s, int top, int ph);
+ static bool card_home(const radio_view_t *v, const ui_state_t *s);
+-#if CONFIG_DUAL_WATCH && CONFIG_UI_BUBBLE_FONT
++#if CONFIG_DUAL_WATCH
+ static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
+ #endif
+ static void ch_theme_sync(void);
+@@ -130,12 +130,14 @@
+ #if CONFIG_HOTSPOT
+ static bool ch_hotspot(const radio_view_t *v, const hotspot_view_t *h, const ui_state_t *s);
+ #endif
+-#if CONFIG_UI_BUBBLE_FONT
++// Lists and dual watch draw as cards with or without the proportional font:
++// Phase 2 builds drop that font for flash (features.mk), and the card screens
++// must not drop with it -- cu_text/cu_text_px fall back to the stock faces.
+ static bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l);
+ #if CONFIG_DUAL_WATCH
+ static bool cu_home_dual(const radio_view_t *v, const ui_state_t *s);
+ #endif
+-#else
++#if !CONFIG_UI_BUBBLE_FONT
+ static void cu_compact_palette(void);
+ #endif
+ #endif
+@@ -4514,7 +4516,7 @@
+ 
+ void ui_draw_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+-#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && CONFIG_UI_BUBBLE_FONT
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+ 	ch_theme_sync();
+ 	if (card_home_enabled() && card_home_dual(v, s))
+ 		return;
+@@ -4547,7 +4549,7 @@
+ 		dual_activity(v, s, ay, ft->act ? (L->hint_y - ay) / sm->h : 0);
+ 	}
+ 	ui_draw_banner(s);
+-#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && CONFIG_UI_BUBBLE_FONT
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+ 	ch_stock_meter(v, s, true);
+ #endif
+ 	ui_draw_bottom(s, s->home_compact_dual ? TR(DUAL_HINT_OPTIONS, "# options  Back stop") : dual_hint(v, s));
+@@ -4924,7 +4926,7 @@
+ 
+ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+-#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && CONFIG_UI_BUBBLE_FONT
++#if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+ 	ch_theme_sync();
+ 	if ((custom_ui_enabled() || card_home_enabled()) && cu_list(v, s, l))
+ 		return;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -521,8 +521,8 @@
+ 		cu_text(font, width / 2, y + CU_BAR_H / 2, hint, CU_TAN, CU_CENTER, width - 24);
+ }
+ 
+-#if CONFIG_UI_BUBBLE_FONT
+-// The first of the fonts in which s fits max_w, else the last
++// The first of the fonts in which s fits max_w, else the last (cu_tw falls
++// back to stock-face widths without the proportional font)
+ static const font_t *cu_font_for(const font_t *const *fonts, int n, const char *s, int max_w)
+ {
+ 	for (int i = 0; i < n; i++)
+@@ -531,8 +531,6 @@
+ 	return fonts[n - 1];
+ }
+ 
+-#endif
+-
+ // ---- status strip and bottom bar --------------------------------------------------------------------------
+ 
+ #if CONFIG_UI_BUBBLE_FONT
+@@ -682,7 +680,7 @@
+ 
+ // ---- Home -----------------------------------------------------------------------------------------------------
+ 
+-#if CONFIG_DUAL_WATCH && CONFIG_UI_BUBBLE_FONT
++#if CONFIG_DUAL_WATCH
+ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ {
+ 	const ui_dual_pane_t *p = &s->dual.pane[i];
+@@ -1192,7 +1190,6 @@
+ 
+ // ---- lists: the menu and every submenu ---------------------------------------------------------------------
+ 
+-#if CONFIG_UI_BUBBLE_FONT
+ static __attribute__((noinline)) bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+ 	cu_pal();
+@@ -1310,7 +1307,6 @@
+ 	ui_draw_banner(s);
+ 	return true;
+ }
+-#endif
+ 
+ // ---- Quick settings ---------------------------------------------------------------------------------------------
+ 
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -491,7 +491,7 @@
+ 	return true;
+ }
+ 
+-#if CONFIG_DUAL_WATCH && CONFIG_UI_BUBBLE_FONT
++#if CONFIG_DUAL_WATCH
+ // Dual watch in the same cards/palette, TX included: the transmitting pane gets a red
+ // outline and TX badge, the bottom bar carries the timer. Same fallbacks as cu_home_dual,
+ // except RS_TX is drawn here instead of reverting to the stock dual screen.
