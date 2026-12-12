@@ -8163,3 +8163,86 @@ index 97c5ac5..ad7c045 100644
  	  false },
  	{ "K monitor key on DMR: digital monitor", "", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
  	{ "K DMR monitor shows received slot and color code", "mon wait:4000 rx:9991234,3100,g",
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 30b03b0..316ed1b 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -629,20 +629,24 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t s
+ #endif
+ 	if (v->aprs_tx)
+ 		mw = "FM";
+-	// The mode comes first and always shows (shrunk to what is left); the GPS pin and the tags take what remains
+-	if (x + 8 < room_end)
+-		x += cu_text(f, x, cy, mw, CU_TAN, CU_LEFT, room_end - x) + 8;
+-	if (s->gps_status != UI_GPS_OFF && x + 16 <= room_end) {
++	// LOCK is reserved first: a long mode word (D-STAR) used to take the
++	// whole strip and crowd it out, leaving only the bottom unlock hint.
++	// The mode shrinks (or drops) into what is left; the GPS pin too.
++	int lock_w = s->locked ? cu_tw(tn, "LOCK") + 6 : 0;
++	int tag_end = room_end - lock_w;
++	if (x + 8 < tag_end)
++		x += cu_text(f, x, cy, mw, CU_TAN, CU_LEFT, tag_end - x) + 8;
++	if (s->gps_status != UI_GPS_OFF && x + 16 <= tag_end) {
+ 		cu_pin(x, cy, s->gps_status == UI_GPS_FIX ? CU_TAN : CU_LINE);
+ 		x += 18;
+ 	}
+-	// What the stock strip shows as icons: key lock, unread messages, digital monitor. Whatever fits, in that order
++	// What the stock strip shows as icons: key lock, unread messages, digital monitor.
++	// LOCK always draws (clamped into the strip if the pill is wide); the rest take what remains
+ 	char tag[8];
+ 	sbuf_t tb;
+ 	if (s->locked) {
+-		const char *t = "LOCK";
+-		if (x + cu_tw(tn, t) <= room_end)
+-			x += cu_text(tn, x, cy, t, cu_lock_color(), CU_LEFT, 999) + 6;
++		int lx = x + lock_w - 6 > room_end ? room_end - (lock_w - 6) : x;
++		x = lx + cu_text(tn, lx, cy, "LOCK", cu_lock_color(), CU_LEFT, 999) + 6;
+ 	}
+ 	if (s->unread) {
+ 		sb_init(&tb, tag, sizeof tag);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index ad7c045..5072c20 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2958,6 +2958,41 @@ static void trunk_card_checks(void)
+ 		     err, sizeof err)) {
+ 		printf("FAIL toast/lock-dim paths: %s\n", err); fails++;
+ 	}
++#if CONFIG_DSTAR && CONFIG_UI_BUBBLE_FONT
++	// Locked with a long mode word (D-STAR): the strip LOCK tag is reserved
++	// ahead of the mode, so it shows single and dual, Mr and Bubble alike
++	{
++		static const unsigned lock_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_BUBBLE_GREEN };
++		for (unsigned si = 0; si < sizeof lock_styles / sizeof lock_styles[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_MR_LOCK, 0);
++			ui_apply_setting(UI_SET_MR_LOCK, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, lock_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, lock_styles[si]);
++			if (!sim_run("vfokey dlmode:dstar long:quick expect:locked=1 expect:shows=LOCK",
++				     err, sizeof err)) {
++				printf("FAIL locked strip single style %u: %s\n", lock_styles[si], err); fails++;
++			}
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_MR_LOCK, 0);
++			ui_apply_setting(UI_SET_MR_LOCK, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, lock_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, lock_styles[si]);
++			if (!sim_run("vfokey dlmode:dstar quick 7 wait:1400 long:quick expect:dual=1 "
++				     "expect:locked=1 expect:shows=LOCK", err, sizeof err)) {
++				printf("FAIL locked strip dual style %u: %s\n", lock_styles[si], err); fails++;
++			}
++		}
++	}
++#endif
+ 	printf("# Trunk card checks done\n");
+ }
+ #endif
