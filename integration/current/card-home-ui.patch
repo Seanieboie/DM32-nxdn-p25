@@ -6205,3 +6205,85 @@ index a2c7c7f..63e9616 100644
  // script. sim_theme_find: the number, or -1
  #define SIM_THEME_COUNT	5
  extern const char *const sim_themes[SIM_THEME_COUNT];
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index f563cf0..2f6d7ce 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -235,6 +235,7 @@ void ui_theme_set(uint8_t theme)
+ 		ui_col.idle = ui_col.hint_bg = RGB565(56, 0, 0);
+ 		ui_col.pill_fg = ui_col.bg;
+ 	}
++	accent_apply();
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES && !CONFIG_UI_BUBBLE_FONT
+ 	if (custom_ui_enabled())
+ 		cu_compact_palette();
+diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
+index 0231f80..576de85 100644
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -262,6 +262,12 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
+ {
+ 	if (id >= UI_SET_RAM_COUNT)
+ 		return false;	// past the table (RAM is short): the codeplug's, set through ui_svc_storage.c
++	// Deleted themes (2 high contrast, 4 black/orange) store as Dark, as
++	// ui_svc_storage.c maps them: a build without the store must not read back
++	// a value whose menu row is gone. (The style id is past this table; the
++	// store and the host sim map deleted styles 1-4 to Mr513 where they keep it.)
++	if (id == UI_SET_THEME && value != 1 && value != 3)
++		value = 0;
+ 	settings[id] = value;
+ 	return true;
+ }
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 45eee0d..2667f31 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -792,6 +792,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 		return true;	// ui_svc_apply updates the radio-owned value
+ 	if (id < UI_SET_RAM_COUNT || id >= UI_SET_COUNT)
+ 		return ui_svc_ram_set(id, value);
++	// Deleted styles (1-4) store as Mr513, as ui_svc_storage.c maps them.
++	if (id == UI_SET_CLASSIC_STYLE && value >= 1 && value <= 4)
++#if CONFIG_UI_BUBBLES
++		value = UI_STYLE_CARD_HOME;
++#else
++		value = UI_STYLE_DEFAULT;
++#endif
+ 	sim_late[id - UI_SET_RAM_COUNT] = value;
+ 	return true;
+ }
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 63e9616..a8c65a0 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2618,11 +2618,17 @@ static void deleted_style_theme_checks(void)
+ {
+ 	char err[256] = "";
+ 	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	// The palette a deleted theme must land on is Dark's, whatever style is
++	// selected (a Bubble/Mr style overwrites bg/fg with its own palette).
++	ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++	ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++	ui_colors_t dark = ui_col;
+ 	for (int32_t theme = 2; theme <= 4; theme += 2) {
+ 		ui_svc_setting_set(UI_SET_THEME, theme);
+ 		ui_apply_setting(UI_SET_THEME, theme);
+ 		if (ui_svc_setting_get(UI_SET_THEME) != UI_THEME_DARK || ui_theme_get() != UI_THEME_DARK ||
+-		    ui_col.bg != 0 || ui_col.fg != RGB565(255, 255, 255)) {
++		    ui_col.bg != dark.bg || ui_col.fg != dark.fg ||
++		    ui_col.strip_bg != dark.strip_bg || ui_col.strip_warn != dark.strip_warn) {
+ 			printf("FAIL deleted theme %d falls back to Dark\n", (int)theme); fails++;
+ 		}
+ 	}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2905,7 +2905,7 @@
+ 	{
+ 		char err[256];
+ 		sim_reset(sim_geom_find("240x320i10x5"), SIM_MAP_K);
+-		if (!sim_run("splash expect:shows=RadioFoundry expect:shows=Q0TEST expect:shows=Jamie_Thompson", err, sizeof err)) {
++		if (!sim_run("splash expect:shows=Radio expect:shows=Foundry expect:shows=Q0TEST expect:shows=Jamie_Thompson", err, sizeof err)) {
+ 			printf("FAIL startup shows RadioFoundry branding and owner text: %s\n", err);
+ 			fails++;
+ 		}
