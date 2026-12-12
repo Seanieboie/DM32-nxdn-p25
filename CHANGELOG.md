@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — the old card look is back (local, not built yet)
+## Builds #60/#61 — December 12, 2026
 
 - **The proportional Bubble font is back in the Phase 2 build.** Phase 2
   dropped it for flash, which put stock faces in the card menus and
@@ -39,6 +39,8 @@ Newest first.
 - **Dual watch frequency fits.** The pane meter shortened (116 to 96 px)
   so the full frequency shows instead of "45...00"; the compact slim
   pane's name gets more room too.
+
+Status: builds #60/#61 built green; not yet flashed or tested on a radio.
 
 ## Build #56 — December 12, 2026
 
