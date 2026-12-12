@@ -7483,3 +7483,282 @@ index 7b2b51c..8876bd8 100644
  #endif
  	scan_and_dv_checks();
  #if CONFIG_DSTAR
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -1223,6 +1223,21 @@
+ }
+ #endif
+ 
++// Shared Home-draw scratch (144 bytes): the DMR call screen's caller/wrap/alias buffers and the activity and
++// large-text homes' text buffers live here, not on the UI task's stack, whose deepest chain ran through all
++// three. Drawing is UI-task-only and synchronous; these screens are mutually exclusive branches of draw_home
++// and are never nested inside another draw (the splash preview draws Home or the splash, never both), no
++// callee of theirs uses this scratch, and nothing keeps a pointer into it past the draw. With a splash image
++// it is the render workspace's row-text prefix, clear of the Bubble palette after it; without one it is a
++// static of its own, shared the same way.
++#if CONFIG_SPLASH_IMAGE
++_Static_assert(144 <= UI_RENDER_ROW_TEXT_BYTES, "Home scratch must stay clear of the Bubble palette");
++#define UI_HOME_SCRATCH ui_render_scratch
++#else
++static char ui_home_scratch[144];
++#define UI_HOME_SCRATCH ui_home_scratch
++#endif
++
+ void ui_draw_user_splash(const char *board_name, const char *version, const char *line1, const char *line2)
+ {
+ #if CONFIG_SPLASH_IMAGE
+@@ -2579,14 +2594,18 @@
+ 	gfx_text(sm, 0, y, fit, ui_col.fg);
+ }
+ 
+-// A DMR reception takes the screen below the status strip.
+-static void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)
++// A DMR reception takes the screen below the status strip. full/line (UI_HOME_SCRATCH) are live together while
++// the caller wraps; the alias lines reuse the same 128 bytes after the caller is drawn, from buf, which stays
++// on the stack with title.
++static __attribute__((noinline)) void draw_dmr_call(const radio_view_t *v, const ui_state_t *s)	// noinline: inlined, its frame lands in draw_home's on the deepest chain
+ {
+ 	const ui_layout_t *L = &ui_layout;
+ 	const radio_dmr_view_t *d = &v->dmr;
+ 	int w = gfx_width();
+ 	char buf[48], title[40];
+ 	sbuf_t b;
++	char *full = UI_HOME_SCRATCH, *line = UI_HOME_SCRATCH + 64;
++	char (*lines)[64] = (char (*)[64])UI_HOME_SCRATCH;
+ 
+ 	sb_init(&b, title, sizeof title);
+ 	sb_call_dst(&b, &d->call);
+@@ -2604,8 +2623,7 @@
+ 	// Receiving: retain the whole database record, wrapping by pixel width instead of cutting it to one line.
+ 	sb_init(&b, buf, sizeof buf);
+ 	sb_caller(&b, &d->call);
+-	char full[64];
+-	const char *caller = ui_svc_dmr_caller_text(d->call.src, full, sizeof full) ? full : buf;
++	const char *caller = ui_svc_dmr_caller_text(d->call.src, full, 64) ? full : buf;
+ 	bool lock = d->state == RDMR_RX && d->codec && d->rx_decrypt;
+ 	color_t caller_color = d->call.emergency ? ui_col.warn : (d->state == RDMR_RX ? ui_col.fg : ui_col.dim);
+ 	const font_t *big = gfx_text_width(L->large, caller) <= w - (lock ? voice_lock_width(L->large) : 0)
+@@ -2620,7 +2638,6 @@
+ 		const font_t *choices[] = { L->medium, L->small, L->tiny };
+ 		const font_t *f = L->tiny;
+ 		int rows = 1;
+-		char line[64];
+ 		// Choose the largest font that can show the complete record in the available space.
+ 		for (unsigned k = 0; k < sizeof choices / sizeof choices[0]; k++) {
+ 			const font_t *candidate = choices[k];
+@@ -2631,14 +2648,14 @@
+ 			rows = n;
+ 			const char *p = caller;
+ 			for (int i = 0; i < n && *p; i++)
+-				p = wrap_line(f, p, w - (i == 0 && lock ? voice_lock_width(f) : 0), line, sizeof line);
++				p = wrap_line(f, p, w - (i == 0 && lock ? voice_lock_width(f) : 0), line, 64);
+ 			if (!*p)
+ 				break;
+ 		}
+ 		const char *p = caller;
+ 		for (int i = 0; i < rows && *p; i++) {
+ 			bool mark = i == 0 && lock;
+-			const char *next = wrap_line(f, p, w - (mark ? voice_lock_width(f) : 0), line, sizeof line);
++			const char *next = wrap_line(f, p, w - (mark ? voice_lock_width(f) : 0), line, 64);
+ 			// Very small panels: indicate remaining text rather than drawing over the metadata.
+ 			y = call_line_marked(f, y, i == rows - 1 && *next ? p : line, caller_color, mark);
+ 			p = next;
+@@ -2667,7 +2684,6 @@
+ 	y = call_line(L->small, y, buf, d->call.emergency ? ui_col.warn : ui_col.dim);
+ 	if (d->alias[0] != '\0' && s->alias_show) {
+ 		// The talker alias in quotes, on two lines when it needs them and they fit above the signal line
+-		char lines[2][64];
+ 		sb_init(&b, buf, sizeof buf);
+ 		sb_chr(&b, '"');
+ 		sb_str(&b, d->alias);
+@@ -2928,13 +2944,13 @@
+ 	if (!two)
+ 		big = sm;
+ 	int y2 = y + big->h;
+-	char buf[96], fit[48];
++	char *buf = UI_HOME_SCRATCH, *fit = UI_HOME_SCRATCH + 96;	// shared scratch: inlined into draw_home, these sat in its frame
+ 	sbuf_t b;
+-	sb_init(&b, buf, sizeof buf);
++	sb_init(&b, buf, 96);
+ 
+ 	// The monitor open on a quiet channel shows the meter too: what the receiver hears with nothing to open the squelch
+ 	if (v->am_unavailable && v->state != RS_TX_DENIED) {
+-		gfx_text_fit(sm, TR(HOME_AM_UNAVAILABLE, "AM unavailable"), w, fit, sizeof fit);
++		gfx_text_fit(sm, TR(HOME_AM_UNAVAILABLE, "AM unavailable"), w, fit, 48);
+ 		gfx_text(sm, 0, y, fit, ui_col.warn);
+ 		return;
+ 	}
+@@ -2949,22 +2965,22 @@
+ 		if (m17_caller_visible(v)) {
+ 			sb_m17_caller(&b, v);
+ 			if (gfx_text_width(sm, buf) > w && L->activity_h >= 2 * sm->h) {
+-				gfx_text_fit(sm, v->m17.src, w, fit, sizeof fit);
++				gfx_text_fit(sm, v->m17.src, w, fit, 48);
+ 				gfx_text(sm, 0, y, fit, ui_col.rx);
+-				gfx_text_fit(sm, v->m17.dst, w, fit, sizeof fit);
++				gfx_text_fit(sm, v->m17.dst, w, fit, 48);
+ 				gfx_text(sm, 0, y + sm->h, fit, ui_col.rx);
+ 				break;
+ 			}
+-			gfx_text_fit(sm, buf, w, fit, sizeof fit);
++			gfx_text_fit(sm, buf, w, fit, 48);
+ 			gfx_text(sm, 0, two ? y2 : y, fit, ui_col.rx);
+ 			if (!two)
+ 				break;
+-			sb_init(&b, buf, sizeof buf);
++			sb_init(&b, buf, 96);
+ 		}
+ #endif
+ #if CONFIG_YSF
+ 		if (ysf_caller_visible(v)) {
+-			gfx_text_fit(sm, v->ysf.src, w, fit, sizeof fit);
++			gfx_text_fit(sm, v->ysf.src, w, fit, 48);
+ 			gfx_text(sm, 0, two ? y2 : y, fit, ui_col.rx);
+ 			if (!two)
+ 				break;
+@@ -3002,7 +3018,7 @@
+ #if CONFIG_MDC1200
+ 		if (mdc_channel(v) && v->mdc.source != 0) {
+ 			// The caller's MDC-1200 ID, once its burst is heard
+-			sb_init(&b, buf, sizeof buf);
++			sb_init(&b, buf, 96);
+ 			sb_str(&b, "ID ");
+ 			sb_mdc_id(&b, v->mdc.source);
+ 			gfx_text(sm, 0, y2, buf, ui_col.rx);
+@@ -3024,7 +3040,7 @@
+ 		gfx_text(big, 0, y, sending_data(v) ? TR(STATE_SENDING, "SENDING") : TR(STATE_TALKING, "TALKING"),
+ 			ui_col.tx);
+ 		if (two) {
+-			sb_init(&b, buf, sizeof buf);
++			sb_init(&b, buf, 96);
+ 			if (v->dtmf_digits[0] != 0) {
+ 				// DTMF sent in this transmission (radio-features.md 3.7): what the other end got, newest last
+ 				sb_str(&b, "DTMF ");
+@@ -3046,7 +3062,7 @@
+ 	}
+ 	case RS_TX_DENIED:
+ 		// One line only: the pill already says NO TX, so the line gives the reason
+-		gfx_text_fit(sm, deny_reason(v, buf, sizeof buf), w, fit, sizeof fit);
++		gfx_text_fit(sm, deny_reason(v, buf, 96), w, fit, 48);
+ 		if (two) {
+ 			gfx_text(big, 0, y, TR(ACTIVITY_STATE_CANT_TRANSMIT, "Can't transmit"), ui_col.warn);
+ 			gfx_text(sm, 0, y2, fit, ui_col.fg);
+@@ -3059,13 +3075,13 @@
+ 			// Something only a person can tell the radio, and transmit waits for it: said where the eye
+ 			// goes, before the last call heard
+ 			hwopt_needed(&b);
+-			gfx_text_fit(sm, buf, w, fit, sizeof fit);
++			gfx_text_fit(sm, buf, w, fit, 48);
+ 			bool two_sm = L->activity_h >= 2 * sm->h;
+ 			y += (L->activity_h - (two_sm ? 2 : 1) * sm->h) / 2;
+ 			gfx_text(sm, 0, y, fit, ui_col.warn);
+ 			if (two_sm) {
+ 				gfx_text_fit(sm, TR(ACTIVITY_BODY_TX_WAITS, "Transmit waits for it"), w, fit,
+-					sizeof fit);
++					48);
+ 				gfx_text(sm, 0, y + sm->h, fit, ui_col.fg);
+ 			}
+ 			break;
+@@ -3083,7 +3099,7 @@
+ 			sb_chr(&b, ' ');
+ 			sb_age(&b, s->now_ms - v->mdc.last_ms);
+ 			y += (L->activity_h - sm->h) / 2;
+-			gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
++			gfx_text_fit(sm, buf, gfx_width(), fit, 48);
+ 			gfx_text(sm, 0, y, fit, ui_col.dim);
+ 			break;
+ 		}
+@@ -3096,7 +3112,7 @@
+ 		}
+ 		bool mon = v->monitor && L->activity_h >= 2 * sm->h;
+ 		y += (L->activity_h - (mon ? 2 : 1) * sm->h) / 2;	// centered in the activity area
+-		gfx_text_fit(sm, buf, gfx_width(), fit, sizeof fit);
++		gfx_text_fit(sm, buf, gfx_width(), fit, 48);
+ 		gfx_text(sm, 0, y, fit, ui_col.dim);
+ 		if (mon)
+ 			gfx_text(sm, 0, y + sm->h, TR(ACTIVITY_STATE_SQUELCH_OPEN, "Squelch open"), ui_col.warn);
+@@ -3199,25 +3215,24 @@
+ {
+ 	const ui_layout_t *L = &ui_layout;
+ 	int w = gfx_width();
+-	char buf[48], fit[48];
++	char *buf = UI_HOME_SCRATCH, *fit = UI_HOME_SCRATCH + 48, *form = UI_HOME_SCRATCH + 96;	// shared scratch, as in draw_activity
+ 	sbuf_t b;
+ 	int y = L->strip_h + 2;
+ 	int room = (L->hint_y - y) / 2;
+-	char form[48];
+-	sb_init(&b, buf, sizeof buf);
++	sb_init(&b, buf, 48);
+ 	bool tx = v->state == RS_TX && v->vfo;
+ 	if (v->vfo)
+ 		sb_freq(&b, tx ? radio_tx_frequency(v) : v->ch.rx_hz);
+ 	else
+ 		sb_str(&b, v->ch.name);
+-	const font_t *f = large_font(buf, room, form, sizeof form);
+-	gfx_text_fit(f, form, w, fit, sizeof fit);
++	const font_t *f = large_font(buf, room, form, 48);
++	gfx_text_fit(f, form, w, fit, 48);
+ 	int x = 0;
+ 	gfx_text(f, x, y, fit, tx ? ui_col.tx : ui_col.fg);
+ 	y += room;
+-	sb_init(&b, buf, sizeof buf);
++	sb_init(&b, buf, 48);
+ 	if (v->am_unavailable && v->state != RS_TX_DENIED) {
+-		gfx_text_fit(L->small, TR(HOME_AM_UNAVAILABLE, "AM unavailable"), w, fit, sizeof fit);
++		gfx_text_fit(L->small, TR(HOME_AM_UNAVAILABLE, "AM unavailable"), w, fit, 48);
+ 		gfx_text(L->small, 0, y, fit, ui_col.warn);
+ 		return;
+ 	}
+@@ -3229,15 +3244,15 @@
+ 	if (m17_caller_visible(v)) {
+ 		sb_m17_caller(&b, v);
+ 		if (gfx_text_width(L->small, buf) > w && room >= 2 * L->small->h) {
+-			gfx_text_fit(L->small, v->m17.src, w, fit, sizeof fit);
++			gfx_text_fit(L->small, v->m17.src, w, fit, 48);
+ 			gfx_text(L->small, 0, y, fit, ui_col.rx);
+-			gfx_text_fit(L->small, v->m17.dst, w, fit, sizeof fit);
++			gfx_text_fit(L->small, v->m17.dst, w, fit, 48);
+ 			gfx_text(L->small, 0, y + L->small->h, fit, ui_col.rx);
+ 		} else {
+-			gfx_text_fit(L->small, buf, w, fit, sizeof fit);
++			gfx_text_fit(L->small, buf, w, fit, 48);
+ 			gfx_text(L->small, 0, y, fit, ui_col.rx);
+ 			if (room >= 2 * L->small->h) {
+-				sb_init(&b, buf, sizeof buf);
++				sb_init(&b, buf, 48);
+ 				sb_str(&b, "CAN ");
+ 				sb_u32(&b, v->m17.can, 1);
+ 				gfx_text(L->small, 0, y + L->small->h, buf, ui_col.rx);
+@@ -3247,7 +3262,7 @@
+ 	}
+ #endif
+ 	if (monitor_air_fields(&b, v)) {
+-		gfx_text_fit(L->small, buf, w, fit, sizeof fit);
++		gfx_text_fit(L->small, buf, w, fit, 48);
+ 		x = 0;
+ 		gfx_text(L->small, x, y, fit, ui_col.rx);
+ #if CONFIG_AIR
+@@ -3297,8 +3312,8 @@
+ 	    draw_p25_trunk_freq(L->small, y + room - L->small->h, v))
+ 		room -= L->small->h;
+ #endif
+-	f = large_font(buf, room, form, sizeof form);
+-	gfx_text_fit(f, form, w, fit, sizeof fit);
++	f = large_font(buf, room, form, 48);
++	gfx_text_fit(f, form, w, fit, 48);
+ 	x = 0;
+ 	gfx_text(f, x, y, fit, v->state == RS_TX ? ui_col.tx : v->state == RS_RX ? ui_col.rx : ui_col.fg);
+ }
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -763,7 +763,7 @@
+ 		warn ? CU_ONCOL : CU_WHITE, tw);
+ }
+ 
+-static bool ch_trunk(const radio_view_t *v, const ui_state_t *s)
++static __attribute__((noinline)) bool ch_trunk(const radio_view_t *v, const ui_state_t *s)	// noinline, like card_home/cu_home: inlined, its frame lands in ui_draw_home's on every Home path
+ {
+ 	if (!ch_is_trunk(v) || (!custom_ui_enabled() && !card_home_enabled()))
+ 		return false;
