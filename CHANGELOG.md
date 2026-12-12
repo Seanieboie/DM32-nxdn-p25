@@ -22,6 +22,13 @@ Newest first.
 
 ## Unreleased — audit fix batch (local, not built yet)
 
+- **Packaging fix after build #50:** the firmware built, but
+  packaging the reduced variants failed: the Phase 2 modem-tap code
+  now sits in the shared tree, and images with no air-framed mode
+  (dmr-fm, and presets without P25/NXDN/YSF) have no air interface
+  for it to talk to. The tap now reports "cannot transmit" and does
+  nothing in those images; images with P25/NXDN/YSF are unchanged.
+
 - **Host-test fix after builds #48/#49:** the firmware built with
   Phase 2 in and passed the stack check, but a host test could not
   find a Phase 2 header (`p2_modem_link.h`) that the air-interface
