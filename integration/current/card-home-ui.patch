@@ -3271,10 +3271,7 @@ index a0a0921..778a0b0 100644
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -32,6 +32,41 @@
- static bool custom_ui_enabled(void)
- {
- 	return (ui_style == UI_STYLE_BUBBLE_PINK ||
+@@ -42,6 +42,41 @@
  	        (ui_style >= UI_STYLE_BUBBLE_TAN && ui_style <= UI_STYLE_BUBBLE_SKY)) && ui_style_available() &&
  	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
  }
@@ -3313,10 +3310,12 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +static const color_t mr_accents[] = { 0, RGB565(255, 170, 40), RGB565(64, 220, 255),
 +	RGB565(255, 96, 220), RGB565(255, 225, 77), RGB565(255, 255, 255),
 +	RGB565(255, 128, 32), RGB565(96, 160, 255) };
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -137,134 +137,14 @@
+ 
+ #define cu_p (cu_buf.palette)
+ 
+@@ -137,145 +172,22 @@
+ 		cu_p.line = RGB565(178, 107, 146);
+ 		cu_p.sel = cu_p.heard = cu_p.tag_line = cu_p.tag_ink = cu_p.tan;
  		break;
 -	case UI_STYLE_CARD_HOME:	// Mr513: dark green cards, bright green selection, white text
 -		cu_p.bg = RGB565(6, 14, 8);
@@ -3461,19 +3460,22 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  	default:
  		break;
  	}
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -280,5 +280,2 @@
+ 	// Card accent override (Settings > Display): recolors selection/tags in Bubble and card styles;
+ 	// 0 keeps the style's own accent. Ink stays dark on every choice, so selection text reads.
  	if (custom_ui_enabled() || (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725)) {
 -		static const color_t mr_accents[] = { 0, RGB565(255, 170, 40), RGB565(64, 220, 255),
 -			RGB565(255, 96, 220), RGB565(255, 225, 77), RGB565(255, 255, 255),
 -			RGB565(255, 128, 32), RGB565(96, 160, 255) };
  		int acc = mr_disp(UI_SET_MR_ACCENT);
+ 		if (acc > 0 && acc < 8) {
+ 			cu_p.sel = cu_p.tag_line = mr_accents[acc];
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -18,50 +18,11 @@
+@@ -18,60 +18,26 @@
+ // NOTE: i18n.py scans core/**/*.c|h only, not .inc files: every TR key used here must
+ // also appear in a scanned .c file, or its TR_<KEY> id is never generated.
+ 
 -// Card palettes: Mr513 dark green, Mr758 amber, Mr202 blue, Mr349 purple, then the repeater
 -// family Mr675 emerald/gold, Mr650 teal, Mr600 coral, Mr700 slate, Mr625 olive, Mr725 burgundy.
 -// One table feeds the home cards here and (mirrored in cu_pal) menus/lists/Quick, so home and menus never desync.
@@ -3534,12 +3536,22 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 +#define CH_LINE		ch_cur[7]
 +#define CH_RX		ch_cur[8]
  #define CH_TX		RGB565(255, 92, 92)
-diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
---- a/core/ui/card_home.inc
-+++ b/core/ui/card_home.inc
-@@ -70,19 +70,6 @@
--static void ch_palette(void)
--{
+ #define CH_AMBER	RGB565(245, 176, 65)
+ 
+ static bool card_home_enabled(void)
+ {
++	if (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725) {
++		int acc = mr_disp(UI_SET_MR_ACCENT);
++		ch_cur = ch_pals[ui_style - UI_STYLE_CARD_HOME];
++		ch_acc = acc > 0 && acc < 8 ? mr_accents[acc] : ch_cur[3];
++	}
+ 	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725 && ui_style_available() &&
+ 	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
+ }
+@@ -79,21 +45,8 @@
+ // Borrow the Bubble strip/bottom bar/dual panes with this style's palette
+ static void ch_palette(void)
+ {
 -	cu_pal();
 -	cu_p.bg = CH_BG;
 -	cu_p.box = CH_CARD;
@@ -3555,39 +3567,18 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 -	cu_p.tag = CH_CARD;
 -	cu_p.tag_line = CH_TEAL;
 -	cu_p.tag_ink = CH_TEXT;
--	cu_p.sel_line = 0;
--}
-+static void ch_palette(void)
-+{
 +	cu_pal();	// sets every cu_p field from ch_cur, accent override included
 +	cu_p.ink = ch_cur[0];
-+	cu_p.sel_line = 0;
-+}
-diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
---- a/core/ui/card_home.inc
-+++ b/core/ui/card_home.inc
-@@ -72,5 +72,10 @@
--static bool card_home_enabled(void)
--{
--	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725 && ui_style_available() &&
--	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
--}
-+static bool card_home_enabled(void)
-+{
-+	if (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725) {
-+		int acc = mr_disp(UI_SET_MR_ACCENT);
-+		ch_cur = ch_pals[ui_style - UI_STYLE_CARD_HOME];
-+		ch_acc = acc > 0 && acc < 8 ? mr_accents[acc] : ch_cur[3];
-+	}
-+	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725 && ui_style_available() &&
-+	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
-+}
+ 	cu_p.sel_line = 0;
+ }
+ 
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
-@@ -165,13 +165,10 @@
--static bool mr_disp_field(uint8_t id, int *byte, int *shift, int *mask)
--{
+@@ -167,16 +167,13 @@
+ // Byte 1: lock 0-1, caller 2-3, accent 4-6. Values are clamped to their field on set and on get.
+ static bool mr_disp_field(uint8_t id, int *byte, int *shift, int *mask)
+ {
 -	switch (id) {
 -	case UI_SET_MR_METER: *byte = 0; *shift = 0; *mask = 3; return true;
 -	case UI_SET_MR_DENSITY: *byte = 0; *shift = 2; *mask = 3; return true;
@@ -3598,9 +3589,6 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 -	case UI_SET_MR_ACCENT: *byte = 1; *shift = 4; *mask = 7; return true;
 -	default: return false;
 -	}
--}
-+static bool mr_disp_field(uint8_t id, int *byte, int *shift, int *mask)
-+{
 +	int idx = id - UI_SET_MR_METER;	// fields pack in order: 4 per byte, 2 bits each (accent 3)
 +	if (idx < 0 || idx > 6)
 +		return false;
@@ -3608,37 +3596,46 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +	*shift = (idx & 3) * 2;
 +	*mask = idx == 6 ? 7 : 3;
 +	return true;
-+}
-diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
---- a/core/ui/ui_svc_storage.c
-+++ b/core/ui/ui_svc_storage.c
-@@ -412,8 +412,2 @@
+ }
+ 
+ int32_t ui_svc_setting_get(uint8_t id)
+@@ -412,13 +409,7 @@
+ 		radio_get_settings(&rs);
+ 		return rs.airband_step == RADIO_AIRBAND_STEP_833 ? 833 : 2500;
+ #endif
 -	case UI_SET_MR_METER:
 -	case UI_SET_MR_DENSITY:
 -	case UI_SET_MR_TX_STYLE:
 -	case UI_SET_MR_TOAST:
 -	case UI_SET_MR_LOCK:
 -	case UI_SET_MR_CALLER:
--	case UI_SET_MR_ACCENT:
-+	case UI_SET_MR_METER ... UI_SET_MR_ACCENT:
+-	case UI_SET_MR_ACCENT: {
++	case UI_SET_MR_METER ... UI_SET_MR_ACCENT: {
  		int byte, shift, mask;
-diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
---- a/core/ui/ui_svc_storage.c
-+++ b/core/ui/ui_svc_storage.c
-@@ -962,8 +962,2 @@
+ 		mr_disp_field(id, &byte, &shift, &mask);
+ 		settings_read(&st);
+@@ -962,13 +953,7 @@
+ 		return true;
+ 	}
+ #endif
 -	case UI_SET_MR_METER:
 -	case UI_SET_MR_DENSITY:
 -	case UI_SET_MR_TX_STYLE:
 -	case UI_SET_MR_TOAST:
 -	case UI_SET_MR_LOCK:
 -	case UI_SET_MR_CALLER:
--	case UI_SET_MR_ACCENT:
-+	case UI_SET_MR_METER ... UI_SET_MR_ACCENT:
+-	case UI_SET_MR_ACCENT: {
++	case UI_SET_MR_METER ... UI_SET_MR_ACCENT: {
  		int byte, shift, mask;
+ 		mr_disp_field(id, &byte, &shift, &mask);
+ 		st = settings_begin();
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2831,8 +2831,2 @@
+@@ -2831,13 +2831,7 @@
+ 	case UI_SET_HOME_NAME_FIRST:
+ 		ui_home_name_first_set(v != 0);
+ 		break;
 -	case UI_SET_MR_METER:
 -	case UI_SET_MR_DENSITY:
 -	case UI_SET_MR_TX_STYLE:
@@ -3648,10 +3645,15 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 -	case UI_SET_MR_ACCENT:
 +	case UI_SET_MR_METER ... UI_SET_MR_ACCENT:
  		ui_mr_disp_set(id, v);
+ 		break;
+ #endif
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -9441,8 +9441,8 @@
+@@ -9447,13 +9447,13 @@
+ 		UI_SET_SCAN_CHANNEL_NUMBER),
+ #endif
+ #if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
 -	LIST(TRX(SET_LABEL_MR_METER, "Card S-meter"), "mr513 meter segments bar numeric", UI_SET_MR_METER, v_mr4, n_mr_meter),
 -	LIST(TRX(SET_LABEL_MR_DENSITY, "Card home density"), "mr513 home chips minimal roomy", UI_SET_MR_DENSITY, v_mr4, n_mr_density),
 -	LIST(TRX(SET_LABEL_MR_TX_STYLE, "Card TX style"), "mr513 transmit red edge", UI_SET_MR_TX_STYLE, v_mr4, n_mr_tx),
@@ -3667,3 +3669,5 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +	LIST(TRX(SET_LABEL_MR_CALLER, "Card caller"), "mr513", UI_SET_MR_CALLER, v_mr4, n_mr_caller),
 +	LIST(TRX(SET_LABEL_MR_ACCENT, "Card accent"), "mr513", UI_SET_MR_ACCENT, v_mr_accent, n_mr_accent),
  #endif
+ 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
+ 	// can't read the English
