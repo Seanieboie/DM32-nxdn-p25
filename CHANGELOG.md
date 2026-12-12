@@ -33,6 +33,14 @@ Newest first.
 - Cleanup after the removals: leftover references to the removed
   styles/themes in dual-watch, GPS, and test code are gone; a radio
   set to a removed style/theme still comes up Mr513/Dark.
+- Fix after builds #36/#37 failed the host UI tests: the status strip's
+  accent colors (link arrows, voice-lock mark) are drawn again — the
+  removal had dropped the call that sets them — and the deleted
+  style/theme fallbacks now also hold in the host simulator and in
+  builds without the settings store.
+- Fixed the status strip after the removals: the accent/strip colors
+  are applied again, so the USB-network link arrows and the DMR
+  clear/privacy marks on Home are visible instead of black-on-black.
 - Size shrink so the experimental P25 Phase 2 variant links again:
   shared palette table, cached colors, table-driven settings storage,
   and size optimization across the UI screen/menu/settings code.
@@ -50,11 +58,9 @@ Newest first.
   emphasis, and a card accent color override. Every one defaults to the
   current look, so nothing changes until you pick something.
 
-Status: not yet built or tested on a radio. (Builds #30/#31 linked the
-main firmware but the P25 Phase 2 variant still overflowed flash by
-1012 bytes; the size-shrink rounds and the style/theme removal above
-are validated against a reconstructed tree — still awaiting a green
-build.)
+Status: not yet built or tested on a radio. (Builds #36/#37 failed the
+host UI flow tests; the fix above passes them locally against a
+reconstructed tree — still awaiting a green build.)
 
 ## Build #23 — December 11, 2026
 
