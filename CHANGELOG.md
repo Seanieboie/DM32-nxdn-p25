@@ -20,6 +20,45 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased — audit fix batch (local, not built yet)
+
+- **Trunk following is a card screen now** (P25 trunk, DMR Tier III,
+  NXDN trunk) in Mr, Bubble, and Default styles: status strip,
+  zone/system and mode, big channel/system card with the caller or
+  talkgroup prominent on receive, control/voice frequency bar, and
+  chips for hunt/lock state, programmed vs learned NAC (a mismatch
+  reads amber), current control-channel frequency, and TS/CC or RAN
+  as applicable. The S-meter shows raw RSSI before lock, not only
+  during a call. Searching/no control channel and denied TX are
+  amber, TX is red, and a trunk frequency that sits in the
+  receive-only extension past the rated bands while that extension
+  is off says so ("RX past bands off"). Dual watch shows a trunk
+  state chip on the selected pane. Night, inset/small screens,
+  emergency and encrypted-withheld calls keep the stock screen.
+  Scanning and VFO entry also draw in cards now; monitor scan keeps
+  its stock layout.
+- **Contrast fixes:** Amber/White toasts use dark ink (they were
+  invisible on Bubble Tan/Sky); the lock "Dim" style is readable;
+  list headers use the warning color that reads on light boxes;
+  Bubble Green's NO TX pill uses dark ink; the dark-brown warning
+  color now covers Bubble Gray and Green as well as Tan and Sky.
+  Card setting rows dim with a reason under Night, and density /
+  caller dim outside the Mr styles where they do nothing.
+- **Layout fixes:** Roomy density no longer runs into the bottom
+  bar; No-chips/Minimal density is centered instead of top-heavy;
+  Home text color no longer blocks the card home; the meter label
+  cannot run into the segments and Numeric meter shows dBm without
+  the redundant S9+over; the compact-dual TX badge no longer covers
+  the meter; long zone and mode words cannot overlap; TX style is
+  honored in the meter, timer, bottom bar, and dual badge (not just
+  the name card), and lock style colors the strip LOCK tag in
+  Bubble styles too.
+- **Small firmware fixes:** a stored P25 trunk NAC of 0 loads as
+  ANY instead of NAC 000; the keypad lock survives power off/on
+  (including auto-lock; never restored on a key map with no unlock
+  key); Send position in Settings dims with "in Tools > APRS" where
+  the live control is; NXDN shows RAN ANY / selective RAN plainly.
+
 ## Builds #38/#39 — December 11, 2026
 
 - **Four display styles and two themes removed** (Sean's call, to free
@@ -153,10 +192,10 @@ Status: flashed and tested on a radio; home screen confirmed working.
 
 ## Known issues
 
-- Information-dense screens — trunk following, scan, entry,
-  emergency/withheld calls, monitor scan — keep their stock layout, drawn
-  in the selected style's colors. Hotspot, denied TX, and compact dual
-  draw in cards as of build #21.
+- Emergency/withheld calls and monitor scan keep their stock layout,
+  drawn in the selected style's colors. Trunk following, scan, and
+  entry draw in cards as of the unreleased audit fix batch; hotspot,
+  denied TX, and compact dual draw in cards as of build #21.
 - The Night theme deliberately overrides display styles on home and
   menus alike, so nothing flips between them.
 - No clock in the Mr513 top bar; the strip shows state, mode, signal, and
