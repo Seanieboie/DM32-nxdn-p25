@@ -20,6 +20,17 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased — menu/dual cards in Phase 2 builds (local, not built yet)
+
+- **Menus and dual watch are cards again in the Phase 2 main build.**
+  Phase 2 drops the proportional Bubble font for flash, and the card
+  list/dual screens were gated on that font, so on build #53 the main
+  menu (and Settings/Zones/Channels/Contacts lists) and dual watch
+  fell back to the plain stock layout while Home and Quick stayed
+  carded. The card list and dual panes now draw with the stock faces
+  when the proportional font is absent; Bubble and all ten Mr styles
+  get card rows/panes, Default and Night unchanged.
+
 ## Builds #52/#53 — December 12, 2026
 
 - **Packaging fix after build #50:** the firmware built, but
