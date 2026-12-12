@@ -41,7 +41,9 @@ Newest first.
   emphasis, and a card accent color override. Every one defaults to the
   current look, so nothing changes until you pick something.
 
-Status: not yet built or tested on a radio.
+Status: not yet built or tested on a radio. (The first shrink upload
+failed to apply in builds #28/#29; the patch contexts are fixed and
+validated against a reconstructed tree — still awaiting a green build.)
 
 ## Build #23 — December 11, 2026
 
