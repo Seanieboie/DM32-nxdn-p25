@@ -7729,7 +7729,7 @@ new file mode 100644
 index 0000000..6353c39
 --- /dev/null
 +++ b/platform/hrc7000/p2_modem_tap.inc
-@@ -0,0 +1,31 @@
+@@ -0,0 +1,37 @@
 +/* SPDX-License-Identifier: GPL-3.0-or-later */
 +#include "p2_modem_link.h"
 +
@@ -7747,7 +7747,11 @@ index 0000000..6353c39
 +
 +static HRC_FLASHFUNC bool p2_tap_can_transmit(void)
 +{
++#if CONFIG_AIR
 +    return p2_tap_claimed && AIR_ON() && AIR->tap && !AIR->open && !AIR->suspended;
++#else
++    return false;   // no air interface in this image (no P25/NXDN/YSF): AIR does not exist
++#endif
 +}
 +
 +static HRC_FLASHFUNC void p2_tap_hold(bool hold)
@@ -7757,7 +7761,9 @@ index 0000000..6353c39
 +            p2_tap_interrupted_us = hrc_micros();
 +            p2_tap_interrupted = true;
 +        }
++#if CONFIG_AIR
 +        hrc7000_air_tap_hold(AIR, hold);
++#endif
 +        p2_tap_held = hold;
 +    }
 +}
