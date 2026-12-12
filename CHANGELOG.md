@@ -30,6 +30,9 @@ Newest first.
   stay. If your radio was set to a removed style it comes up in Mr513;
   a removed theme comes up Dark. Nothing else about your settings
   moves.
+- Cleanup after the removals: leftover references to the removed
+  styles/themes in dual-watch, GPS, and test code are gone; a radio
+  set to a removed style/theme still comes up Mr513/Dark.
 - Size shrink so the experimental P25 Phase 2 variant links again:
   shared palette table, cached colors, table-driven settings storage,
   and size optimization across the UI screen/menu/settings code.
