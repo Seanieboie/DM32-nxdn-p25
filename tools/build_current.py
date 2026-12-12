@@ -492,8 +492,14 @@ def main():
 	if args.no_mdc1200 or 'aprs' in disabled:
 		disabled.add('mdc1200')
 	dstar = 'dstar' not in disabled
+	# P25 Phase 2 TDMA is in the plain full build too (Sean, Dec 12, 2026): the
+	# style/theme deletions freed the flash it needs. It still costs DMR call
+	# replay (RAM, see p25_phase2_options below). --p25-phase2 keeps working and
+	# only adds the -p25p2 version suffix and the calibration profile; the patch
+	# is applied once either way. Reduced variants and --without p25 stay Phase 1.
+	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
 	prepare(tree, dstar)
-	if args.p25_phase2:
+	if phase2:
 		run('git', 'apply', '--binary', PATCH_DIR / 'p25-phase2.patch', cwd=tree)
 		if args.p25_phase2_calibration:
 			from p25_phase2_profiles import write_profiles
@@ -508,11 +514,14 @@ def main():
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
 	git_time = out('git', 'log', '-1', '--format=%ct', 'HEAD', cwd=ROOT)
 	p25_phase2_options = ()
-	if args.p25_phase2:
-		version += '-p25p2'
+	if phase2:
+		if args.p25_phase2:
+			version += '-p25p2'
+		# DMR_REPLAY=n is a RAM trade, not flash (docs/p25-phase2.md: the Phase 2
+		# image omits DMR call replay to fit RAM); AIR_RAW is already off by default.
 		p25_phase2_options = ('CONFIG_P25=y', 'CONFIG_P25_TRUNK=y', 'CONFIG_DMR_REPLAY=n', 'CONFIG_AIR_RAW=n')
 	# Reserve more main RAM for the private D-STAR build while keeping the host link and APRS enabled.
-	dstar_options = ('CONFIG_NET_HTTP=n', 'CONFIG_SFR=n') if dstar or 'satellite' in args.with_modules or args.p25_phase2 else ()
+	dstar_options = ('CONFIG_NET_HTTP=n', 'CONFIG_SFR=n') if dstar or 'satellite' in args.with_modules or phase2 else ()
 	variant = ('VARIANT=' + args.variant,) if args.variant != 'full' else ()
 	bench_options = ()
 	if args.bench_tx_1p25m:
