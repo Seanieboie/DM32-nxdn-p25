@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — audit fix batch (local, not built yet)
+## Builds #52/#53 — December 12, 2026
 
 - **Packaging fix after build #50:** the firmware built, but
   packaging the reduced variants failed: the Phase 2 modem-tap code
@@ -96,6 +96,9 @@ Newest first.
   (including auto-lock; never restored on a key map with no unlock
   key); Send position in Settings dims with "in Tools > APRS" where
   the live control is; NXDN shows RAN ANY / selective RAN plainly.
+
+Status: builds #52 and #53 built green; not yet flashed or tested on a
+radio.
 
 ## Builds #38/#39 — December 11, 2026
 
@@ -232,7 +235,7 @@ Status: flashed and tested on a radio; home screen confirmed working.
 
 - Emergency/withheld calls and monitor scan keep their stock layout,
   drawn in the selected style's colors. Trunk following, scan, and
-  entry draw in cards as of the unreleased audit fix batch; hotspot,
+  entry draw in cards as of builds #52/#53; hotspot,
   denied TX, and compact dual draw in cards as of build #21.
 - The Night theme deliberately overrides display styles on home and
   menus alike, so nothing flips between them.
