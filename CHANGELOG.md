@@ -23,6 +23,10 @@ Newest first.
 
 ## Unreleased
 
+- Size shrink so the experimental P25 Phase 2 variant links again:
+  shared palette table, cached colors, table-driven settings storage.
+  No style, setting, or behavior removed or changed.
+
 - **Three new card styles: Mr758, Mr202, Mr349.** Same card layout as
   Mr513 in amber sunset, deep blue/cyan, and purple/magenta. They sit
   right after Mr513 in Settings > Display > Visual style; every existing
