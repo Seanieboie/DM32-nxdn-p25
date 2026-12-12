@@ -7975,3 +7975,191 @@ index 361dc44..d390e11 100644
  }
  
  static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
+diff --git a/config/features.mk b/config/features.mk
+index 0a0cb8f..1b1d6ae 100644
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -175,8 +175,9 @@ CONFIG_FONT_AA ?= n
+ CONFIG_FONT_BIG ?= n
+ # Spanish on the radio (Settings > Display > Language; core/ui/lang/es.po, docs/dev/translating.md). About 28 KB with
+ # the lookup and the accented letters of every font (7.5 KB), which the first language brings; each further one adds
+-# its text only (about 17 KB)
+-CONFIG_LANG_ES ?= y
++# its text only (about 17 KB). Off in this fork (Sean, Dec 12, 2026: English only): the 28 KB pays for the
++# proportional Bubble font below in the Phase 2 build, with room to spare.
++CONFIG_LANG_ES ?= n
+ # Italian on the radio (core/ui/lang/it.po): off by default, listed dimmed; the web flasher offers it to Italian
+ # browsers. About 17 KB with Spanish on
+ CONFIG_LANG_IT ?= n
+@@ -199,8 +200,10 @@ CONFIG_LANG_DEFAULT_ZH ?= n
+ CONFIG_UI_COLOR ?= y
+ CONFIG_UI_KAWAII ?= n
+ CONFIG_UI_BUBBLES ?= $(CONFIG_UI_KAWAII)
+-# Phase 2 is composed from a separate overlay and needs the space occupied by the proportional font.
+-CONFIG_UI_BUBBLE_FONT ?= $(if $(wildcard core/radio/phase2_radio.inc),n,y)
++# The proportional Bubble font stays in every build, Phase 2 included (Sean, Dec 12, 2026: the old big
++# card look). Phase 2 used to drop it for flash, which also stripped the Bubble home to zone/name/frequency
++# and put stock faces in the card menus; Spanish off above frees about 28 KB against the font's about 17 KB.
++CONFIG_UI_BUBBLE_FONT ?= y
+ # the Settings menu on the radio (off: settings keep their stored values and are set with qdmr; docs/spec/ui.md)
+ CONFIG_UI_SETTINGS ?= y
+ CONFIG_STARTUP_PIN ?= n
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 26512ec..0f30d6e 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -4927,12 +4927,13 @@ int ui_list_rows(const ui_list_t *l)
+ void ui_draw_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-	// Lists keep the plain stock rows (full readable names, value at the
+-	// right) in the selected style's colors: ch_theme_sync puts the Mr/Bubble
+-	// palette into ui_col, so rows and the focus highlight carry the theme
+-	// while Home/Quick/dual/trunk stay cards. Card list rows cut channel
+-	// names to "...675" (Sean, Dec 12, 2026: "make it look like it used to be").
++	// Lists draw as cards again (Sean, Dec 12, 2026: back to the old look),
++	// now that the proportional font is back in the Phase 2 build. Rows are
++	// two-line (label full width, value under it) so channel names are not
++	// cut to "...675" the way the side-by-side rows cut them.
+ 	ch_theme_sync();
++	if ((custom_ui_enabled() || card_home_enabled()) && cu_list(v, s, l))
++		return;
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->small;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index d390e11..30b03b0 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1191,7 +1191,7 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 
+ // ---- lists: the menu and every submenu ---------------------------------------------------------------------
+ 
+-static __attribute__((noinline, unused)) bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
++static __attribute__((noinline)) bool cu_list(const radio_view_t *v, const ui_state_t *s, const ui_list_t *l)
+ {
+ 	cu_pal();
+ 	if (gfx_width() < 200 || gfx_height() < 300)
+@@ -1284,11 +1284,16 @@ static __attribute__((noinline, unused)) bool cu_list(const radio_view_t *v, con
+ 			str_copy(frame->val, sizeof frame->val, it->value);
+ 		}
+ 		int avail = w - 2 * CU_STRIP_X_PAD - 28;
+-		int vw = 0;
+ 		if (frame->val[0]) {
+-			vw = cu_text_px(22, w - CU_STRIP_X_PAD - 14, y + rowh / 2, frame->val, vfg, CU_RIGHT, avail / 2) + 10;
+-		}
+-		cu_text_px(31, CU_STRIP_X_PAD + 12, y + rowh / 2, frame->label, fg, CU_LEFT, avail - vw);
++			// Two lines: the label (a channel name, a setting's name) owns
++			// the full width on top, the value (frequency and mode, the
++			// setting's state) sits smaller under it. Side by side, the
++			// value took half the row and the name was cut to "...675"
++			// (Sean's photo, Dec 12, 2026).
++			cu_text_px(25, CU_STRIP_X_PAD + 12, y + 13, frame->label, fg, CU_LEFT, avail);
++			cu_text(L->tiny, CU_STRIP_X_PAD + 12, y + rowh - 11, frame->val, vfg, CU_LEFT, avail);
++		} else
++			cu_text_px(31, CU_STRIP_X_PAD + 12, y + rowh / 2, frame->label, fg, CU_LEFT, avail);
+ 	}
+ 
+ 	const char *title = l->name != NULL ? l->name : l->prefix;
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 63a8ddd..77d7b9f 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -434,17 +434,10 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		y += bh + CU_GAP;
+ 	}
+ 
+-	// Chips: detail (TS/CC, NAC, RAN...) and channel number; large text drops the row
+-	// (the detail is in the bottom bar, the channel number moves to the meter row)
++	// Chips: detail only (TS/CC, NAC, RAN...); large text drops the row (the
++	// detail is in the bottom bar). No channel-number chip (Sean, Dec 12, 2026).
+ 	if (!lg && density == 0 && frame->l2[0])
+ 		ch_chip(x0, y, 26, frame->l2, CH_TEAL_DK, CH_TEXT, bw / 2);
+-	if (!lg && density == 0 && !v->vfo) {
+-		sb_init(&b, frame->buf, sizeof frame->buf);
+-		sb_str(&b, "CH ");
+-		sb_u32(&b, v->channel_number, 1);
+-		int tw = cu_tw(L->small, frame->buf) + 16;
+-		ch_chip(x0 + bw - tw, y, 26, frame->buf, CH_BAR, CH_DIM, bw / 2);
+-	}
+ 	if (!lg && density == 0)
+ 		y += 26 + CU_GAP + 2;
+ 	else if (!lg)
+@@ -452,12 +445,6 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 
+ 	// S-meter: the shared Mr513 meter (every style draws this now, in its own palette)
+ 	ch_slabel(frame->buf, sizeof frame->buf, receiving, transmitting, v->rssi_dbm, v->tx_elapsed_ms);
+-	if (lg && !v->vfo) {
+-		sb_init(&b, frame->l1, sizeof frame->l1);
+-		sb_str(&b, "CH ");
+-		sb_u32(&b, v->channel_number, 1);
+-		cu_text_px(19, x0 + bw - 4, y + 26, frame->l1, CH_DIM, CU_RIGHT, bw / 3);
+-	}
+ 	ch_smeter(x0, y, bw, lg, receiving, transmitting, v->rssi_dbm, CH_TEAL, CH_RX, CH_AMBER,
+ 		  CH_LINE, CH_DIM, transmitting ? tx_text_c : receiving ? CH_RX : CH_DIM, tx_meter_c, frame->buf);
+ 
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 805f62a..dcf2536 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -2907,7 +2907,9 @@ static void chlist_item(uint16_t i, ui_item_t *it)
+ 	uint16_t num = CHLIST_NUM(ui_filter_raw(i));
+ 	if (!codeplug_channel(num, &ch))
+ 		return;
+-	ch_label(num, ch.name, it->label, sizeof it->label);
++	// Name only, no channel number (Sean, Dec 12, 2026): the name gets the
++	// row's width. The find filter still matches on number + name.
++	str_copy(it->label, sizeof it->label, ch.name);
+ 	sbuf_t b;
+ 	sb_init(&b, it->value, sizeof it->value);
+ 	if (!sb_channel_row(&b, num, &ch))
+@@ -5590,7 +5592,7 @@ static void zpick_item(uint16_t i, ui_item_t *it)
+ 	uint16_t num = (uint16_t)(ui_filter_raw(i) + 1u);
+ 	if (!codeplug_channel(num, &ch))
+ 		return;
+-	ch_label(num, ch.name, it->label, sizeof it->label);
++	str_copy(it->label, sizeof it->label, ch.name);	// name only, as in Channels
+ 	sbuf_t b;
+ 	sb_init(&b, it->value, sizeof it->value);
+ 	sb_channel_row(&b, num, &ch);	// adding to a zone: allowed, the row says the system isn't set up
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 97c5ac5..ad7c045 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -637,7 +637,7 @@ static const flow_t flows[] = {
+ 	  "dual=1 azone=1 bzone=0", 1, false },
+ #if CONFIG_CHANNEL_LIST
+ 	// task-flows.md 12 says 3: the VFO row is first but Channels opens on the current zone (flow 2), so one Up
+-	{ "C channels: every channel", "", "ok 5", "screen=channels focus=3_", 2, false },
++	{ "C channels: every channel", "", "ok 5", "screen=channels focus=COUNTY_DMR", 2, false },
+ 	{ "C a channel's settings", "", "ok 5 ok", "screen=channel", 3, false },
+ 	// The channel's last rows are Tune to this ch, Share channel to... (with zone sharing) and Save as new channel: Ups from
+ 	// the first row (lists wrap)
+@@ -855,7 +855,7 @@ static const flow_t flows[] = {
+ 	{ "E saved: Back leaves without asking", "ok 5 ok down down ok", "long:ok back", "screen=channels writes=1", 2,
+ 	  true },
+ 	{ "E save as new takes the next free number", "ok 5 ok up ok", "ok", "toast=Saved_as_channel_42 writes=2", 1, true },
+-	{ "E the new channel is in the list", "ok 5 up up up ok long:ok", "back up", "focus=41_COUNTY_DMR_2", 2, true },
++	{ "E the new channel is in the list", "ok 5 up up up ok long:ok", "back up", "focus=COUNTY_DMR_2", 2, true },
+ 	{ "E new from the VFO is named by its frequency", "ok 4 up ok", "ok 5 ok", "shows=146.520 shows=41", 3, false },
+ #endif
+ #if CONFIG_CHANNEL_LIST
+@@ -1641,14 +1641,14 @@ static const flow_t flows_k[] = {
+ 	{ "C a long list rebuilt past the kept rows", "contacts:full ok 1 up", "cpwrite wait:1000",
+ 	  "screen=contacts focus=Long_1024", 0, false },
+ 	// The same for channels (696 with gaps), whose list reads the names a block at a time and steps over the in-use map
+-	{ "C a long channel list reaches its end", "channels:full ok 5", "up up up up", "screen=channels focus=1024_Far_1024",
++	{ "C a long channel list reaches its end", "channels:full ok 5", "up up up up", "screen=channels focus=Far_1024",
+ 	  4, false },
+-	{ "C a long channel list steps back past a gap", "channels:full ok 5 up up up up", "up", "focus=1022_Far_1022", 1,
++	{ "C a long channel list steps back past a gap", "channels:full ok 5 up up up up", "up", "focus=Far_1022", 1,
+ 	  false },
+ 	{ "C a long channel list finds one far down", "channels:full ok 5", "1 0 0 0", "screen=channels count=1", 4, false },
+ 	{ "C a long channel list keeps the first matches", "channels:full ok 5", "3 2 7",
+-	  "screen=channels count=128 focus=41_Far_41", 3, false },
+-	{ "25 add channel: a long list to its end", "channels:full ok 4 ctx 2", "ok up", "screen=zpick focus=1024_Far_1024", 2,
++	  "screen=channels count=128 focus=Far_41", 3, false },
++	{ "25 add channel: a long list to its end", "channels:full ok 4 ctx 2", "ok up", "screen=zpick focus=Far_1024", 2,
+ 	  false },
+ 	{ "K monitor key on DMR: digital monitor", "", "mon", "hearall=1 toast=Digital_monitor_on", 1, false },
+ 	{ "K DMR monitor shows received slot and color code", "mon wait:4000 rx:9991234,3100,g",
