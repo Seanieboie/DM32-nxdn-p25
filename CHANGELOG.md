@@ -22,6 +22,19 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- #90/#91 patch-apply fix (local, not uploaded): spread/TX/
+  battery hunks had placeholder @@ -1 offsets and out-of-order
+  sections (custom_ui.inc:1,611, card_home.inc:1,424,700
+  failed). Every appended hunk now its own diff section with
+  real offsets in file order, cumulative shifts accounted
+  (TX/redraw +18, battery +1), trunk warn-line indent fixed,
+  trailing context added where missing, hotspot TX-color and
+  battery fill merged into their spread/smoothing hunks.
+  All 29 appended hunks apply clean in sequence on
+  reconstructed card_home.inc + synthetic custom_ui/ui_screens.
+  Spread, TX red/RX green, battery fill/smoothing kept.
+  Backup v58-pre-9091-fix.
+
 - Battery fill inside symbol (local, not uploaded; Sean
   Dec 13, 2026, 1:33 a.m. trunk photo): the battery icon
   now fills inside in proportion to the smoothed percent
