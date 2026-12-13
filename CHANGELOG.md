@@ -22,6 +22,37 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- Builds #78/#79 patch-apply fixes (local, not uploaded):
+  trunk TX hunk pointed at custom_ui.inc/cu_trunk_home, but
+  the trunk card is ch_trunk in card_home.inc; chart n_style
+  hunk anchored on the Mr725 line with Bubble Sky renamed to
+  Custom Light Blue; cu_pal highlight hunk trailing context
+  corrected to cu_strip_warn (which follows cu_pal, not the
+  drawing primitives); card_home_enabled local acc renamed
+  mr_acc so it no longer shadows the highlight acc[] table.
+  All Sean's changes kept: 16 Bubble schemes, 6 s trunk
+  dwell, TX text red, battery percent inside, highlight/
+  theme, padlock and clock. Mr513/Night untouched.
+
+- **RX text green always, TX text red always** (Sean, December 12,
+  2026, 11:27 p.m.): the RX label in the frequency bar is pure
+  green and the TX label pure red, idle and active, every display.
+  Label text only; edges and frequencies unchanged.
+
+- **Bubble schemes match Sean's full chart** (December 12,
+  2026, 11:20 p.m.): Settings > Display > Visual style now
+  has **Custom, Custom Tan, Custom Olive, Custom Navy, Custom
+  Dark, Custom Purple, Custom Blue, Custom Gray** (yellow on
+  gray), **Custom Green** (green panes, white text), **Custom
+  Light Blue** (was Bubble Sky), **Red, White and Blue,
+  Oklahoma, Matrix** (green on black), and **Redline** (red
+  on black), all high-contrast on home single/dual, receive,
+  settings, lists, and Quick. Custom and the four named
+  schemes are new appended style values 25-29; stored values
+  for existing styles are unchanged. **Bubble Red** and
+  **Bubble Night** are kept as extra selectable schemes.
+  Mr513/Mr family and Night theme are untouched.
+
 - **Highlight color, Card accent, and Theme now visibly change
   Bubble/Mr displays** (Sean, December 12, 2026): Highlight color
   was overwritten by the style palette in Bubble/Mr styles, and
@@ -44,8 +75,8 @@ Newest first.
   check-bubble-ui on the old Bubble Pink/green-pane values.
   Test only; no display change.
 
-- **Longer P25 trunk voice dwell** (Sean, December 12, 2026):
-  the follower now waits 3 seconds for voice on a followed
+- **Long P25 trunk voice dwell** (Sean, December 12, 2026):
+  the follower now waits 6 seconds for voice on a followed
   grant before returning to the control channel, up from
   1 second — weak simulcast grants (AdventHealth TG 5147 in
   Sean's video) were dropping back before audio could open.
