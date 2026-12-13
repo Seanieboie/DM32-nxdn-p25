@@ -9678,10 +9678,10 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
 @@ -939,5 +939,5 @@
  	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
--		cu_text_px(31, tx0, y + 80, frame->up, main, CU_LEFT, tw_max - CU_METER_W - 8);
+-		cu_text_px(31, tx0, y + 80, frame->up, main, CU_LEFT, tw_max - 124);
 -	else
 -		cu_text(L->small, tx0, y + 66, frame->up, main, CU_LEFT, tw_max);
-+		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - CU_METER_W - 8);
++		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - 124);
 +	else
 +		cu_text(L->small, tx0, y + 74, frame->up, main, CU_LEFT, tw_max);
  	// Frequency, and the level
@@ -9746,20 +9746,20 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
 -		cu_text_px(40, cx, my + 48, frame->up,
 +		cu_text_px(40, cx, my + 58, frame->up,
- 			s->entry ? CU_AMBER : tx ? cu_tx_main(CU_RED, CU_SEL) :
+ 			   s->entry ? CU_AMBER : tx ? cu_tx_main(CU_RED, CU_SEL) :
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
 @@ -1033,3 +1033,3 @@
- 			CU_CENTER, inner);
+ 			   CU_CENTER, inner);
 -		cu_text_px(lg ? 19 : 15, cx, my + 88,
 +		cu_text_px(lg ? 19 : 15, cx, my + 106,
- 			denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
+ 			   denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
 @@ -1036,3 +1036,3 @@
- 			denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
+ 			   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
 -		cu_text_px(lg ? 19 : 15, cx, my + 118, frame->buf, CU_TAN, CU_CENTER, inner);
 +		cu_text_px(lg ? 19 : 15, cx, my + 140, frame->buf, CU_TAN, CU_CENTER, inner);
  		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
