@@ -8806,7 +8806,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -417,5 +417,5 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_state_t *s)
+@@ -424,6 +424,6 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_state_t *s)
  		int bh = (lg ? 44 : 34) + (density == 3 && !lg ? 4 : 0);
  		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
 -		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? (tx_style == 1 || tx_style == 2 ? CH_DIM : tx_col) : CH_TEAL);
@@ -8814,6 +8814,7 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
  		cu_text_px(lg ? 19 : 15, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
 -			txbar ? (tx_style == 1 || tx_style == 2 ? CH_DIM : tx_col) : CH_TEAL, CU_LEFT, 34);
 +			txbar ? CH_TX : CH_TEAL, CU_LEFT, 34);
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
