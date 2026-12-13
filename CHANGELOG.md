@@ -22,6 +22,17 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- #94/#95 patch-apply fix (local, not uploaded): the 939
+  dual-pane spread hunk still failed — its trailing context
+  said "// Frequency, and the level", but an earlier section
+  rewrote that comment to "// Frequency, and the Mr513
+  S-meter (compact: S label + 24 segments, this style's
+  palette)". Trailing context corrected to the exact line
+  the earlier section leaves in the file; the hunk now
+  applies clean at offset 939 (y+86/y+74 kept), numstat
+  parses. Spread, TX red/RX green, battery fill/smoothing
+  kept. Backup v60-pre-9495-fix.
+
 - #92/#93 patch-apply fix (local, not uploaded): four spread
   hunks in custom_ui.inc failed (939, 1029, 1033, 1036).
   The 939 dual-pane hunk used the old meter width
