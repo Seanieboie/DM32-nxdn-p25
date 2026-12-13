@@ -9456,3 +9456,280 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 -			txbar ? RGB565(255, 0, 0) : CH_TEAL, CU_LEFT, 34);	// TX label text pure red always, idle too (Sean)
 +			txbar ? RGB565(255, 0, 0) : RGB565(0, 255, 0), CU_LEFT, 34);	// TX text pure red, RX text pure green, always (Sean)
  		sb_init(&b, frame->buf, sizeof frame->buf);
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1,4 +1,4 @@
+ 	sb_str(&b, " MHz");
+ 
+-	int sq_y = my + mh - (lg ? 24 : 42);
++	int sq_y = my + mh - (lg ? 18 : 30);	// meter lower: use the empty bottom of the card (Sean)
+ 	if (rx && frame->call[0]) {
+@@ -1,3 +1,3 @@
+ 		if (frame->up[0]) {
+-			cu_text_px(lg ? 19 : 15, cx, my + 88, frame->up, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 102, frame->up, CU_TAN, CU_CENTER, inner);
+ 			sb_init(&b, frame->buf, sizeof frame->buf);
+@@ -1,9 +1,9 @@
+ 			if (frame->loc[0]) {
+-				cu_text_px(lg ? 19 : 15, cx, my + 105, frame->loc, CU_TAN, CU_CENTER, inner);
+-				cu_text_px(lg ? 19 : 15, cx, my + 122, frame->buf, CU_TAN, CU_CENTER, inner);
+-			} else
+-				cu_text_px(lg ? 19 : 15, cx, my + 122, frame->buf, CU_TAN, CU_CENTER, inner);
+-		} else {
+-			cu_text_px(lg ? 19 : 15, cx, my + 98, frame->l1, CU_TAN, CU_CENTER, inner);
+-			cu_text_px(lg ? 19 : 15, cx, my + 122, frame->l2, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 124, frame->loc, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 144, frame->buf, CU_TAN, CU_CENTER, inner);
++			} else
++				cu_text_px(lg ? 19 : 15, cx, my + 144, frame->buf, CU_TAN, CU_CENTER, inner);
++		} else {
++			cu_text_px(lg ? 19 : 15, cx, my + 116, frame->l1, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 144, frame->l2, CU_TAN, CU_CENTER, inner);
+ 		}
+@@ -1,3 +1,3 @@
+ 		bool denied = v->state == RS_TX_DENIED;
+-		cu_text_px(40, cx, my + 48, frame->up,
++		cu_text_px(40, cx, my + 58, frame->up,
+ 			s->entry ? CU_AMBER : tx ? cu_tx_main(CU_RED, CU_SEL) :
+@@ -1,3 +1,3 @@
+ 			CU_CENTER, inner);
+-		cu_text_px(lg ? 19 : 15, cx, my + 88,
++		cu_text_px(lg ? 19 : 15, cx, my + 106,
+ 			denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
+@@ -1,3 +1,3 @@
+ 			denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
+-		cu_text_px(lg ? 19 : 15, cx, my + 118, frame->buf, CU_TAN, CU_CENTER, inner);
++		cu_text_px(lg ? 19 : 15, cx, my + 140, frame->buf, CU_TAN, CU_CENTER, inner);
+ 		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
+@@ -1,3 +1,3 @@
+ 	// Large text: the name never drops below the medium face, and sits lower in the pane
+-	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 40 : 36), frame->up, main, CU_LEFT, tw_max);
++	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
+ 	// What PTT talks to and the channel's settings, or the caller while a call comes in
+@@ -1,5 +1,5 @@
+ 	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
+-		cu_text_px(31, tx0, y + 80, frame->up, main, CU_LEFT, tw_max - CU_METER_W - 8);
+-	else
+-		cu_text(L->small, tx0, y + 66, frame->up, main, CU_LEFT, tw_max);
++		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - CU_METER_W - 8);
++	else
++		cu_text(L->small, tx0, y + 74, frame->up, main, CU_LEFT, tw_max);
+ 	// Frequency, and the level
+@@ -1,3 +1,3 @@
+ 	if (!lg)
+-		cu_text(L->small, tx0, y + 92, frame->buf, CU_TAN, CU_LEFT, tw_max - 104);
++		cu_text(L->small, tx0, y + 98, frame->buf, CU_TAN, CU_LEFT, tw_max - 104);
+ 	// No S label in a dual pane, and a shorter meter: the frequency gets the
+@@ -1,3 +1,3 @@
+ 	int mx = x0 + bw - 8 - 96;
+-	ch_smeter(mx, y + (lg ? 92 : 87), 96, lg, rx, false, p->rssi_dbm, CU_SEL, CU_RXC,
++	ch_smeter(mx, y + (lg ? 98 : 93), 96, lg, rx, false, p->rssi_dbm, CU_SEL, CU_RXC,
+ 		CU_AMBER, CU_LINE, CU_DIM, CU_DIM, CU_RED, NULL);
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -1,4 +1,4 @@
+ 	// growth is capped so the meter still ends above the bottom bar at 240x320
+ 	// (uncapped it ran 6 px into it).
+-	int card_h = (lg ? 84 : 66) + (density == 3 && !lg ? 12 : 0);
++	int card_h = (lg ? 84 : 72) + (density == 3 && !lg ? 6 : 0);	// taller card: spread rows, meter lower (Sean)
+ 	cu_bubble(x0, y, bw, card_h, 10, CH_CARD);
+@@ -1,2 +1,2 @@
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+-	cu_text_px(40, cx, y + (lg ? 30 : 26), rx && frame->call[0] ? frame->call : frame->up,
++	cu_text_px(40, cx, y + (lg ? 30 : 29), rx && frame->call[0] ? frame->call : frame->up,
+@@ -1,5 +1,5 @@
+ 		else if (caller_style >= 2)
+-			cu_text_px(19, cx, y + (density == 3 ? 66 : 52), frame->l1, target_c, CU_CENTER, inner);
+-		else
+-			cu_text(L->small, cx, y + (density == 3 ? 66 : 52), frame->l1, target_c, CU_CENTER, inner); }
++			cu_text_px(19, cx, y + (density == 3 ? 66 : 58), frame->l1, target_c, CU_CENTER, inner);
++		else
++			cu_text(L->small, cx, y + (density == 3 ? 66 : 58), frame->l1, target_c, CU_CENTER, inner); }
+ 	y += card_h + CU_GAP;
+@@ -1,3 +1,3 @@
+ 		bool txbar = i == 1;
+-		int bh = (lg ? 44 : 34) + (density == 3 && !lg ? 4 : 0);
++		int bh = (lg ? 44 : 35) + (density == 3 && !lg ? 3 : 0);
+ 		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
+@@ -1,4 +1,4 @@
+ 	warn || denied ? CU_AMBER : rx ? CU_RXC : CU_LINE;
+-	int card_h = lg ? 84 : 66;
+-	cu_bubble(x0, y, bw, card_h, 12, CU_BOX);
++	int card_h = lg ? 84 : 78;	// taller card: spread rows, meter lower (Sean)
++	cu_bubble(x0, y, bw, card_h, 12, CU_BOX);
+ 	gfx_fill(x0 + 12, y, bw - 24, 3, edge);
+@@ -1,5 +1,5 @@
+ 	y += card_h + CU_GAP;
+ 
+-	int bh = lg ? 44 : 34;
+-	cu_bubble(x0, y, bw, bh, 10, CU_BOX);
++	int bh = lg ? 44 : 40;
++	cu_bubble(x0, y, bw, bh, 10, CU_BOX);
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+@@ -1,2 +1,2 @@
+ 		bool hot = i == 0 && (warn || denied || tx);
+-		ch_chip(chip_x, chip_y, 26, chips[i],
++		ch_chip(chip_x, chip_y, 30, chips[i],
+@@ -1,4 +1,4 @@
+ 	}
+ 
+-	y = chip_y + 26 + CU_GAP + 2;
++	y = chip_y + 30 + CU_GAP + 6;	// meter lower, into the empty bottom (Sean)
+ 	// Raw RSSI even before lock: hunting is exactly when the meter matters,
+@@ -1,4 +1,4 @@
+ 		h->receiving ? TR(HOTSPOT_STATE_RX_RF, "RX RF") : TR(HOTSPOT_STATE_READY, "READY");
+-	int card_h = lg ? 84 : 66;
+-	cu_bubble(x0, y, bw, card_h, 10, CU_BOX);
++	int card_h = lg ? 84 : 80;	// taller rows: spread into the empty bottom (Sean)
++	cu_bubble(x0, y, bw, card_h, 10, CU_BOX);
+ 	gfx_fill(x0, y + card_h - 3, bw, 3, h->transmitting ? CU_RED : h->receiving ? CU_RXC : CU_SEL);
+@@ -1,4 +1,4 @@
+ 	}
+-	int bh = lg ? 44 : 34;
+-	cu_bubble(x0, y, bw, bh, 8, CU_BOX);
++	int bh = lg ? 44 : 40;
++	cu_bubble(x0, y, bw, bh, 8, CU_BOX);
+ 	cu_text_px(lg ? 31 : 25, cx, y + bh / 2, buf, CU_TAN, CU_CENTER, bw - 24);
+@@ -1,5 +1,5 @@
+ 	sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
+-	cu_bubble(x0, y, bw, 30, 8, CU_BOX);
+-	cu_text(ui_layout.small, cx, y + 15, buf, CU_DIM, CU_CENTER, bw - 24);
+-	y += 30 + CU_GAP;
++	cu_bubble(x0, y, bw, 36, 8, CU_BOX);
++	cu_text(ui_layout.small, cx, y + 18, buf, CU_DIM, CU_CENTER, bw - 24);
++	y += 36 + CU_GAP;
+ 	sb_init(&b, buf, sizeof buf);
+@@ -1,4 +1,4 @@
+ 	}
+-	cu_bubble(x0, y, bw, 30, 8, CU_BOX);
+-	cu_text(ui_layout.small, cx, y + 15, buf, CU_TAN, CU_CENTER, bw - 24);
++	cu_bubble(x0, y, bw, 36, 8, CU_BOX);
++	cu_text(ui_layout.small, cx, y + 18, buf, CU_TAN, CU_CENTER, bw - 24);
+ 	(void)hgt;
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -424,5 +424,6 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_state_t *s)
+ 		int bh = (lg ? 44 : 35) + (density == 3 && !lg ? 3 : 0);
+ 		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
+-		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? CH_TX : CH_TEAL);
++		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12,
++			 txbar ? RGB565(255, 0, 0) : RGB565(0, 255, 0));
+ 		cu_text_px(lg ? 19 : 15, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
+ 			txbar ? RGB565(255, 0, 0) : RGB565(0, 255, 0), CU_LEFT, 34);	// TX text pure red, RX text pure green, always (Sean)
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -434,6 +434,23 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_state_t *s)
+ 		y += bh + CU_GAP;
+ 	}
+ 
++	// TX label pure red / RX label pure green, idle and PTT, every Mr style
++	// (Sean, Dec 13, 2026, #86 photos: TX label and edge grey until PTT).
++	// The bar loop already asks for those colors, but on the radio the idle
++	// TX label/edge still came out dim (the old Card TX style dimming), so
++	// redraw both labels and edges here, after the loop: final draw wins,
++	// whatever dimmed them. Density 2 (Minimal) draws only the RX bar.
++	if (density != 2) {
++		int bh = (lg ? 44 : 35) + (density == 3 && !lg ? 3 : 0);
++		int tx_y = y - CU_GAP - bh, rx_y = tx_y - CU_GAP - bh;
++		gfx_fill(x0, rx_y + 6, 4, bh - 12, RGB565(0, 255, 0));
++		cu_text_px(lg ? 19 : 15, x0 + 14, rx_y + bh / 2, "RX",
++			   RGB565(0, 255, 0), CU_LEFT, 34);
++		gfx_fill(x0, tx_y + 6, transmitting ? 8 : 4, bh - 12, RGB565(255, 0, 0));
++		cu_text_px(lg ? 19 : 15, x0 + 14, tx_y + bh / 2, "TX",
++			   RGB565(255, 0, 0), CU_LEFT, 34);
++	}
++
+ 	// Chips: detail only (TS/CC, NAC, RAN...); large text drops the row (the
+ 	// detail is in the bottom bar). No channel-number chip (Sean, Dec 12, 2026).
+ 	if (!lg && density == 0 && frame->l2[0])
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -700,3 +700,5 @@
+ 	int bh = lg ? 44 : 40;
+ 	cu_bubble(x0, y, bw, bh, 8, CU_BOX);
+-	cu_text_px(lg ? 31 : 25, cx, y + bh / 2, buf, CU_TAN, CU_CENTER, bw - 24);
++	cu_text_px(lg ? 31 : 25, cx, y + bh / 2, buf,
++		   h->transmitting ? RGB565(255, 0, 0) : h->receiving ? RGB565(0, 255, 0) : CU_TAN,
++		   CU_CENTER, bw - 24);	// hotspot freq: TX red, RX green (Sean)
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -69,3 +69,42 @@
+ static __attribute__((unused)) int mr_disp(uint8_t id) { return mr_opt[id - UI_SET_MR_METER]; }
++// Battery percent smoothing (Sean, Dec 13, 2026): PTT voltage sag made the
++// percent plunge, then rebound. Display only: hold while transmitting
++// (fall at most 1%/min; 1%/5s if raw is critical), hold 2 s after PTT for
++// the rebound, then ease toward raw (up 1%/0.5s, down 1%/2s). Shared by
++// the Bubble/Mr strip and the stock strip, so every visual style agrees.
++static int batt_disp_x10000 = -1;
++static uint32_t batt_last_ms, batt_tx_end_ms;
++static bool batt_was_tx;
++static uint8_t batt_display_pct(uint8_t raw_pct, bool transmitting, uint32_t now_ms)
++{
++	int raw = (raw_pct > 100 ? 100 : raw_pct) * 10000;
++	if (batt_disp_x10000 < 0 || (int32_t)(now_ms - batt_last_ms) < 0 ||
++	    now_ms - batt_last_ms > 30000) { // first draw / long gap: trust raw
++		batt_disp_x10000 = raw; batt_last_ms = now_ms; batt_was_tx = transmitting;
++		return (uint8_t)(raw / 10000);
++	}
++	uint32_t dt = now_ms - batt_last_ms;
++	batt_last_ms = now_ms;
++	if (transmitting) {
++		batt_was_tx = true;
++		int step = raw <= 50000 ? (int)(dt * 2) : (int)(dt / 6);
++		if (batt_disp_x10000 > raw) {
++			batt_disp_x10000 -= step;
++			if (batt_disp_x10000 < raw) batt_disp_x10000 = raw;
++		}
++	} else if (batt_was_tx) {
++		batt_was_tx = false; batt_tx_end_ms = now_ms; // rebound hold starts
++	} else if (batt_tx_end_ms == 0 || now_ms - batt_tx_end_ms >= 2000) {
++		if (batt_disp_x10000 < raw) {
++			batt_disp_x10000 += (int)(dt * 20);
++			if (batt_disp_x10000 > raw) batt_disp_x10000 = raw;
++		} else if (batt_disp_x10000 > raw) {
++			batt_disp_x10000 -= (int)(dt * 5);
++			if (batt_disp_x10000 < raw) batt_disp_x10000 = raw;
++		}
++	}
++	int shown = (batt_disp_x10000 + 5000) / 10000; // round, don't floor
++	return (uint8_t)(shown > 100 ? 100 : shown);
++}
+ 
+ // Clock (Settings > Display): GPS UTC, anchored and coasted on uptime. No time is
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -611,5 +611,6 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+ 		char pct[6];
+ 		sbuf_t b;
+ 		sb_init(&b, pct, sizeof pct);
+-		sb_u32(&b, s->battery_pct, 1);
++		uint8_t batt = batt_display_pct(s->battery_pct, st == RS_TX, s->now_ms);
++		sb_u32(&b, batt, 1);
+ 		sb_chr(&b, '%');
+@@ -611,3 +611,3 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+ 		uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
+-		bool warn = s->battery_pct <= low;
++		bool warn = batt <= low;	// smoothed: no amber flash from TX sag
+ 		color_t bc = warn ? CU_AMBER : CU_TAN;
+@@ -611,3 +611,3 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+ 		gfx_fill(bx + bw, cy - 4, 4, 8, bc);	// nub
+-		int fw = (bw - 4) * (s->battery_pct > 100 ? 100 : s->battery_pct) / 100;
++		int fw = (bw - 4) * batt / 100;
+ 		if (fw > 0)
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -640,4 +640,5 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s
+ 		if (!s->no_battery) {
+ 			rx -= bw + 2;
+-			gfx_icon_battery(rx, by, bw, bh, s->battery_pct, sfg, bc);
++			gfx_icon_battery(rx, by, bw, bh,
++				batt_display_pct(s->battery_pct, st == RS_TX, s->now_ms), sfg, bc);
+ 		}
