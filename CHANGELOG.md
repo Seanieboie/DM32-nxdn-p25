@@ -22,6 +22,22 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- Battery fill inside symbol (local, not uploaded; Sean
+  Dec 13, 2026, 1:33 a.m. trunk photo): the battery icon
+  now fills inside in proportion to the smoothed percent
+  (was outline + 2 px bottom bar), and the percent text
+  stays readable over the fill: glyphs over the fill draw
+  black or white, whichever contrasts that style's fill
+  color (luminance pick, so dark-tan/light-blue/amber all
+  read); glyphs over the empty part keep the strip color.
+  All Bubble/Mr styles share the strip; the stock icon
+  already filled proportionally. Also fixed four
+  patch-apply context errors in the spread batch that
+  failed #88/#89 fast (missing tx_style/hz context lines,
+  dual-meter trailing-context spaces, trunk chip blank
+  line position). Spacing, TX red/RX green, and battery
+  smoothing kept. Backup v57-pre-battfill.
+
 - Battery percent smoothing (local, not uploaded; Sean
   Dec 13, 2026, 1:28 a.m.: percent jumps down fast on PTT,
   inaccurate): display-only filter shared by the Bubble/Mr
