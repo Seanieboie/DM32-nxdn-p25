@@ -8361,9 +8361,9 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
  	ch_palette();
  
  	gfx_clear(CH_BG);
-@@ -452,5 +452,6 @@
+@@ -452,5 +456,6 @@
  
- // Bottom bar: mode, power, detail — or the hint/toast when there is one
+ 	// Bottom bar: mode, power, detail — or the hint/toast when there is one
 -	if (s->toast != NULL || s->hints || s->locked || s->scanning || s->entry || v->state == RS_TX_DENIED) {
 +	if (s->toast != NULL || s->hints || s->locked || s->scanning || s->entry || v->state == RS_TX_DENIED ||
 +	    (cu_vfo_auto(v) && s->hints)) {
