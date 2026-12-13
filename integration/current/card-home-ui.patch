@@ -9684,7 +9684,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - 124);
 +	else
 +		cu_text(L->small, tx0, y + 74, frame->up, main, CU_LEFT, tw_max);
- 	// Frequency, and the level
+ 	// Frequency, and the Mr513 S-meter (compact: S label + 24 segments, this style's palette)
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
