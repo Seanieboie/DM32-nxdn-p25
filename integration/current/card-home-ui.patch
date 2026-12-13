@@ -8729,3 +8729,100 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  }
  #else
  static void cu_compact_palette(void)
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -235,9 +235,10 @@
+ // Card TX style (Settings > Display), honored wherever a card/Bubble screen draws TX:
+ // 0 Full red, 1 Edge only, 2 Name only, 3 Accent. Main = name/badge/edge color,
+ // meter = the TX meter segments, text = timer/bottom-bar words (muted for edge/name only).
++// TX main is always red (Sean, Dec 12, 2026): never the accent, on any display.
+ static color_t cu_tx_main(color_t red, color_t accent)
+ {
+-	return mr_disp(UI_SET_MR_TX_STYLE) == 3 ? accent : red;
++	(void)accent; return red;
+ }
+ static color_t cu_tx_meter(color_t red, color_t accent, color_t muted)
+ {
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -640,19 +640,23 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+-	// LOCK is reserved first: a long mode word (D-STAR) used to take the
++	// Padlock is reserved first: a long mode word (D-STAR) used to take the
+ 	// whole strip and crowd it out, leaving only the bottom unlock hint.
+ 	// The mode shrinks (or drops) into what is left; the GPS pin too.
+-	int lock_w = s->locked ? cu_tw(tn, "LOCK") + 6 : 0;
++	int lock_w = s->locked ? 18 : 0;	// 12px padlock + gap; no LOCK word to overlap the clock pill
+ 	int tag_end = room_end - lock_w;
+ 	if (x + 8 < tag_end)
+ 		x += cu_text(f, x, cy, mw, CU_TAN, CU_LEFT, tag_end - x) + 8;
+ 	if (s->gps_status != UI_GPS_OFF && x + 16 <= tag_end) {
+ 		cu_pin(x, cy, s->gps_status == UI_GPS_FIX ? CU_TAN : CU_LINE);
+ 		x += 18;
+ 	}
+ 	// What the stock strip shows as icons: key lock, unread messages, digital monitor.
+-	// LOCK always draws (clamped into the strip if the pill is wide); the rest take what remains
++	// Padlock always draws while locked; the rest take what remains
+ 	char tag[8];
+ 	sbuf_t tb;
+ 	if (s->locked) {
+-		int lx = x + lock_w - 6 > room_end ? room_end - (lock_w - 6) : x;
+-		x = lx + cu_text(tn, lx, cy, "LOCK", cu_lock_color(), CU_LEFT, 999) + 6;
++		int lx = x + 12 > room_end ? room_end - 12 : x;
++		color_t lc = cu_lock_color();
++		gfx_rect(lx + 2, cy - 7, 8, 7, lc);	// shackle
++		gfx_fill(lx, cy - 1, 12, 8, lc);	// body
++		gfx_fill(lx + 5, cy + 1, 2, 4, CU_BOX);	// keyhole
++		x = lx + 18;
+ 	}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2965,5 +2965,5 @@ static void trunk_card_checks(void)
+-	// Locked with a long mode word (D-STAR): the strip LOCK tag is reserved
+-	// ahead of the mode, so it shows single and dual, Mr and Bubble alike
++	// Locked with a long mode word (D-STAR): the strip padlock is reserved
++	// ahead of the mode, single and dual, Mr and Bubble alike (no LOCK text)
+ 	{
+ 		static const unsigned lock_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_BUBBLE_GREEN };
+ 		for (unsigned si = 0; si < sizeof lock_styles / sizeof lock_styles[0]; si++) {
+@@ -2978,6 +2978,6 @@ static void trunk_card_checks(void)
+ 			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, lock_styles[si]);
+ 			ui_apply_setting(UI_SET_CLASSIC_STYLE, lock_styles[si]);
+-			if (!sim_run("vfokey dlmode:dstar long:quick expect:locked=1 expect:shows=LOCK",
++			if (!sim_run("vfokey dlmode:dstar long:quick expect:locked=1",
+ 				     err, sizeof err)) {
+ 				printf("FAIL locked strip single style %u: %s\n", lock_styles[si], err); fails++;
+ 			}
+@@ -2990,6 +2990,6 @@ static void trunk_card_checks(void)
+ 			ui_apply_setting(UI_SET_CLASSIC_STYLE, lock_styles[si]);
+ 			if (!sim_run("vfokey dlmode:dstar quick 7 wait:1400 long:quick expect:dual=1 "
+-				     "expect:locked=1 expect:shows=LOCK", err, sizeof err)) {
++				     "expect:locked=1", err, sizeof err)) {
+ 				printf("FAIL locked strip dual style %u: %s\n", lock_styles[si], err); fails++;
+ 			}
+ 		}
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -417,5 +417,5 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_state_t *s)
+ 		int bh = (lg ? 44 : 34) + (density == 3 && !lg ? 4 : 0);
+ 		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
+-		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? (tx_style == 1 || tx_style == 2 ? CH_DIM : tx_col) : CH_TEAL);
++		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? CH_TX : CH_TEAL);
+ 		cu_text_px(lg ? 19 : 15, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
+-			txbar ? (tx_style == 1 || tx_style == 2 ? CH_DIM : tx_col) : CH_TEAL, CU_LEFT, 34);
++			txbar ? CH_TX : CH_TEAL, CU_LEFT, 34);
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -800,5 +800,5 @@
+-		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
++		(void)mr_disp(UI_SET_MR_TX_STYLE);
+-		color_t edge = denied ? CU_AMBER : tx_style == 2 ? CU_LINE : cu_tx_main(CU_RED, CU_SEL);
+-		color_t badge = denied ? CU_AMBER : tx_style >= 1 && tx_style <= 2 ? CU_DIM : cu_tx_main(CU_RED, CU_SEL);
++		color_t edge = denied ? CU_AMBER : cu_tx_main(CU_RED, CU_SEL);
++		color_t badge = denied ? CU_AMBER : cu_tx_main(CU_RED, CU_SEL);
+ 		gfx_fill(x0 + 10, py, bw - 20, 3, edge);
+ 		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, edge);
