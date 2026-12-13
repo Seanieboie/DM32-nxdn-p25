@@ -8827,3 +8827,80 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +		color_t badge = denied ? CU_AMBER : cu_tx_main(CU_RED, CU_SEL);
  		gfx_fill(x0 + 10, py, bw - 20, 3, edge);
  		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, edge);
+
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -185,4 +185,49 @@ static void cu_pal(void)
+ 	}
++	// Pictured Bubble schemes (Sean's grid photo, Dec 12, 2026): set the six
++	// schemes exactly as pictured, whatever the base palette had. Stored style
++	// values unchanged: Red is style 0 (Bubble Pink), then Tan/Navy/Dark/Green/Sky.
++	switch (ui_style) {
++	case UI_STYLE_BUBBLE_PINK:	// Bubble Red: deep red panes, cream text
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(129, 20, 15);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = cu_p.sel = cu_p.tag_line = RGB565(255, 240, 220);
++		cu_p.ink = cu_p.rxink = RGB565(60, 10, 8); cu_p.dim = RGB565(240, 200, 180);
++		cu_p.line = RGB565(180, 70, 55); cu_p.rx = RGB565(64, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_TAN:	// cream panes, dark brown text
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(210, 191, 148);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(35, 30, 20);
++		cu_p.ink = cu_p.rxink = RGB565(210, 191, 148); cu_p.dim = RGB565(110, 95, 70);
++		cu_p.line = RGB565(150, 130, 95); cu_p.sel = cu_p.tag_line = RGB565(60, 45, 25);
++		cu_p.rx = RGB565(20, 150, 55);
++		break;
++	case UI_STYLE_BUBBLE_NAVY:	// navy panes, white text
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(23, 39, 90);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = cu_p.sel = cu_p.tag_line = RGB565(245, 248, 255);
++		cu_p.ink = cu_p.rxink = RGB565(10, 18, 45); cu_p.dim = RGB565(180, 195, 230);
++		cu_p.line = RGB565(70, 95, 160); cu_p.rx = RGB565(64, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_DARK:	// charcoal panes, cream text
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(58, 50, 48);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = cu_p.sel = cu_p.tag_line = RGB565(220, 205, 180);
++		cu_p.ink = cu_p.rxink = RGB565(30, 25, 22); cu_p.dim = RGB565(170, 155, 135);
++		cu_p.line = RGB565(110, 95, 85); cu_p.rx = RGB565(64, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_GREEN:	// green on black
++		cu_p.bg = cu_p.box = cu_p.tag = cu_p.ink = cu_p.rxink = RGB565(0, 0, 0);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = cu_p.sel = cu_p.tag_line = RGB565(0, 230, 60);
++		cu_p.dim = RGB565(0, 180, 50); cu_p.line = RGB565(0, 200, 60);
++		cu_p.rx = RGB565(0, 255, 80);
++		break;
++	case UI_STYLE_BUBBLE_SKY:	// sky panes, dark navy text
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(138, 197, 253);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(10, 25, 50);
++		cu_p.ink = cu_p.rxink = RGB565(138, 197, 253); cu_p.dim = RGB565(50, 80, 120);
++		cu_p.line = RGB565(90, 150, 220); cu_p.sel = cu_p.tag_line = RGB565(15, 35, 80);
++		cu_p.rx = RGB565(0, 150, 55);
++		break;
++	default:
++		break;
++	}
+ 	// Card accent override (Settings > Display): recolors selection/tags in Bubble and card styles;
+ 	// 0 keeps the style's own accent. Ink stays dark on every choice, so selection text reads.
+ 	if (custom_ui_enabled() || (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725)) {
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9070,4 +9070,8 @@ static const tr_id_t n_style[] = {
++#if CONFIG_UI_BUBBLES
++	TRX(SET_VALUE_STYLE_BUBBLE_RED, "Bubble Red"),
++#else
+ 	TRN(VALUE_DEFAULT, "Default"),
++#endif
+ #if CONFIG_UI_BUBBLES
+ 	TRX(SET_VALUE_STYLE_CARD_HOME, "Mr513"), TRX(SET_VALUE_STYLE_MR758, "Mr758"),
+ 	TRX(SET_VALUE_STYLE_MR202, "Mr202"), TRX(SET_VALUE_STYLE_MR349, "Mr349"),
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -242,5 +242,5 @@ static color_t cu_strip_warn(void)
+ 	switch (ui_style) {
+ 	case UI_STYLE_BUBBLE_TAN: case UI_STYLE_BUBBLE_SKY:
+-	case UI_STYLE_BUBBLE_GRAY: case UI_STYLE_BUBBLE_GREEN:
++	case UI_STYLE_BUBBLE_GRAY:
+ 		return RGB565(60, 30, 0);
+ 	default:
+ 		return CU_AMBER;
