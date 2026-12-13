@@ -8818,7 +8818,10 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -800,6 +800,6 @@
+@@ -811,10 +811,10 @@ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
+ 		int py = s->home_compact_dual ? top : s->dual.sel ? top + ph + CU_GAP : top;
+ 		int pph = s->home_compact_dual ? bot - top - CU_GAP - 40 : ph;
+ 		int x0 = CU_STRIP_X_PAD, bw = gfx_width() - 2 * CU_STRIP_X_PAD;
 -		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
 +		(void)mr_disp(UI_SET_MR_TX_STYLE);
 -		color_t edge = denied ? CU_AMBER : tx_style == 2 ? CU_LINE : cu_tx_main(CU_RED, CU_SEL);
@@ -8827,7 +8830,8 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +		color_t badge = denied ? CU_AMBER : cu_tx_main(CU_RED, CU_SEL);
  		gfx_fill(x0 + 10, py, bw - 20, 3, edge);
  		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, edge);
- 		// The badge over the A/B tag's foot, where it covers no text
+ 		// The badge over the A/B tag's foot, where it covers no text (it used to sit
+ 		// on the zone/mode line at the pane's top right)
  diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
