@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — clock build pending (runs #66/#67) — December 12, 2026
+## Builds #68/#69 — December 12, 2026
 
 - **VFO AUTO keeps the cards.** In VFO automatic mode the home fell
   back to the stock layout (Sean's photo), because AUTO runs through
@@ -38,9 +38,7 @@ Newest first.
   only if room remains. LOCK keeps its reserved room. Bubble and all ten Mr styles,
   single and dual.
 
-Status: runs #66/#67 failed to apply (a VFO AUTO hunk context line in
-card_home.inc was missing its tab); fixed locally and re-upload
-pending. Not yet built or tested on a radio.
+Status: builds #68/#69 built green; not yet flashed or tested on a radio.
 
 ## Builds #63/#64 — December 12, 2026
 
