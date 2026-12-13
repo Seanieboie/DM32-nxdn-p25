@@ -20,6 +20,16 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased
+
+- **Padlock instead of LOCK, TX always red.** The top strip now
+  draws a small padlock symbol while locked instead of the LOCK
+  word, which overlapped the clock pill (Sean's photo, December 12,
+  2026). The TX label and bar are red on every display, never the
+  accent color. Bubble and all ten Mr styles, single and dual.
+
+Status: local only; not yet built, flashed, or tested on a radio.
+
 ## Builds #68/#69 — December 12, 2026
 
 - **VFO AUTO keeps the cards.** In VFO automatic mode the home fell
@@ -38,7 +48,7 @@ Newest first.
   only if room remains. LOCK keeps its reserved room. Bubble and all ten Mr styles,
   single and dual.
 
-Status: builds #68/#69 built green; not yet flashed or tested on a radio.
+Status: builds #68/#69 built green and flashed by Sean December 12, 2026 (clock showing, LOCK overlapping it).
 
 ## Builds #63/#64 — December 12, 2026
 
