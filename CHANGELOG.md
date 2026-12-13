@@ -22,6 +22,14 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- Builds #80/#81 patch-apply fixes (local, not uploaded):
+  custom_ui dual TX hunk trailing blank context replaced with
+  the badge comment; n_style hunks now match the base label
+  "Bubble Light Blue" (not "Bubble Sky"); chart cu_pal hunk
+  anchored at the pictured switch end with the Card accent
+  comment as trailing context. All 31 appended sections
+  apply standalone; numstat parses.
+
 - Builds #78/#79 patch-apply fixes (local, not uploaded):
   trunk TX hunk pointed at custom_ui.inc/cu_trunk_home, but
   the trunk card is ch_trunk in card_home.inc; chart n_style
