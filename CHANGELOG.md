@@ -22,6 +22,18 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- #99 fix (local, not uploaded): custom_ui.inc:1029 overlap
+  hunk trailing context still said "tx && tx_style != 1",
+  but the earlier TX-red section rewrote that line to
+  "tx ?" — context corrected, hunk applies. Bubble
+  box-over-text (WINDCHESTER) clearance widened: detail
+  my+128->124, caller loc 110->108, buf/l2 130->124,
+  l1 104->102, meter sq_y mh-30->mh-34 (lg mh-18->20);
+  name my+54 / target my+100 spread kept, meter still
+  8 px lower than the original mh-42. Layout math
+  (my=40, mh=169): detail text 159-170, meter top 175,
+  5 px clear. Backup v62-pre-99-fix.
+
 - #96 check-bubble-ui fix (local, not uploaded): spread Bubble
   single rows put the detail text (TS1 CC1 453.625 MHz) under
   the S-meter boxes at 44,174 in styles 0,5-13. Rows pulled
