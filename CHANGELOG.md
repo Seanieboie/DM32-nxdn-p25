@@ -28,7 +28,10 @@ Newest first.
   2026). The TX label and bar are red on every display, never the
   accent color. Bubble and all ten Mr styles, single and dual.
 
-Status: local only; not yet built, flashed, or tested on a radio.
+Status: build #72 failed to apply the patch at card_home.inc:417
+(the TX-row hunk had no trailing context line); fixed locally,
+all 14 card_home.inc sections now apply in sequence. Not yet
+rebuilt, flashed, or tested on a radio.
 
 ## Builds #68/#69 — December 12, 2026
 
