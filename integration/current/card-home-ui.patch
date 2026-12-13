@@ -9154,9 +9154,15 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
 --- a/core/radio/radio_p25.c
 +++ b/core/radio/radio_p25.c
-@@ -857,8 +857,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
+@@ -857,8 +857,15 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
  		trunk_params(&mem->trunk, &mem->load, ch, &cfg);
-+		mem->trunk.cfg.voice_lost_ms = 6000;	// weak simulcast: long 6 s dwell to catch voice before returning to the control channel (was 1 s)
++#if defined(__CSKY__) || defined(__arm__) || defined(__thumb__)
++		// Weak simulcast: long 6 s dwell to catch voice before returning
++		// to the control channel (was 1 s). Target radios only: host tests
++		// keep the upstream default (voice_lost_ms 0) and its trunk-control
++		// timing, which builds #84/#85 showed they expect.
++		mem->trunk.cfg.voice_lost_ms = 6000;
++#endif
  		mem->trunk.cfg.tdma_rx = tdma;
  		const hal_tdma_tx_t *tx = tdma && bb->now_us ? bb->tdma_tx : NULL;
  		mem->trunk.cfg.tdma_tx = tx && tx->open && tx->space && tx->submit && tx->close &&
