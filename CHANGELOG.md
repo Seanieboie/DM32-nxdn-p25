@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — December 12, 2026
+## Unreleased — clock build pending (runs #66/#67) — December 12, 2026
 
 - **VFO AUTO keeps the cards.** In VFO automatic mode the home fell
   back to the stock layout (Sean's photo), because AUTO runs through
