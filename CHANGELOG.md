@@ -38,7 +38,9 @@ Newest first.
   only if room remains. LOCK keeps its reserved room. Bubble and all ten Mr styles,
   single and dual.
 
-Status: local only; not yet built or tested on a radio.
+Status: runs #66/#67 failed to apply (a VFO AUTO hunk context line in
+card_home.inc was missing its tab); fixed locally and re-upload
+pending. Not yet built or tested on a radio.
 
 ## Builds #63/#64 — December 12, 2026
 
