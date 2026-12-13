@@ -8818,7 +8818,7 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -800,5 +800,5 @@
+@@ -800,6 +800,6 @@
 -		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
 +		(void)mr_disp(UI_SET_MR_TX_STYLE);
 -		color_t edge = denied ? CU_AMBER : tx_style == 2 ? CU_LINE : cu_tx_main(CU_RED, CU_SEL);
@@ -8926,7 +8926,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -242,5 +242,5 @@ static color_t cu_strip_warn(void)
+@@ -242,6 +242,6 @@ static color_t cu_strip_warn(void)
  	switch (ui_style) {
  	case UI_STYLE_BUBBLE_TAN: case UI_STYLE_BUBBLE_SKY:
 -	case UI_STYLE_BUBBLE_GRAY: case UI_STYLE_BUBBLE_GREEN:
@@ -8986,10 +8986,10 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
  		gfx_fill(x0 + 10, py, bw - 20, 3, edge);
  		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, edge);
  		// The badge over the A/B tag's foot, where it covers no text
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -700,11 +700,12 @@ static __attribute__((noinline)) bool cu_trunk_home(const radio_view_t *v, const ui_state_t *s)
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -994,11 +994,12 @@ static bool ch_trunk(const radio_view_t *v, const ui_state_t *s)
  	int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
 -	color_t edge = tx ? (tx_style == 2 ? CU_LINE : cu_tx_main(CU_RED, CU_SEL)) :
 +	(void)tx_style;
@@ -9152,7 +9152,7 @@ diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
 +++ b/core/radio/radio_p25.c
 @@ -857,8 +857,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)
  		trunk_params(&mem->trunk, &mem->load, ch, &cfg);
-+		mem->trunk.cfg.voice_lost_ms = 3000;	// weak simulcast: 3 s to catch voice before returning to the control channel (was 1 s)
++		mem->trunk.cfg.voice_lost_ms = 6000;	// weak simulcast: long 6 s dwell to catch voice before returning to the control channel (was 1 s)
  		mem->trunk.cfg.tdma_rx = tdma;
  		const hal_tdma_tx_t *tx = tdma && bb->now_us ? bb->tdma_tx : NULL;
  		mem->trunk.cfg.tdma_tx = tx && tx->open && tx->space && tx->submit && tx->close &&
@@ -9220,21 +9220,227 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +	}
  }
  
- // ---- drawing primitives -------------------------------------------------------------------------------------
+ // Warnings on the filled strip / list header: amber reads on the dark boxes, but on the
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
 @@ -28,8 +28,12 @@ static bool card_home_enabled(void)
  	if (ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725) {
- 		int acc = mr_disp(UI_SET_MR_ACCENT);
+-		int acc = mr_disp(UI_SET_MR_ACCENT);
++		int mr_acc = mr_disp(UI_SET_MR_ACCENT);	// not acc: that shadows the highlight acc[] table
  		ch_cur = ch_pals[ui_style - UI_STYLE_CARD_HOME];
 -		ch_acc = acc > 0 && acc < 8 ? mr_accents[acc] : ch_cur[3];
 +		// Card accent > Highlight color > style accent, as in cu_pal, so the
 +		// Mr home accent matches menus/lists/Quick whichever setting is used.
-+		ch_acc = acc > 0 && acc < 8 ? mr_accents[acc] :
++		ch_acc = mr_acc > 0 && mr_acc < 8 ? mr_accents[mr_acc] :
 +		         ui_accent != UI_ACCENT_DEFAULT && ui_accent < UI_ACCENT_COUNT ?
 +		         acc[ui_accent] : ch_cur[3];
  	}
  	return ui_style >= UI_STYLE_CARD_HOME && ui_style <= UI_STYLE_MR725 && ui_style_available() &&
  	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
  }
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -554,4 +554,7 @@
+ 	UI_STYLE_MR675, UI_STYLE_MR650, UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725,
+ 	UI_STYLE_BUBBLE_NIGHT,	// appended value 24; Bubble Night, Night theme untouched
++	UI_STYLE_BUBBLE_CUSTOM,	// appended values 25-29; Sean's Bubble chart, Dec 12, 2026
++	UI_STYLE_BUBBLE_RWB, UI_STYLE_BUBBLE_OKLAHOMA, UI_STYLE_BUBBLE_MATRIX,
++	UI_STYLE_BUBBLE_REDLINE,
+ #endif
+ 	UI_STYLE_COUNT };
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -32,5 +32,5 @@ static bool custom_ui_enabled(void)
+ 	return (ui_style == UI_STYLE_BUBBLE_PINK ||
+ 	        (ui_style >= UI_STYLE_BUBBLE_TAN && ui_style <= UI_STYLE_BUBBLE_SKY) ||
+-	        ui_style == UI_STYLE_BUBBLE_NIGHT) && ui_style_available() &&
++	        ui_style >= UI_STYLE_BUBBLE_NIGHT) && ui_style_available() &&
+ 	       (ui_theme == UI_THEME_DARK || ui_theme == UI_THEME_LIGHT);
+ }
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -260,3 +260,80 @@ static void cu_pal(void)
+ 	default:
+ 		break;
+ 	}
++	// Sean's full Bubble chart (Dec 12, 2026): final chart palettes for every
++	// Bubble scheme, all screens (cu_pal feeds home single/dual, RX, menus,
++	// lists, Quick, settings). High contrast day/night. Mr513/Mr family and
++	// Night theme untouched; Bubble Red and Bubble Night keep their palettes.
++	switch (ui_style) {
++	case UI_STYLE_BUBBLE_CUSTOM:	// Custom: near-black brown panes, tan text, orange selection
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(38, 32, 26);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(232, 214, 178);
++		cu_p.ink = cu_p.rxink = RGB565(20, 16, 12); cu_p.dim = RGB565(196, 176, 142);
++		cu_p.line = RGB565(128, 108, 82); cu_p.sel = cu_p.tag_line = RGB565(255, 140, 0);
++		cu_p.rx = RGB565(64, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_TAN:	// Custom Tan: cream panes, dark text, green selection
++		cu_p.sel = cu_p.tag_line = RGB565(70, 110, 40);
++		break;
++	case UI_STYLE_BUBBLE_OLIVE:	// Custom Olive: olive panes, cream text, lime selection
++		cu_p.box = cu_p.tag = RGB565(92, 102, 42);
++		cu_p.sel = cu_p.tag_line = RGB565(190, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_NAVY:	// Custom Navy: navy panes, white text, orange selection
++		cu_p.sel = cu_p.tag_line = RGB565(255, 122, 0);
++		break;
++	case UI_STYLE_BUBBLE_DARK:	// Custom Dark: charcoal panes, cream text, amber selection
++		cu_p.sel = cu_p.tag_line = RGB565(255, 176, 0);
++		break;
++	case UI_STYLE_BUBBLE_PURPLE:	// Custom Purple: purple panes, white text, magenta selection
++		cu_p.box = cu_p.tag = RGB565(96, 40, 140);
++		cu_p.sel = cu_p.tag_line = RGB565(230, 90, 255);
++		break;
++	case UI_STYLE_BUBBLE_BLUE:	// Custom Blue: blue panes, white text, sky selection
++		cu_p.box = cu_p.tag = RGB565(24, 92, 168);
++		cu_p.sel = cu_p.tag_line = RGB565(120, 205, 255);
++		break;
++	case UI_STYLE_BUBBLE_GRAY:	// Custom Gray: gray panes, yellow text/selection (chart)
++		cu_p.box = cu_p.tag = RGB565(82, 86, 92);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(255, 224, 64);
++		cu_p.dim = RGB565(240, 240, 240); cu_p.sel = cu_p.tag_line = RGB565(255, 214, 0);
++		cu_p.ink = cu_p.rxink = RGB565(24, 24, 24);
++		break;
++	case UI_STYLE_BUBBLE_GREEN:	// Custom Green: green panes, white text (chart; Matrix is green-on-black)
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(0, 145, 62);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = cu_p.sel = cu_p.tag_line = RGB565(255, 255, 255);
++		cu_p.ink = cu_p.rxink = RGB565(0, 64, 28); cu_p.dim = RGB565(215, 255, 228);
++		cu_p.line = RGB565(0, 220, 110); cu_p.rx = RGB565(0, 255, 120);
++		break;
++	case UI_STYLE_BUBBLE_SKY:	// Custom Light Blue: light blue panes, dark navy text
++		cu_p.sel = cu_p.tag_line = RGB565(0, 90, 190);
++		break;
++	case UI_STYLE_BUBBLE_RWB:	// Red, White and Blue: navy panes, white text, red selection
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(16, 36, 92);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(255, 255, 255);
++		cu_p.ink = cu_p.rxink = RGB565(255, 255, 255); cu_p.dim = RGB565(205, 220, 250);
++		cu_p.line = RGB565(120, 160, 230); cu_p.sel = cu_p.tag_line = RGB565(205, 0, 32);
++		cu_p.rx = RGB565(64, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_OKLAHOMA:	// Oklahoma: crimson panes, cream text, white selection
++		cu_p.bg = RGB565(0, 0, 0); cu_p.box = cu_p.tag = RGB565(158, 8, 24);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(255, 244, 224);
++		cu_p.ink = cu_p.rxink = RGB565(120, 0, 16); cu_p.dim = RGB565(255, 218, 205);
++		cu_p.line = RGB565(255, 150, 140); cu_p.sel = cu_p.tag_line = RGB565(255, 255, 255);
++		cu_p.rx = RGB565(64, 220, 90);
++		break;
++	case UI_STYLE_BUBBLE_MATRIX:	// Matrix: green on black
++		cu_p.bg = cu_p.box = cu_p.tag = cu_p.ink = cu_p.rxink = RGB565(0, 0, 0);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(0, 255, 70);
++		cu_p.dim = RGB565(0, 220, 80); cu_p.line = RGB565(0, 200, 60);
++		cu_p.sel = cu_p.tag_line = RGB565(0, 255, 70); cu_p.rx = RGB565(120, 255, 150);
++		break;
++	case UI_STYLE_BUBBLE_REDLINE:	// Redline: red on black
++		cu_p.bg = cu_p.box = cu_p.tag = cu_p.ink = cu_p.rxink = RGB565(0, 0, 0);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(255, 48, 48);
++		cu_p.dim = RGB565(255, 110, 110); cu_p.line = RGB565(220, 0, 0);
++		cu_p.sel = cu_p.tag_line = RGB565(255, 0, 0); cu_p.rx = RGB565(255, 90, 90);
++		break;
++	default:
++		break;
++	}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9066,4 +9066,5 @@ static const int16_t v_style[] = { UI_STYLE_DEFAULT,
+ 	UI_STYLE_BUBBLE_DARK,
+-	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY, UI_STYLE_BUBBLE_NIGHT,
++	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY, UI_STYLE_BUBBLE_NIGHT,
++	UI_STYLE_BUBBLE_CUSTOM, UI_STYLE_BUBBLE_RWB, UI_STYLE_BUBBLE_OKLAHOMA, UI_STYLE_BUBBLE_MATRIX, UI_STYLE_BUBBLE_REDLINE,
+ #endif
+ };
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9082,9 +9082,13 @@ static const tr_id_t n_style[] = {
+ 	TRX(SET_VALUE_STYLE_MR625, "Mr625"), TRX(SET_VALUE_STYLE_MR725, "Mr725"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_TAN, "Bubble Tan"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_OLIVE, "Bubble Olive"), TRN(SET_VALUE_STYLE_BUBBLE_NAVY, "Bubble Navy"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_DARK, "Bubble Dark"), TRN(SET_VALUE_STYLE_BUBBLE_PURPLE, "Bubble Purple"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_BLUE, "Bubble Blue"), TRN(SET_VALUE_STYLE_BUBBLE_GRAY, "Bubble Gray"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Sky"),
++	TRX(SET_VALUE_STYLE_BUBBLE_TAN, "Custom Tan"),
++	TRX(SET_VALUE_STYLE_BUBBLE_OLIVE, "Custom Olive"), TRX(SET_VALUE_STYLE_BUBBLE_NAVY, "Custom Navy"),
++	TRX(SET_VALUE_STYLE_BUBBLE_DARK, "Custom Dark"), TRX(SET_VALUE_STYLE_BUBBLE_PURPLE, "Custom Purple"),
++	TRX(SET_VALUE_STYLE_BUBBLE_BLUE, "Custom Blue"), TRX(SET_VALUE_STYLE_BUBBLE_GRAY, "Custom Gray"),
++	TRX(SET_VALUE_STYLE_BUBBLE_GREEN, "Custom Green"), TRX(SET_VALUE_STYLE_BUBBLE_SKY, "Custom Light Blue"),
+ 	TRX(SET_VALUE_STYLE_BUBBLE_NIGHT, "Bubble Night"),
++	TRX(SET_VALUE_STYLE_BUBBLE_CUSTOM, "Custom"),
++	TRX(SET_VALUE_STYLE_BUBBLE_RWB, "Red, White and Blue"),
++	TRX(SET_VALUE_STYLE_BUBBLE_OKLAHOMA, "Oklahoma"), TRX(SET_VALUE_STYLE_BUBBLE_MATRIX, "Matrix"),
++	TRX(SET_VALUE_STYLE_BUBBLE_REDLINE, "Redline"),
+ #endif
+ };
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2780,10 +2780,10 @@ static void bubble_checks(void)
+ 				if (i == 0) {
+ 					color_t fill = gfx_get_pixel(16, 44), ink = gfx_get_pixel(0, 38);
+ 					if (ui_svc_setting_get(UI_SET_CLASSIC_STYLE) != (int32_t)style ||
+-					    (fill == ink && style != UI_STYLE_BUBBLE_GREEN) ||
++					    fill == ink ||
+ 					    (style == UI_STYLE_BUBBLE_PINK && fill != RGB565(129, 20, 15)) ||
+-					    (style == UI_STYLE_BUBBLE_GREEN && fill != RGB565(0, 0, 0))) {
++					    (style == UI_STYLE_BUBBLE_GREEN && fill != RGB565(0, 145, 62))) {
+ 						printf("FAIL Bubble style %u did not draw its palette on %s\n", style, sizes[g]);
+ 						fails++;
+ 					}
+ 					seen[index] = fill;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2863,3 +2863,25 @@ static void bubble_checks(void)
++	// Sean's chart additions (appended values 25-29) plus Bubble Night:
++	// each must draw its pane color on the home screen.
++	{
++		static const struct { unsigned style; color_t box; } chart[] = {
++			{ UI_STYLE_BUBBLE_NIGHT, RGB565(92, 8, 8) },
++			{ UI_STYLE_BUBBLE_CUSTOM, RGB565(38, 32, 26) },
++			{ UI_STYLE_BUBBLE_RWB, RGB565(16, 36, 92) },
++			{ UI_STYLE_BUBBLE_OKLAHOMA, RGB565(158, 8, 24) },
++			{ UI_STYLE_BUBBLE_MATRIX, RGB565(0, 0, 0) },
++			{ UI_STYLE_BUBBLE_REDLINE, RGB565(0, 0, 0) },
++		};
++		for (unsigned i = 0; i < sizeof chart / sizeof chart[0]; i++) {
++			sim_reset(sim_geom_find(sizes[0]), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, chart[i].style);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, chart[i].style);
++			if (!sim_run("wait:300 expect:screen=home", err, sizeof err) ||
++			    gfx_get_pixel(16, 44) != chart[i].box) {
++				printf("FAIL Bubble chart style %u palette: %s\n", chart[i].style, err);
++				fails++;
++			}
++		}
++	}
+ 	if (!fails)
+-		puts("Ten Bubble styles passed on both screen geometries");
++		puts("Bubble chart styles passed on both screen geometries");
+ }
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10108,6 +10108,6 @@ static const char *set_why_not(const set_item_t *s)
+ 			int32_t style = ui_svc_setting_get(UI_SET_CLASSIC_STYLE);
+ 			if (style == UI_STYLE_BUBBLE_PINK || (style >= UI_STYLE_CARD_HOME && style <= UI_STYLE_MR725) ||
+-			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY))
++			    (style >= UI_STYLE_BUBBLE_TAN && style <= UI_STYLE_BUBBLE_SKY) || style >= UI_STYLE_BUBBLE_NIGHT)
+ 				return tr(TRX(SET_WHY_STYLE_SETS_HOME_COLOR,
+ 					  "This visual style sets the home colors"));
+ 		}
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -424,6 +424,6 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_state_t *s)
+ 		int bh = (lg ? 44 : 34) + (density == 3 && !lg ? 4 : 0);
+ 		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
+ 		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12, txbar ? CH_TX : CH_TEAL);
+ 		cu_text_px(lg ? 19 : 15, x0 + 14, y + bh / 2, txbar ? "TX" : "RX",
+-			txbar ? RGB565(255, 0, 0) : CH_TEAL, CU_LEFT, 34);	// TX label text pure red always, idle too (Sean)
++			txbar ? RGB565(255, 0, 0) : RGB565(0, 255, 0), CU_LEFT, 34);	// TX text pure red, RX text pure green, always (Sean)
+ 		sb_init(&b, frame->buf, sizeof frame->buf);
