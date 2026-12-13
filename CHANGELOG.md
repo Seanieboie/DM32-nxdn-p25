@@ -22,6 +22,14 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- #96 check-bubble-ui fix (local, not uploaded): spread Bubble
+  single rows put the detail text (TS1 CC1 453.625 MHz) under
+  the S-meter boxes at 44,174 in styles 0,5-13. Rows pulled
+  up partway, still spread vs the original: name my+58->54,
+  target 106->100, detail 140->128; caller up 102->92,
+  loc 124->110, buf/l2 144->130, l1 116->104. Meter stays
+  lowered (sq_y mh-30). Backup v61-pre-bubble-overlap.
+
 - #94/#95 patch-apply fix (local, not uploaded): the 939
   dual-pane spread hunk still failed — its trailing context
   said "// Frequency, and the level", but an earlier section
