@@ -20,7 +20,68 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased — Bubble picture schemes
+## Unreleased — Bubble picture schemes, TX red everywhere
+
+- **Highlight color, Card accent, and Theme now visibly change
+  Bubble/Mr displays** (Sean, December 12, 2026): Highlight color
+  was overwritten by the style palette in Bubble/Mr styles, and
+  Theme Light used the same palette as Dark, so both seemed to do
+  nothing. Highlight color (Red/Orange/Yellow/Teal/Blue/Purple/
+  Pink) now drives selection/highlight, tag lines, selection
+  outline, and last-heard accent in Bubble and Mr home, menus,
+  lists, and Quick; Card accent does the same and wins if both are
+  set (Card accent > Highlight color > style accent; Default/
+  Style keeps the style's own). Theme Light now really lightens
+  Bubble/Mr: white background, light cards/panes with dark text,
+  accent unchanged — Bubble Tan/Sky already light, so only their
+  background lightens. Theme Dark keeps every style palette
+  exactly as-is (Mr513 base untouched); Night theme colors and
+  behavior are unchanged, and Bubble Night is a Visual style.
+
+- Bubble color test expectations updated to the pictured
+  schemes (style 0 Bubble Red deep-red panes, style 12 Bubble
+  Green black panes) after builds #76/#77 failed
+  check-bubble-ui on the old Bubble Pink/green-pane values.
+  Test only; no display change.
+
+- **Longer P25 trunk voice dwell** (Sean, December 12, 2026):
+  the follower now waits 3 seconds for voice on a followed
+  grant before returning to the control channel, up from
+  1 second — weak simulcast grants (AdventHealth TG 5147 in
+  Sean's video) were dropping back before audio could open.
+  Trunk channels only; no display or VHF/UHF change.
+
+- **All Bubble color schemes, day/night readable, plus Bubble
+  Night** (Sean, December 12, 2026): Bubble Red, Bubble Tan,
+  Bubble Olive, Bubble Navy, Bubble Dark, Bubble Purple,
+  Bubble Blue, Bubble Gray, Bubble Green, Bubble Sky, and new
+  **Bubble Night** (deepest red panes, cream text) all use
+  high-contrast palettes based on Sean's sample grid, readable
+  day and night. Mr513 and the Mr family are untouched, and
+  Night theme behavior/colors are unchanged — Bubble Night is
+  a selectable Visual style, not a theme change.
+
+- **Battery percent inside the battery symbol** (Sean,
+  December 12, 2026): the top strip draws a wider battery
+  outline with the percentage centered inside it and a charge
+  bar along the bottom inside, instead of a separate percent
+  beside the icon — saving top-strip space on every Bubble,
+  Mr, and Night display, single and dual. Low battery still
+  turns amber; clock, padlock, and red TX are untouched.
+
+- **TX label text red by default** (Sean, December 12, 2026):
+  the "TX" text in the TX frequency bar is pure red always,
+  idle and transmitting, on every display that shows it —
+  just the text; the edge bar and frequency are unchanged.
+
+- **TX is red in every display** (Sean, December 12, 2026):
+  audited every Visual style (all Bubble schemes, Mr513 and
+  the Mr family, Night) and every TX screen — home single/dual
+  TX row, name, edge, badge, timer, meter, trunk and hotspot.
+  The Card TX style setting could still mute or accent the TX
+  meter/timer/name/edges; those paths now always draw red.
+  NO TX (denied) stays amber with its NO badge, so a refused
+  transmit never looks like a live one.
 
 - **The six pictured Bubble color schemes, exactly as pictured**
   (Sean's grid photo, December 12, 2026): Settings > Display >
