@@ -22,6 +22,26 @@ Newest first.
 
 ## Unreleased — December 12, 2026
 
+- **VFO AUTO keeps the cards.** In VFO automatic mode the home fell
+  back to the stock layout (Sean's photo), because AUTO runs through
+  monitor-scan and the card screens rejected any monitor-scan state.
+  AUTO on the VFO now draws in the selected Bubble/Mr style, single
+  and dual, with step, tone, width, power, and squelch shown; a
+  general monitor scan still uses the stock screen.
+
+- **Clock in the top strip (separate build).** Settings > Display >
+  Clock: Off / 12-hour / 24-hour, plus Clock UTC offset in hours
+  (Eastern: -5, or -4 in daylight time). Time comes from GPS and
+  coasts on uptime after that; nothing shows until GPS supplies a
+  time. When idle the clock takes the IDLE pill's place and the
+  battery percent stays; RX/TX keep their pill and the clock shows
+  only if room remains. LOCK keeps its reserved room. Bubble and all ten Mr styles,
+  single and dual.
+
+Status: local only; not yet built or tested on a radio.
+
+## Builds #63/#64 — December 12, 2026
+
 - **LOCK tag back in the top strip.** With a long mode word (Sean's
   D-STAR photos, single and dual) the mode took the whole strip and
   crowded the LOCK tag out, leaving only the bottom unlock hint. The
@@ -29,7 +49,7 @@ Newest first.
   into what is left, and the GPS pin takes what remains after that.
   Bubble and all ten Mr styles.
 
-Status: local only; not yet built or tested on a radio.
+Status: builds #63/#64 built green; not yet flashed or tested on a radio.
 
 ## Builds #60/#61 — December 12, 2026
 
