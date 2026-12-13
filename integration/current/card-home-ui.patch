@@ -9853,7 +9853,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
 -		cu_text_px(40, cx, my + 58, frame->up,
 +		cu_text_px(40, cx, my + 54, frame->up,
- 			   s->entry ? CU_AMBER : tx && tx_style != 1 ? cu_tx_main(CU_RED, CU_SEL) :
+ 			   s->entry ? CU_AMBER : tx ? cu_tx_main(CU_RED, CU_SEL) :
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
@@ -9869,4 +9869,39 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  			   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
 -		cu_text_px(lg ? 19 : 15, cx, my + 140, frame->buf, CU_TAN, CU_CENTER, inner);
 +		cu_text_px(lg ? 19 : 15, cx, my + 128, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui, #96)
+ 		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -986,4 +986,4 @@
+ 	sb_str(&b, " MHz");
+ 
+-	int sq_y = my + mh - (lg ? 18 : 30);	// meter lower: use the empty bottom of the card (Sean)
++	int sq_y = my + mh - (lg ? 20 : 34);	// meter lower, clear of detail text (Sean; check-bubble-ui)
+ 	if (rx && frame->call[0]) {
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1009,9 +1009,9 @@
+ 			if (frame->loc[0]) {
+-				cu_text_px(lg ? 19 : 15, cx, my + 110, frame->loc, CU_TAN, CU_CENTER, inner);
+-				cu_text_px(lg ? 19 : 15, cx, my + 130, frame->buf, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 108, frame->loc, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);
+ 			} else
+-				cu_text_px(lg ? 19 : 15, cx, my + 130, frame->buf, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);
+ 		} else {
+-			cu_text_px(lg ? 19 : 15, cx, my + 104, frame->l1, CU_TAN, CU_CENTER, inner);
+-			cu_text_px(lg ? 19 : 15, cx, my + 130, frame->l2, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 102, frame->l1, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 124, frame->l2, CU_TAN, CU_CENTER, inner);
+ 		}
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1036,3 +1036,3 @@
+ 			   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
+-		cu_text_px(lg ? 19 : 15, cx, my + 128, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui, #96)
++		cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui)
  		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
