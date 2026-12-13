@@ -22,6 +22,20 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- #92/#93 patch-apply fix (local, not uploaded): four spread
+  hunks in custom_ui.inc failed (939, 1029, 1033, 1036).
+  The 939 dual-pane hunk used the old meter width
+  (tw_max - CU_METER_W - 8); an earlier section changed it
+  to tw_max - 124, now matched on both old and new lines.
+  The 1029/1033/1036 Bubble-single hunks lost the
+  three-space indent on continuation lines
+  (s->entry / CU_CENTER / denied lines are
+  tab-tab-tab + three spaces in the file); restored.
+  All four hunks apply clean in sequence on the exact
+  pre-spread context; numstat parses. Spread, TX red/RX
+  green, battery fill/smoothing kept.
+  Backup v59-pre-9293-fix.
+
 - #90/#91 patch-apply fix (local, not uploaded): spread/TX/
   battery hunks had placeholder @@ -1 offsets and out-of-order
   sections (custom_ui.inc:1,611, card_home.inc:1,424,700
