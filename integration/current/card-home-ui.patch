@@ -8246,3 +8246,486 @@ index ad7c045..5072c20 100644
  	printf("# Trunk card checks done\n");
  }
  #endif
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -963,6 +963,60 @@
+ }
+ #endif
+ 
++// VFO AUTO is monitor-scan's automatic digital mode on the VFO itself, not a
++// Tools monitor scan: it keeps the card home (Sean's photo: stock layout in
++// AUTO, cards in D-STAR). A general monitor scan still falls back to stock,
++// whose screen carries the scan state. Fields mirror the stock VFO rows:
++// step on the target line, tone/width/power/squelch on the detail line.
++#if CONFIG_MONITOR_SCAN
++static bool cu_vfo_auto(const radio_view_t *v)
++{
++	return v->vfo && v->ch.mode == RADIO_MODE_AUTO && v->monitor_scan.auto_digital;
++}
++static void cu_vfo_auto_fields(const radio_view_t *v, char *l1, size_t n1, char *l2, size_t n2)
++{
++	sbuf_t b;
++	sb_init(&b, l1, n1);
++	sb_str(&b, "Step ");
++	uint32_t st = v->vfo_step_hz;
++	sb_u32(&b, st / 1000u, 1);
++	if (st % 1000u) {
++		sb_chr(&b, '.');
++		sb_u32(&b, (st % 1000u) / 10u, 2);
++		if (b.p[-1] == '0') { b.p[-1] = 0; b.p--; }
++	}
++	sb_chr(&b, 'k');
++	sb_init(&b, l2, n2);
++	if (v->ch.tx_tone.type == TONE_NONE && v->ch.rx_tone.type == TONE_NONE) {
++		sb_str(&b, "No tone");
++	} else {
++		if (v->ch.tx_tone.type != TONE_NONE) {
++			if (v->ch.tx_tone.type == TONE_CTCSS)
++				sb_chr(&b, 'T');
++			sb_tone(&b, &v->ch.tx_tone);
++		}
++		if (v->ch.rx_tone.type != TONE_NONE &&
++		    (v->ch.rx_tone.type != v->ch.tx_tone.type || v->ch.rx_tone.value != v->ch.tx_tone.value)) {
++			if (v->ch.tx_tone.type != TONE_NONE)
++				sb_chr(&b, ' ');
++			sb_chr(&b, 'R');
++			sb_tone(&b, &v->ch.rx_tone);
++		}
++	}
++	sb_str(&b, v->ch.bw == RADIO_BW_25K ? " 25k " : " 12.5k ");
++	sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++	sb_str(&b, " SQ");
++	sb_u32(&b, v->squelch, 1);
++}
++#else
++static bool cu_vfo_auto(const radio_view_t *v) { (void)v; return false; }
++static void cu_vfo_auto_fields(const radio_view_t *v, char *l1, size_t n1, char *l2, size_t n2)
++{
++	(void)v;
++	if (n1) l1[0] = 0;
++	if (n2) l2[0] = 0;
++}
++#endif
+ // Conditions the Classic style also hands back to the stock screens: they carry warnings or detail this layout has no
+ // room for (a denied TX with its reason, trunk following, a hotspot, an emergency, a withheld encrypted call ...)
+ static bool cu_single_ok(const radio_view_t *v, const ui_state_t *s)
+@@ -993,6 +993,6 @@
+ #endif
+ #if CONFIG_MONITOR_SCAN
+-	if (v->monitor_scan.state != MC_OFF)
++	if (v->monitor_scan.state != MC_OFF && !cu_vfo_auto(v))
+ 		return false;
+ #endif
+ 	return true;
+@@ -1079,5 +1079,9 @@
+ 		rx = receiving;
+ 	}
+ 
++	if (cu_vfo_auto(v)) {
++		cu_vfo_auto_fields(v, frame->l1, sizeof frame->l1, frame->l2, sizeof frame->l2);
++		rx = receiving;
++	}
+ 	gfx_clear(CU_BG);
+ 	cu_strip(v, s, v->state, NULL);
+@@ -1187,5 +1187,10 @@
+ 		cu_text(ui_layout.small, center, CU_BODY_Y + 122, frame->buf, CU_TAN, CU_CENTER, width - 20);
+ 	}
+ #endif
++	if (cu_vfo_auto(v)) {
++		cu_vfo_auto_fields(v, frame->l1, sizeof frame->l1, frame->l2, sizeof frame->l2);
++		cu_text(ui_layout.small, center, CU_BODY_Y + 92, frame->l1, CU_TAN, CU_CENTER, width - 20);
++		cu_text(ui_layout.small, center, CU_BODY_Y + 122, frame->l2, CU_TAN, CU_CENTER, width - 20);
++	}
+ #endif
+ 	cu_bottom(s, home_hint(v, s), false);
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -124,6 +124,6 @@
+ #endif
+ #if CONFIG_MONITOR_SCAN
+-	if (v->monitor_scan.state != MC_OFF)
++	if (v->monitor_scan.state != MC_OFF && !cu_vfo_auto(v))
+ 		return false;
+ #endif
+ 	return true;
+@@ -359,6 +359,10 @@
+ 		rx = receiving;
+ 	}
+ 
++	if (cu_vfo_auto(v)) {
++		cu_vfo_auto_fields(v, frame->l1, sizeof frame->l1, frame->l2, sizeof frame->l2);
++		rx = receiving;
++	}
+ 	ch_palette();
+ 
+ 	gfx_clear(CH_BG);
+@@ -452,5 +452,6 @@
+ 
+ // Bottom bar: mode, power, detail — or the hint/toast when there is one
+-	if (s->toast != NULL || s->hints || s->locked || s->scanning || s->entry || v->state == RS_TX_DENIED) {
++	if (s->toast != NULL || s->hints || s->locked || s->scanning || s->entry || v->state == RS_TX_DENIED ||
++	    (cu_vfo_auto(v) && s->hints)) {
+ 		cu_bottom(s, home_hint(v, s), false);
+ 	} else {
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4015,8 +4015,18 @@
+ 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// set the channel or VFO's radio mode
+-		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
+-			strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
+-			strcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :
+-			strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
++		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
++			strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
++			strcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :
++			strcmp(arg, "auto") == 0 ? RADIO_MODE_AUTO :
++			strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
++#if CONFIG_MONITOR_SCAN
++		if (strcmp(arg, "auto") == 0) {
++			view.monitor_scan = (radio_monitor_view_t){ .hz = view.ch.rx_hz, .state = MC_LISTEN,
++				.rssi_dbm = -160, .id = UINT16_MAX, .tg = UINT32_MAX, .cc = UINT8_MAX,
++				.auto_digital = true };
++			view.ch.rx_only = true;
++		} else
++			view.monitor_scan = (radio_monitor_view_t){ 0 };
++#endif
+ 		advance(100);
+ 		return true;
+ 	}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2998,4 +2998,35 @@
+ #endif
++#if CONFIG_MONITOR_SCAN && CONFIG_UI_BUBBLE_FONT
++	// VFO AUTO (monitor-scan automatic digital on the VFO) keeps the card
++	// home single and dual, Mr and Bubble, with step and tone detail
++	{
++		static const unsigned auto_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_BUBBLE_GREEN };
++		for (unsigned si = 0; si < sizeof auto_styles / sizeof auto_styles[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, auto_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, auto_styles[si]);
++			if (!sim_run("vfokey dlmode:auto expect:screen=home expect:shows=AUTO "
++				     "expect:shows=Step expect:shows=No_tone", err, sizeof err)) {
++				printf("FAIL vfo auto card single style %u: %s\n", auto_styles[si], err); fails++;
++			}
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, auto_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, auto_styles[si]);
++			if (!sim_run("vfokey dlmode:auto quick 7 wait:1400 expect:dual=1 "
++				     "expect:shows=AUTO expect:shows=VFO", err, sizeof err)) {
++				printf("FAIL vfo auto card dual style %u: %s\n", auto_styles[si], err); fails++;
++			}
++		}
++	}
++#endif
+ 	printf("# Trunk card checks done\n");
+ }
+ #endif
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -279,7 +279,7 @@
+ 	int8_t digital_bass_db, digital_treble_db; // previously zero-filled padding
+ 	uint8_t rs_airband_step;	// radio_settings_t.airband_step + 1, 0 = the default (25 kHz); appended
+ 	uint8_t mr_disp[2];	// Mr513-family display options, packed (was reserved_airband[0..1]: 0 = as before)
+-	uint8_t reserved_airband;	// keeps the record free of padding (settings-store.md 3)
++	int8_t clock_tz_hours;	// Clock UTC offset in hours, -12..14 (was reserved_airband: 0 = UTC)
+ } settings_t;
+ 
+ // Pages: settings_t is stored as records of SETTINGS_PAGE_BYTES each (settings-store.md 2.1). Only the pages its size
+@@ -413,7 +413,9 @@
+ 	s->updown_home = (uint8_t)((s->updown_home & 0x83u) | (((num >> 6) & 0x1Fu) << 2));
+ }
+ 
+-// settings_t.sound_flags (bits 2..3 reserved, 0)
++// settings_t.sound_flags (bits 2..3: Clock Off/12-hour/24-hour, 0 = Off on older records)
++#define SETTINGS_CLOCK_SHIFT	2
++#define SETTINGS_CLOCK_MASK		0x0Cu
+ #define SETTINGS_KEYS_LOCKED		0x02u	// the keypad was locked at power-off: lock again at boot (ui_app)
+ #define SETTINGS_KNOB_LOCK		0x01u	// the volume knob does nothing while the keys are locked (Settings > Key lock > Knob when locked Off)
+ #define SETTINGS_TONES_OFF_SHIFT	4	// radio_settings_t.tones_off, the radio's own copy of the codeplug's tone keys
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -523,6 +523,7 @@
+ 	UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+ 	UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+ 	UI_SET_KEYS_LOCKED,	// not a menu row: the keypad lock, persisted (sound_flags bit 1)
++	UI_SET_CLOCK, UI_SET_CLOCK_TZ,	// Settings > Display clock (sound_flags bits 2..3 + clock_tz_hours)
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -229,6 +229,14 @@
+ 	case UI_SET_KEYS_LOCKED:
+ 		settings_read(&st);
+ 		return (st.sound_flags & SETTINGS_KEYS_LOCKED) != 0;
++	case UI_SET_CLOCK: {
++		settings_read(&st);
++		int v = (st.sound_flags & SETTINGS_CLOCK_MASK) >> SETTINGS_CLOCK_SHIFT;
++		return v <= 2 ? v : 0;	// 3 is reserved: Off
++	}
++	case UI_SET_CLOCK_TZ:
++		settings_read(&st);
++		return st.clock_tz_hours < -12 ? -12 : st.clock_tz_hours > 14 ? 14 : st.clock_tz_hours;
+ 	case UI_SET_BRIGHTNESS:
+ 		settings_read(&st);
+ 		return st.brightness >= 10 && st.brightness <= 100 ? st.brightness : 100;
+@@ -779,6 +787,17 @@
+ 							st->sound_flags & ~SETTINGS_KEYS_LOCKED);
+ 		settings_end(hal_millis());
+ 		return true;
++	case UI_SET_CLOCK:
++		st = settings_begin();
++		st->sound_flags = (uint8_t)((st->sound_flags & ~SETTINGS_CLOCK_MASK) |
++							((value < 0 ? 0 : value > 2 ? 2 : value) << SETTINGS_CLOCK_SHIFT));
++		settings_end(hal_millis());
++		return true;
++	case UI_SET_CLOCK_TZ:
++		st = settings_begin();
++		st->clock_tz_hours = (int8_t)(value < -12 ? -12 : value > 14 ? 14 : value);
++		settings_end(hal_millis());
++		return true;
+ #if CONFIG_DIGITAL_RX_TRIM
+ 	case UI_SET_DIGITAL_BASS:
+ 	case UI_SET_DIGITAL_TREBLE:
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -231,6 +231,7 @@
+ bool ui_style_available(void);
+ void ui_visual_style_set(uint8_t style);
+ void ui_mr_disp_set(uint8_t id, int32_t value);
++void ui_clock_set(uint8_t id, int32_t value);
+ #endif
+ // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
+ // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -69,6 +69,52 @@
+ 		mr_opt[id - UI_SET_MR_METER] = (uint8_t)(value < 0 ? 0 : value > 7 ? 7 : value);
+ }
+ static __attribute__((unused)) int mr_disp(uint8_t id) { return mr_opt[id - UI_SET_MR_METER]; }
++
++// Clock (Settings > Display): GPS UTC, anchored and coasted on uptime. No time is
++// shown until GPS supplies one; the anchor then keeps it through GPS loss.
++static int8_t clock_mode, clock_tz_hours;	// 0 Off, 1 12-hour, 2 24-hour; UTC offset hours
++static uint32_t clock_anchor_sod = 0xFFFFFFFFu, clock_anchor_ms;
++void ui_clock_set(uint8_t id, int32_t value)
++{
++	if (id == UI_SET_CLOCK)
++		clock_mode = (int8_t)(value < 0 ? 0 : value > 2 ? 0 : value);
++	else if (id == UI_SET_CLOCK_TZ)
++		clock_tz_hours = (int8_t)(value < -12 ? -12 : value > 14 ? 14 : value);
++}
++static __attribute__((unused)) bool cu_clock_text(char *out, size_t n, uint32_t now_ms)
++{
++	if (clock_mode == 0)
++		return false;
++	ui_position_t pos;
++	if (ui_svc_position(&pos) && pos.utc_hms != 0xFFFFFFFFu) {
++		uint32_t h = pos.utc_hms / 10000, m = pos.utc_hms / 100 % 100, sec = pos.utc_hms % 100;
++		if (h < 24 && m < 60 && sec < 60) {
++			clock_anchor_sod = h * 3600 + m * 60 + sec;
++			clock_anchor_ms = now_ms;
++		}
++	}
++	if (clock_anchor_sod == 0xFFFFFFFFu)
++		return false;
++	int32_t sod = (int32_t)(clock_anchor_sod + (now_ms - clock_anchor_ms) / 1000) +
++			clock_tz_hours * 3600;
++	sod %= 86400;
++	if (sod < 0)
++		sod += 86400;
++	uint32_t h = (uint32_t)sod / 3600, m = (uint32_t)sod / 60 % 60;
++	sbuf_t b;
++	sb_init(&b, out, n);
++	if (clock_mode == 1) {
++		sb_u32(&b, h % 12 == 0 ? 12 : h % 12, 1);
++		sb_chr(&b, ':');
++		sb_u32(&b, m, 2);
++		sb_chr(&b, h < 12 ? 'A' : 'P');
++	} else {
++		sb_u32(&b, h, 2);
++		sb_chr(&b, ':');
++		sb_u32(&b, m, 2);
++	}
++	return true;
++}
+ 
+ ui_layout_t ui_layout;
+ static const font_t *font_largest;	// the large text setting's font (large_font)
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2689,6 +2689,7 @@
+ 					  UI_SET_CLASSIC_STYLE,
+ 					  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+ 					  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
++					  UI_SET_CLOCK, UI_SET_CLOCK_TZ,
+ #endif
+ #if CONFIG_DUAL_WATCH
+ 					  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
+@@ -2842,6 +2843,10 @@
+ 		break;
+ 	case UI_SET_MR_METER ... UI_SET_MR_ACCENT:
+ 		ui_mr_disp_set(id, v);
++		break;
++	case UI_SET_CLOCK:
++	case UI_SET_CLOCK_TZ:
++		ui_clock_set(id, v);
+ 		break;
+ #endif
+ 	case UI_SET_THEME:
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9414,6 +9414,9 @@
+ 	TRX(SET_VALUE_MR_ACC_CYAN, "Cyan"), TRX(SET_VALUE_MR_ACC_MAGENTA, "Magenta"),
+ 	TRX(SET_VALUE_MR_ACC_YELLOW, "Yellow"), TRX(SET_VALUE_MR_ACC_WHITE, "White"),
+ 	TRX(SET_VALUE_MR_ACC_ORANGE, "Orange"), TRX(SET_VALUE_MR_ACC_BLUE, "Blue") };
++static const int16_t v_clock[] = { 0, 1, 2 };
++static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12H, "12-hour"),
++	TRX(SET_VALUE_CLOCK_24H, "24-hour") };
+ #endif
+ static const set_item_t s_display[] = {
+ 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
+@@ -9454,6 +9457,8 @@
+ 	LIST(TRX(SET_LABEL_MR_LOCK, "Card lock style"), "mr513", UI_SET_MR_LOCK, v_mr4, n_mr_lock),
+ 	LIST(TRX(SET_LABEL_MR_CALLER, "Card caller"), "mr513", UI_SET_MR_CALLER, v_mr4, n_mr_caller),
+ 	LIST(TRX(SET_LABEL_MR_ACCENT, "Card accent"), "mr513", UI_SET_MR_ACCENT, v_mr_accent, n_mr_accent),
++	LIST(TRX(SET_LABEL_CLOCK, "Clock"), "clock time", UI_SET_CLOCK, v_clock, n_clock),
++	NUMBER(TRX(SET_LABEL_CLOCK_TZ, "Clock UTC offset"), "utc timezone", UI_SET_CLOCK_TZ, -12, 14, 1, "h"),
+ #endif
+ 	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
+ 	// can't read the English
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -600,18 +600,23 @@
+ 	}
+ 	int x = px + pw + 8;
+ 
+-	// Right side, right to left: battery percent, battery, signal
++	// Right side, right to left: clock (or battery percent), battery, signal.
++	// The strip has no room for both; the battery icon stays either way.
+ 	int rx = w - CU_STRIP_X_PAD - 5;
+ 	if (!s->no_battery) {
+-		char pct[6];
+-		sbuf_t b;
+-		sb_init(&b, pct, sizeof pct);
+-		sb_u32(&b, s->battery_pct, 1);
+-		sb_chr(&b, '%');
+-		int tw = cu_tw(f, pct);
++		char pct[8];
++		bool have_clock = cu_clock_text(pct, sizeof pct, s->now_ms);
++		if (!have_clock) {
++			sbuf_t b;
++			sb_init(&b, pct, sizeof pct);
++			sb_u32(&b, s->battery_pct, 1);
++			sb_chr(&b, '%');
++		}
++		const font_t *rf = have_clock ? tn : f;
++		int tw = cu_tw(rf, pct);
+ 		uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
+ 		bool warn = s->battery_pct <= low;
+-		cu_text(f, rx - tw, cy, pct, warn ? CU_AMBER : CU_TAN, CU_LEFT, 999);
++		cu_text(rf, rx - tw, cy, pct, !have_clock && warn ? CU_AMBER : CU_TAN, CU_LEFT, 999);
+ 		rx -= tw + 8 + 32;	// a gap, then the battery with its nub
+ 		cu_battery(rx, cy, s->battery_pct, warn ? CU_AMBER : CU_TAN);
+ 		rx -= 10;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2572,10 +2572,10 @@
+ 			continue;
+ 		}
+ 		int name_height = sim_text_height(name);
+-		// Seven Card display rows sit between Scan channel number and Language in bubble builds
++		// Seven Card rows plus Clock and Clock UTC offset sit between Scan channel number and Language
+ 		if (!sim_run(
+ #if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-			    "back ok 7 2 up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
++			    "back ok 7 2 up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
+ #else
+ 			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
+ #endif
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -586,7 +586,14 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+ 	if (idle && s->dual.on && s->dual.rx != UI_DUAL_NONE) {	// a channel's own receiver hears a call
+ 		word = "RX"; fill = CU_RXC; ink = CU_RXINK; idle = false;
+ 	}
+ #endif
++	// Clock (Sean): when idle it takes the IDLE pill's place; the battery
++	// percent stays. SCAN keeps its pill; RX/TX keep theirs, and the clock
++	// then shows only if room remains after mode and LOCK.
++	char clock[8];
++	bool have_clock = cu_clock_text(clock, sizeof clock, s->now_ms);
++	if (idle && !s->scanning && have_clock)
++		word = clock;
+ 	int pw = cu_tw(f, word) + 14;
+ 	if (pw < 46)
+ 		pw = 46;
+@@ -600,23 +608,18 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+ 	}
+ 	int x = px + pw + 8;
+ 
+-	// Right side, right to left: clock (or battery percent), battery, signal.
+-	// The strip has no room for both; the battery icon stays either way.
++	// Right side, right to left: battery percent, battery, signal
+ 	int rx = w - CU_STRIP_X_PAD - 5;
+ 	if (!s->no_battery) {
+-		char pct[8];
+-		bool have_clock = cu_clock_text(pct, sizeof pct, s->now_ms);
+-		if (!have_clock) {
+-			sbuf_t b;
+-			sb_init(&b, pct, sizeof pct);
+-			sb_u32(&b, s->battery_pct, 1);
+-			sb_chr(&b, '%');
+-		}
+-		const font_t *rf = have_clock ? tn : f;
+-		int tw = cu_tw(rf, pct);
++		char pct[6];
++		sbuf_t b;
++		sb_init(&b, pct, sizeof pct);
++		sb_u32(&b, s->battery_pct, 1);
++		sb_chr(&b, '%');
++		int tw = cu_tw(f, pct);
+ 		uint8_t low = s->low_batt_pct ? s->low_batt_pct : 15;
+ 		bool warn = s->battery_pct <= low;
+-		cu_text(rf, rx - tw, cy, pct, !have_clock && warn ? CU_AMBER : CU_TAN, CU_LEFT, 999);
++		cu_text(f, rx - tw, cy, pct, warn ? CU_AMBER : CU_TAN, CU_LEFT, 999);
+ 		rx -= tw + 8 + 32;	// a gap, then the battery with its nub
+ 		cu_battery(rx, cy, s->battery_pct, warn ? CU_AMBER : CU_TAN);
+ 		rx -= 10;
+@@ -664,9 +666,11 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t st, const char *mode)
+ 	if ((v->dmr.hear_all || v->dmr.hear_all_latch || s->hear_all) && !v->hotspot) {
+ 		const char *t = TR(HOME_CHIP_DMON, "DMon");
+ 		if (x + cu_tw(tn, t) <= room_end)
+-			cu_text(tn, x, cy, t, CU_AMBER, CU_LEFT, 999);
++			x += cu_text(tn, x, cy, t, CU_AMBER, CU_LEFT, 999) + 6;
+ 	}
+ #endif
++	if ((!idle || s->scanning) && have_clock && x + cu_tw(tn, clock) <= room_end)
++		cu_text(tn, x, cy, clock, CU_TAN, CU_LEFT, 999);
+ }
+ #else
+ static void cu_compact_palette(void)
