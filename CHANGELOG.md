@@ -20,6 +20,21 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
+## Unreleased — Bubble picture schemes
+
+- **The six pictured Bubble color schemes, exactly as pictured**
+  (Sean's grid photo, December 12, 2026): Settings > Display >
+  Visual style now shows **Bubble Red** (deep red panes, cream
+  text — this was the style labeled "Default"), **Bubble Tan**
+  (cream panes, dark text), **Bubble Navy**, **Bubble Dark**
+  (charcoal panes, cream text), **Bubble Green** (green on
+  black), and **Bubble Sky** (sky-blue panes, dark text), with
+  the pictured pane/text/RX-green colors set explicitly. Stored
+  style values unchanged; nothing else touched — clock, padlock,
+  and red TX stay as they were.
+
+Status: local only, not yet built or flashed.
+
 ## Builds #73/#74 — December 12, 2026
 
 - **Padlock instead of LOCK, TX always red.** The top strip now
