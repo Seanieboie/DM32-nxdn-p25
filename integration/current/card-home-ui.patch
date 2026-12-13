@@ -8827,8 +8827,8 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +		color_t badge = denied ? CU_AMBER : cu_tx_main(CU_RED, CU_SEL);
  		gfx_fill(x0 + 10, py, bw - 20, 3, edge);
  		gfx_fill(x0 + 10, py + pph - 3, bw - 20, 3, edge);
-
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+ 		// The badge over the A/B tag's foot, where it covers no text
+ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
 @@ -185,4 +185,79 @@ static void cu_pal(void)
@@ -9113,8 +9113,8 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
 @@ -9086,4 +9086,5 @@ static const tr_id_t n_style[] = {
  	TRN(SET_VALUE_STYLE_BUBBLE_BLUE, "Bubble Blue"), TRN(SET_VALUE_STYLE_BUBBLE_GRAY, "Bubble Gray"),
--	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Sky"),
-+	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Sky"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"),
++	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"),
 +	TRX(SET_VALUE_STYLE_BUBBLE_NIGHT, "Bubble Night"),
  #endif
  };
@@ -9263,7 +9263,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -260,3 +260,80 @@ static void cu_pal(void)
+@@ -257,5 +257,82 @@ static void cu_pal(void)
  	default:
  		break;
  	}
@@ -9344,6 +9344,8 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +	default:
 +		break;
 +	}
+ 	// Card accent override (Settings > Display): recolors selection/tags in Bubble and card styles;
+ 	// 0 keeps the style's own accent. Ink stays dark on every choice, so selection text reads.
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
@@ -9363,7 +9365,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 -	TRN(SET_VALUE_STYLE_BUBBLE_OLIVE, "Bubble Olive"), TRN(SET_VALUE_STYLE_BUBBLE_NAVY, "Bubble Navy"),
 -	TRN(SET_VALUE_STYLE_BUBBLE_DARK, "Bubble Dark"), TRN(SET_VALUE_STYLE_BUBBLE_PURPLE, "Bubble Purple"),
 -	TRN(SET_VALUE_STYLE_BUBBLE_BLUE, "Bubble Blue"), TRN(SET_VALUE_STYLE_BUBBLE_GRAY, "Bubble Gray"),
--	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Sky"),
+-	TRN(SET_VALUE_STYLE_BUBBLE_GREEN, "Bubble Green"), TRN(SET_VALUE_STYLE_BUBBLE_SKY, "Bubble Light Blue"),
 +	TRX(SET_VALUE_STYLE_BUBBLE_TAN, "Custom Tan"),
 +	TRX(SET_VALUE_STYLE_BUBBLE_OLIVE, "Custom Olive"), TRX(SET_VALUE_STYLE_BUBBLE_NAVY, "Custom Navy"),
 +	TRX(SET_VALUE_STYLE_BUBBLE_DARK, "Custom Dark"), TRX(SET_VALUE_STYLE_BUBBLE_PURPLE, "Custom Purple"),
