@@ -20,7 +20,7 @@ Builds are numbered by the Firmware workflow run. Builds #1–#3 were build
 fixes while getting Mr513 to compile cleanly — they were never releases.
 Newest first.
 
-## Unreleased
+## Builds #73/#74 — December 12, 2026
 
 - **Padlock instead of LOCK, TX always red.** The top strip now
   draws a small padlock symbol while locked instead of the LOCK
@@ -28,10 +28,7 @@ Newest first.
   2026). The TX label and bar are red on every display, never the
   accent color. Bubble and all ten Mr styles, single and dual.
 
-Status: build #72 failed to apply the patch at card_home.inc:417
-(the TX-row hunk had no trailing context line); fixed locally,
-all 14 card_home.inc sections now apply in sequence. Not yet
-rebuilt, flashed, or tested on a radio.
+Status: builds #73/#74 built green; not yet flashed or tested on a radio.
 
 ## Builds #68/#69 — December 12, 2026
 
