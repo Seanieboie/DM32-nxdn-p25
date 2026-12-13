@@ -22,6 +22,13 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- Builds #82/#83 custom_ui.inc:800 fix (local, not uploaded):
+  dual TX hunk had no leading context and its trailing badge
+  comment was truncated (missing "(it used to sit" and the
+  continuation line). Re-anchored at @@ -811,10 +811,10 with
+  py/pph/x0 leading context and the full badge comment;
+  proven applying on the exact post-prior-sections file state.
+
 - Builds #80/#81 patch-apply fixes (local, not uploaded):
   custom_ui dual TX hunk trailing blank context replaced with
   the badge comment; n_style hunks now match the base label
