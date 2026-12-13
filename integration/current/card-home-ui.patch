@@ -9819,3 +9819,54 @@ diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 +			gfx_icon_battery(rx, by, bw, bh,
 +				batt_display_pct(s->battery_pct, st == RS_TX, s->now_ms), sfg, bc);
  		}
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1001,3 +1001,3 @@
+ 		if (frame->up[0]) {
+-			cu_text_px(lg ? 19 : 15, cx, my + 102, frame->up, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 92, frame->up, CU_TAN, CU_CENTER, inner);
+ 			sb_init(&b, frame->buf, sizeof frame->buf);
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1009,9 +1009,9 @@
+ 			if (frame->loc[0]) {
+-				cu_text_px(lg ? 19 : 15, cx, my + 124, frame->loc, CU_TAN, CU_CENTER, inner);
+-				cu_text_px(lg ? 19 : 15, cx, my + 144, frame->buf, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 110, frame->loc, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 130, frame->buf, CU_TAN, CU_CENTER, inner);
+ 			} else
+-				cu_text_px(lg ? 19 : 15, cx, my + 144, frame->buf, CU_TAN, CU_CENTER, inner);
++				cu_text_px(lg ? 19 : 15, cx, my + 130, frame->buf, CU_TAN, CU_CENTER, inner);
+ 		} else {
+-			cu_text_px(lg ? 19 : 15, cx, my + 116, frame->l1, CU_TAN, CU_CENTER, inner);
+-			cu_text_px(lg ? 19 : 15, cx, my + 144, frame->l2, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 104, frame->l1, CU_TAN, CU_CENTER, inner);
++			cu_text_px(lg ? 19 : 15, cx, my + 130, frame->l2, CU_TAN, CU_CENTER, inner);
+ 		}
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1029,4 +1029,4 @@
+ 		bool denied = v->state == RS_TX_DENIED;
+ 		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
+-		cu_text_px(40, cx, my + 58, frame->up,
++		cu_text_px(40, cx, my + 54, frame->up,
+ 			   s->entry ? CU_AMBER : tx && tx_style != 1 ? cu_tx_main(CU_RED, CU_SEL) :
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1033,3 +1033,3 @@
+ 			   CU_CENTER, inner);
+-		cu_text_px(lg ? 19 : 15, cx, my + 106,
++		cu_text_px(lg ? 19 : 15, cx, my + 100,
+ 			   denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1036,3 +1036,3 @@
+ 			   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
+-		cu_text_px(lg ? 19 : 15, cx, my + 140, frame->buf, CU_TAN, CU_CENTER, inner);
++		cu_text_px(lg ? 19 : 15, cx, my + 128, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui, #96)
+ 		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
