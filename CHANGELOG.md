@@ -22,6 +22,45 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- Battery percent smoothing (local, not uploaded; Sean
+  Dec 13, 2026, 1:28 a.m.: percent jumps down fast on PTT,
+  inaccurate): display-only filter shared by the Bubble/Mr
+  strip (percent stays inside the battery symbol) and the
+  stock strip, so all visual styles agree. While
+  transmitting the shown percent holds, falling at most
+  1%/min (1%/5s if raw is critical, <=5%), so TX voltage
+  sag no longer plunges it; 2 s rebound hold after PTT,
+  then it eases toward the real reading (up 1%/0.5s, down
+  1%/2s), rounded not floored. Low-battery amber follows
+  the smoothed percent in the Bubble/Mr strip, so no amber
+  flash from sag alone. First draw / >30 s gap trusts raw.
+  Spacing and TX/RX colors kept. Backup v56-pre-batt-smooth.
+
+- TX label red idle fix (local, not uploaded; Sean #86 photos
+  Dec 13, 2026, 1:25 a.m.: TX label grey until PTT, RX green):
+  the Mr frequency-bar loop already asked for pure red TX /
+  pure green RX, but idle TX label and edge still drew dim
+  (CH_DIM, the old Card TX style dimming) on the radio. Bar
+  edge is now pure red/green too, and both labels+edges are
+  redrawn after the bar loop so the final draw wins whatever
+  dimmed them: TX pure red idle and PTT, RX pure green, every
+  Mr style single/VFO (Bubble single/dual/trunk TX already
+  red; dual/trunk TX badge is white on red fill). Hotspot
+  frequency bar now red transmitting / green receiving.
+  Spacing fix kept. Backup v55-pre-txlabel.
+
+- Spread home rows / meter lower (local, not uploaded; Sean
+  photo Dec 13, 2026, #86 Bubble single squished with empty
+  bottom): all 26 styles same. Bubble single rows spread
+  (name 48->58, target 88->106, detail 118->140; caller
+  branch likewise) and S-meter 12 px lower (large text 6).
+  Mr single taller name card/bars, meter 8 px lower (Roomy
+  totals unchanged). Dual panes rows/meter 6 px lower;
+  compact-dual meter already at pane bottom. Trunk taller
+  card/bar/chips, meter lower. Hotspot (no meter) taller
+  rows. RX green / TX red unchanged, no other display
+  change. Backup v54-pre-spread.
+
 - Builds #84/#85 host-test fix (local, not uploaded): the patch
   applied and compiled, then radioCoreTest failed on trunk
   control / voice_lost — the 6 s trunk dwell set in
