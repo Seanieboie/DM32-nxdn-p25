@@ -22,6 +22,16 @@ Newest first.
 
 ## Unreleased — Bubble picture schemes, TX red everywhere
 
+- Builds #84/#85 host-test fix (local, not uploaded): the patch
+  applied and compiled, then radioCoreTest failed on trunk
+  control / voice_lost — the 6 s trunk dwell set in
+  radio_p25_begin broke the test's upstream-default timing
+  (voice_lost_ms 0, back to the control channel after 1 s).
+  The dwell is now set on target radios only
+  (__CSKY__/__arm__/__thumb__); host tests keep the upstream
+  default, and the DM-32UV (C-SKY) keeps the long 6 s dwell.
+  Nothing else changed.
+
 - Builds #82/#83 custom_ui.inc:800 fix (local, not uploaded):
   dual TX hunk had no leading context and its trailing badge
   comment was truncated (missing "(it used to sit" and the
