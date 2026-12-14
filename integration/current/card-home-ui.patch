@@ -9919,14 +9919,18 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  
  static const char *about_text(void)
  {
-@@ -6892,6 +6892,10 @@ static const char *about_text(void)
+@@ -6892,6 +6892,14 @@ static const char *about_text(void)
  		   !CONFIG_P25 && !CONFIG_NXDN && !CONFIG_YSF && !CONFIG_DSTAR && !CONFIG_M17 ? "dmr-fm" :
  		   "custom");
  	sb_chr(&b, '\n');
 +	// Fork identity (Sean, Dec 14, 2026): derivative name, his own category
 +	// for this fork version, upstream credits below kept as they are
-+	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "Firmware: RadioFoundry MR513\n")));
-+	sb_str(&b, tr(TRX(ABOUT_BODY_MAINTAINER, "This fork version:\nSean WW4EOC (responsible)\n")));
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "Firmware: RadioFoundry MR513")));
++	sb_chr(&b, '\n');
++	sb_str(&b, tr(TRX(ABOUT_BODY_MAINTAINER, "This fork version:")));
++	sb_chr(&b, '\n');
++	sb_str(&b, tr(TRX(ABOUT_BODY_MAINTAINER_NAME, "Sean WW4EOC (responsible)")));
++	sb_chr(&b, '\n');
  	sb_str(&b, TR(BODY_RADIO, "Radio: "));
  	sb_str(&b, board.name);
  	sb_chr(&b, '\n');
