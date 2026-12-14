@@ -10025,3 +10025,303 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	}
  	printf("# Trunk card checks done\n");
  }
+
+diff --git a/core/ui/fmt.h b/core/ui/fmt.h
+--- a/core/ui/fmt.h
++++ b/core/ui/fmt.h
+@@ -44,4 +44,14 @@
+ // The nearest of the 8 compass points to a bearing in degrees: "NE"
+ void sb_compass(sbuf_t *b, uint16_t bearing);
+ // A distance and a compass point: "850 m NE", "12.3 km S", "240 km W"
+ void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing);
++// Distance units (Settings > Display, Sean Dec 14, 2026): 0 km (as before),
++// 1 miles. Display only: stored and protocol values stay metres/km/h.
++void ui_distance_set(int32_t miles);
++bool ui_distance_miles(void);
++// A distance alone, in the chosen units: "850 m", "12.3 km", "279 ft", "7.6 mi"
++void sb_distance(sbuf_t *b, uint32_t meters);
++// A speed given in km/h, in the chosen units: "12 km/h" or "7 mph"
++void sb_speed_kmh(sbuf_t *b, uint32_t kmh);
++// An altitude given in metres, in the chosen units: "123 m" or "404 ft"
++void sb_altitude_m(sbuf_t *b, int32_t alt_m);
+diff --git a/core/ui/fmt.c b/core/ui/fmt.c
+--- a/core/ui/fmt.c
++++ b/core/ui/fmt.c
+@@ -207,17 +207,69 @@
+-void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing)
+-{
+-	if (meters < 1000u) {
+-		sb_u32(b, meters, 1);
+-		sb_str(b, " m ");
+-	} else if (meters < 100000u) {
+-		uint32_t h = (meters + 50u) / 100u;	// 0.1 km
+-		sb_u32(b, h / 10u, 1);
+-		sb_chr(b, '.');
+-		sb_u32(b, h % 10u, 1);
+-		sb_str(b, " km ");
+-	} else {
+-		sb_u32(b, (meters + 500u) / 1000u, 1);
+-		sb_str(b, " km ");
+-	}
+-	sb_compass(b, bearing);
+-}
++// Distance units (Sean, Dec 14, 2026): miles on every distance screen,
++// not just APRS. Cached from UI_SET_DISTANCE_UNITS at startup and on change;
++// 0 = km, the look as before. Conversion is display only.
++static bool dist_miles;
++void ui_distance_set(int32_t miles) { dist_miles = miles != 0; }
++bool ui_distance_miles(void) { return dist_miles; }
++
++void sb_distance(sbuf_t *b, uint32_t meters)
++{
++	if (!dist_miles) {
++		if (meters < 1000u) {
++			sb_u32(b, meters, 1);
++			sb_str(b, " m");
++		} else if (meters < 100000u) {
++			uint32_t h = (meters + 50u) / 100u;	// 0.1 km
++			sb_u32(b, h / 10u, 1);
++			sb_chr(b, '.');
++			sb_u32(b, h % 10u, 1);
++			sb_str(b, " km");
++		} else {
++			sb_u32(b, (meters + 500u) / 1000u, 1);
++			sb_str(b, " km");
++		}
++		return;
++	}
++	if (meters < 161u) {	// under 0.1 mi: feet read better than 0.0 mi
++		sb_u32(b, (meters * 328u + 50u) / 100u, 1);
++		sb_str(b, " ft");
++		return;
++	}
++	uint32_t t = (meters + 80u) / 161u;	// 0.1 mi (161 m), rounded
++	if (t < 1000u) {
++		sb_u32(b, t / 10u, 1);
++		sb_chr(b, '.');
++		sb_u32(b, t % 10u, 1);
++	} else {
++		sb_u32(b, (t + 5u) / 10u, 1);
++	}
++	sb_str(b, " mi");
++}
++
++void sb_speed_kmh(sbuf_t *b, uint32_t kmh)
++{
++	if (dist_miles) {
++		sb_u32(b, (kmh * 62u + 50u) / 100u, 1);
++		sb_str(b, " mph");
++	} else {
++		sb_u32(b, kmh, 1);
++		sb_str(b, " km/h");
++	}
++}
++
++void sb_altitude_m(sbuf_t *b, int32_t alt_m)
++{
++	if (dist_miles) {
++		sb_i32(b, alt_m * 328 / 100);
++		sb_str(b, " ft");
++	} else {
++		sb_i32(b, alt_m);
++		sb_str(b, " m");
++	}
++}
++
++void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing)
++{
++	sb_distance(b, meters);
++	sb_chr(b, ' ');
++	sb_compass(b, bearing);
++}
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -523,6 +523,7 @@
+ 	UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+ 	UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+ 	UI_SET_KEYS_LOCKED,	// not a menu row: the keypad lock, persisted (sound_flags bit 1)
+ 	UI_SET_CLOCK, UI_SET_CLOCK_TZ,	// Settings > Display clock (sound_flags bits 2..3 + clock_tz_hours)
++	UI_SET_DISTANCE_UNITS,	// Settings > Display distance units (mr_disp[1] bit 7: 0 km, 1 miles)
+ 	UI_SET_COUNT
+ } ui_setting_t;
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -229,6 +229,9 @@
+ 	case UI_SET_CLOCK_TZ:
+ 		settings_read(&st);
+ 		return st.clock_tz_hours < -12 ? -12 : st.clock_tz_hours > 14 ? 14 : st.clock_tz_hours;
++	case UI_SET_DISTANCE_UNITS:	// mr_disp[1] bit 7, the last spare bit (accent is bits 4..6)
++		settings_read(&st);
++		return (st.mr_disp[1] >> 7) & 1;
+ 	case UI_SET_BRIGHTNESS:
+ 		settings_read(&st);
+ 		return st.brightness >= 10 && st.brightness <= 100 ? st.brightness : 100;
+@@ -787,8 +787,13 @@
+ 	case UI_SET_CLOCK_TZ:
+ 		st = settings_begin();
+ 		st->clock_tz_hours = (int8_t)(value < -12 ? -12 : value > 14 ? 14 : value);
+ 		settings_end(hal_millis());
+ 		return true;
++	case UI_SET_DISTANCE_UNITS:
++		st = settings_begin();
++		st->mr_disp[1] = (uint8_t)((st->mr_disp[1] & 0x7Fu) | (value ? 0x80u : 0u));
++		settings_end(hal_millis());
++		return true;
+ #if CONFIG_DIGITAL_RX_TRIM
+ 	case UI_SET_DIGITAL_BASS:
+ 	case UI_SET_DIGITAL_TREBLE:
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2689,6 +2689,6 @@
+ 				  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+ 				  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+-				  UI_SET_CLOCK, UI_SET_CLOCK_TZ,
++				  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
+ #endif
+ #if CONFIG_DUAL_WATCH
+ 				  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
+@@ -2843,6 +2843,9 @@
+ 	case UI_SET_CLOCK:
+ 	case UI_SET_CLOCK_TZ:
+ 		ui_clock_set(id, v);
+ 		break;
++	case UI_SET_DISTANCE_UNITS:
++		ui_distance_set(v);
++		break;
+ #endif
+ 	case UI_SET_THEME:
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9414,5 +9414,7 @@
+ static const int16_t v_clock[] = { 0, 1, 2 };
+ static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12H, "12-hour"),
+ 	TRX(SET_VALUE_CLOCK_24H, "24-hour") };
++static const int16_t v_dist[] = { 0, 1 };
++static const tr_id_t n_dist[] = { TRX(SET_VALUE_DIST_KM, "km"), TRX(SET_VALUE_DIST_MI, "miles") };
+ #endif
+ static const set_item_t s_display[] = {
+@@ -9457,3 +9457,4 @@
+ 	LIST(TRX(SET_LABEL_CLOCK, "Clock"), "clock time", UI_SET_CLOCK, v_clock, n_clock),
+ 	NUMBER(TRX(SET_LABEL_CLOCK_TZ, "Clock UTC offset"), "utc timezone", UI_SET_CLOCK_TZ, -12, 14, 1, "h"),
++	LIST(TRX(SET_LABEL_DISTANCE_UNITS, "Distance units"), "km miles aprs distance", UI_SET_DISTANCE_UNITS, v_dist, n_dist),
+ #endif
+@@ -1110,7 +1110,12 @@
+ 		sb_chr(&vb, ' ');
+ 		if (r->gps_range) {	// the caller's position: how far
+-			sb_u32(&vb, (r->gps_dist_m + 500u) / 1000u, 1);
+-			sb_str(&vb, "km ");
++			if (ui_distance_miles()) {
++				sb_distance(&vb, r->gps_dist_m);
++				sb_chr(&vb, ' ');
++			} else {
++				sb_u32(&vb, (r->gps_dist_m + 500u) / 1000u, 1);
++				sb_str(&vb, "km ");
++			}
+ 		}
+ 	}
+ 	sb_age(&vb, ui_st.now_ms - r->ms);
+@@ -4472,6 +4472,5 @@
+ 			if (p.alt_ok) {
+ 				sb_chr(&b, '\n');
+ 				sb_str(&b, TR(POS_BODY_ALTITUDE, "Altitude "));
+-				sb_i32(&b, p.alt_m);
+-				sb_str(&b, " m");
++				sb_altitude_m(&b, p.alt_m);
+ 			}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7240,5 +7240,10 @@
+ 	case 1:
+ 		str_copy(it->label, sizeof it->label, TR(NEARBY_RADIUS, "Radius"));
+-		sb_u32(&b, nearby_km[nearby_range], 1);
+-		sb_str(&b, " km");
++		// Label in the chosen units; the search filter itself stays km
++		if (ui_distance_miles())
++			sb_distance(&b, (uint32_t)nearby_km[nearby_range] * 1000u);
++		else {
++			sb_u32(&b, nearby_km[nearby_range], 1);
++			sb_str(&b, " km");
++		}
+ 		break;
+@@ -7260,7 +7260,11 @@
+ 		if (!codeplug_channel_name(r->number, it->label))
+ 			str_copy(it->label, sizeof it->label, "?");
+-		sb_u32(&b, r->meters / 1000u, 1);
+-		sb_chr(&b, '.');
+-		sb_u32(&b, (r->meters % 1000u) / 100u, 1);
+-		sb_str(&b, " km");
++		if (ui_distance_miles())
++			sb_distance(&b, r->meters);
++		else {
++			sb_u32(&b, r->meters / 1000u, 1);
++			sb_chr(&b, '.');
++			sb_u32(&b, (r->meters % 1000u) / 100u, 1);
++			sb_str(&b, " km");
++		}
+ 		break;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -434,6 +434,5 @@
+ 	case ST_SPEED:
+ 		label = TR(LABEL_SPEED, "Speed");
+-		sb_u32(&b, ((uint32_t)s.speed_kn * 1852u + 500u) / 1000u, 1);
+-		sb_str(&b, " km/h");
++		sb_speed_kmh(&b, ((uint32_t)s.speed_kn * 1852u + 500u) / 1000u);
+ 		break;
+ 	case ST_COURSE:
+@@ -640,3 +640,3 @@
+ 	case 1: sb_degrees(&b, v.lon_e7); break;
+-	case 2: sb_i32(&b, v.altitude_m); sb_str(&b, " m"); break;
++	case 2: sb_altitude_m(&b, v.altitude_m); break;
+ 	case 3: sonde_decimal(&b, v.ascent_centi_ms, 100, 2); sb_str(&b, " m/s"); break;
+diff --git a/core/ui/ui_gps.c b/core/ui/ui_gps.c
+--- a/core/ui/ui_gps.c
++++ b/core/ui/ui_gps.c
+@@ -213,12 +213,10 @@
+ 		if (p->alt_ok) {
+ 			sb_init(&b, buf, sizeof buf);
+-			sb_i32(&b, p->alt_m);
+-			sb_str(&b, " m");
++			sb_altitude_m(&b, p->alt_m);
+ 			if (!row(&y, TR(GPS_LABEL_ALT, "Alt"), buf, ui_col.fg))
+ 				return;
+ 		}
+ 		if (p->speed_kmh != 0xFFFFu) {
+ 			sb_init(&b, buf, sizeof buf);
+-			sb_u32(&b, p->speed_kmh, 1);
+-			sb_str(&b, " km/h");
++			sb_speed_kmh(&b, p->speed_kmh);
+ 			if (p->course != 0xFFFFu) {
+diff --git a/core/ui/ui_dstar.c b/core/ui/ui_dstar.c
+--- a/core/ui/ui_dstar.c
++++ b/core/ui/ui_dstar.c
+@@ -975,8 +975,10 @@
+ 	case DS_DISTANCE:
+ 		available = received.distance_valid;
+ 		if (available) {
+ 			uint32_t m = received.distance_m;
+-			if (m < 1000u) {
++			if (ui_distance_miles()) {
++				sb_distance(&b, m);
++			} else if (m < 1000u) {
+ 				sb_u32(&b, m, 1);
+ 				sb_str(&b, " m");
+ 			} else {
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2572,6 +2572,6 @@
+ 		int name_height = sim_text_height(name);
+-		// Seven Card rows plus Clock and Clock UTC offset sit between Scan channel number and Language
++		// Seven Card rows plus Clock, Clock UTC offset and Distance units sit between Scan channel number and Language
+ 		if (!sim_run(
+ #if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-			    "back ok 7 2 up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
++			    "back ok 7 2 up up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
+ #else
