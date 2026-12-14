@@ -9927,9 +9927,9 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +	// for this fork version, upstream credits below kept as they are
 +	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "Firmware: RadioFoundry MR513")));
 +	sb_chr(&b, '\n');
-+	sb_str(&b, tr(TRX(ABOUT_BODY_MAINTAINER, "This fork version:")));
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION, "This fork version:")));
 +	sb_chr(&b, '\n');
-+	sb_str(&b, tr(TRX(ABOUT_BODY_MAINTAINER_NAME, "Sean WW4EOC (responsible)")));
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION_NAME, "Sean WW4EOC (responsible)")));
 +	sb_chr(&b, '\n');
  	sb_str(&b, TR(BODY_RADIO, "Radio: "));
  	sb_str(&b, board.name);
