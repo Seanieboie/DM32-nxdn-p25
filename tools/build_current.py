@@ -493,10 +493,13 @@ def main():
 		disabled.add('mdc1200')
 	dstar = 'dstar' not in disabled
 	# P25 Phase 2 TDMA is in the plain full build too (Sean, Dec 12, 2026): the
-	# style/theme deletions freed the flash it needs. It still costs DMR call
-	# replay (RAM, see p25_phase2_options below). --p25-phase2 keeps working and
-	# only adds the -p25p2 version suffix and the calibration profile; the patch
-	# is applied once either way. Reduced variants and --without p25 stay Phase 1.
+	# style/theme deletions freed the flash it needs. DMR call replay is back on
+	# in the plain build too (Sean, Dec 14, 2026: replay last call) -- whether
+	# replay + Phase 2 fit RAM together is exactly what this build tests; the
+	# link/stack-check is the proof. --p25-phase2 keeps working, keeps replay
+	# off, and only adds the -p25p2 version suffix and the calibration profile;
+	# the patch is applied once either way. Reduced variants and --without p25
+	# stay Phase 1.
 	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
 	prepare(tree, dstar)
 	if phase2:
@@ -517,9 +520,12 @@ def main():
 	if phase2:
 		if args.p25_phase2:
 			version += '-p25p2'
-		# DMR_REPLAY=n is a RAM trade, not flash (docs/p25-phase2.md: the Phase 2
-		# image omits DMR call replay to fit RAM); AIR_RAW is already off by default.
-		p25_phase2_options = ('CONFIG_P25=y', 'CONFIG_P25_TRUNK=y', 'CONFIG_DMR_REPLAY=n', 'CONFIG_AIR_RAW=n')
+		# DMR_REPLAY was the RAM trade for Phase 2 (docs/p25-phase2.md). The plain
+		# full build now turns it back on (Sean, Dec 14, 2026) and lets the link
+		# and stack-check prove whether both fit; the experimental --p25-phase2
+		# image keeps it off, unchanged. AIR_RAW is already off by default.
+		replay = 'n' if args.p25_phase2 else 'y'
+		p25_phase2_options = ('CONFIG_P25=y', 'CONFIG_P25_TRUNK=y', f'CONFIG_DMR_REPLAY={replay}', 'CONFIG_AIR_RAW=n')
 	# Reserve more main RAM for the private D-STAR build while keeping the host link and APRS enabled.
 	dstar_options = ('CONFIG_NET_HTTP=n', 'CONFIG_SFR=n') if dstar or 'satellite' in args.with_modules or phase2 else ()
 	variant = ('VARIANT=' + args.variant,) if args.variant != 'full' else ()
