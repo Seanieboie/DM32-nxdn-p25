@@ -9905,3 +9905,114 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 -		cu_text_px(lg ? 19 : 15, cx, my + 128, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui, #96)
 +		cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui)
  		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
+
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6853,7 +6853,7 @@ static uint16_t about_max;
+ 
+-// The text's bytes: the two lists make generated, this build's font lines, and 340 for the rest (the version lines,
++// The text's bytes: the two lists make generated, this build's font lines, and 420 for the rest (the version lines,
+ // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
+-#define ABOUT_TEXT_MAX (340u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (420u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
+ 
+ static const char *about_text(void)
+ {
+@@ -6892,6 +6892,10 @@ static const char *about_text(void)
+ 		   !CONFIG_P25 && !CONFIG_NXDN && !CONFIG_YSF && !CONFIG_DSTAR && !CONFIG_M17 ? "dmr-fm" :
+ 		   "custom");
+ 	sb_chr(&b, '\n');
++	// Fork identity (Sean, Dec 14, 2026): derivative name, his own category
++	// for this fork version, upstream credits below kept as they are
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "Firmware: RadioFoundry MR513\n")));
++	sb_str(&b, tr(TRX(ABOUT_BODY_MAINTAINER, "This fork version:\nSean WW4EOC (responsible)\n")));
+ 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
+ 	sb_str(&b, board.name);
+ 	sb_chr(&b, '\n');
+
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -308,6 +308,7 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 	int density = mr_disp(UI_SET_MR_DENSITY);
+ 	int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
+ 	int lock_style = mr_disp(UI_SET_MR_LOCK);
+ 	int caller_style = mr_disp(UI_SET_MR_CALLER);
+ 	color_t tx_col = cu_tx_main(CH_TX, CH_TEAL);
++	int lbl_rx_y = -1, lbl_tx_y = -1, lbl_bh = 0;	// TX/RX label rows, for the final redraw below
+ 	color_t tx_meter_c = cu_tx_meter(CH_TX, CH_TEAL, CH_LINE);
+@@ -453,9 +454,10 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		int bh = (lg ? 44 : 35) + (density == 3 && !lg ? 3 : 0);
+ 		int tx_y = y - CU_GAP - bh, rx_y = tx_y - CU_GAP - bh;
++		lbl_rx_y = rx_y; lbl_tx_y = tx_y; lbl_bh = bh;
+ 		gfx_fill(x0, rx_y + 6, 4, bh - 12, RGB565(0, 255, 0));
+ 		cu_text_px(lg ? 19 : 15, x0 + 14, rx_y + bh / 2, "RX",
+ 			   RGB565(0, 255, 0), CU_LEFT, 34);
+ 		gfx_fill(x0, tx_y + 6, transmitting ? 8 : 4, bh - 12, RGB565(255, 0, 0));
+ 		cu_text_px(lg ? 19 : 15, x0 + 14, tx_y + bh / 2, "TX",
+ 			   RGB565(255, 0, 0), CU_LEFT, 34);
+ 	}
+@@ -504,3 +506,15 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 	ui_draw_banner(s);
++	// TX label pure red / RX label pure green, idle and PTT (Sean, Dec 14,
++	// 2026: still grey at idle after #100/#101). Redrawn as the very last
++	// draw of the home screen, after meter, bottom bar and banner, so no
++	// later draw in this screen can dim or cover them.
++	if (lbl_tx_y >= 0) {
++		gfx_fill(x0, lbl_rx_y + 6, 4, lbl_bh - 12, RGB565(0, 255, 0));
++		cu_text_px(lg ? 19 : 15, x0 + 14, lbl_rx_y + lbl_bh / 2, "RX",
++			   RGB565(0, 255, 0), CU_LEFT, 34);
++		gfx_fill(x0, lbl_tx_y + 6, transmitting ? 8 : 4, lbl_bh - 12, RGB565(255, 0, 0));
++		cu_text_px(lg ? 19 : 15, x0 + 14, lbl_tx_y + lbl_bh / 2, "TX",
++			   RGB565(255, 0, 0), CU_LEFT, 34);
++	}
+ 	return true;
+ }
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -260,6 +260,7 @@ static void ch_theme_sync(void)
+ 	ui_col.warn = CU_AMBER;
+ 	ui_col.idle = CU_LINE;
+ 	ui_col.priv = CU_SEL;
+-	ui_col.rx = CU_RXC;
++	ui_col.rx = RGB565(0, 255, 0);	// RX green always (Sean)
++	ui_col.tx = RGB565(255, 0, 0);	// TX red always, idle too (Sean); was left to the theme
+ 	ui_col.pill_fg = CU_TAN;
+ 	ui_col.pill_dark_fg = CU_INK;
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3029,3 +3029,31 @@ static void trunk_card_checks(void)
+ #endif
++	// TX label pure red / RX label pure green at idle, Mr styles (Sean,
++	// Dec 13-14, 2026: TX label grey on the radio until PTT). Scan the
++	// framebuffer: the bar edges alone are ~90 pure pixels each.
++	{
++		static const unsigned mr_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_MR650, UI_STYLE_MR725 };
++		for (unsigned si = 0; si < sizeof mr_styles / sizeof mr_styles[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, mr_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, mr_styles[si]);
++			int red = 0, green = 0;
++			if (sim_run("wait:300 expect:screen=home", err, sizeof err)) {
++				for (int y = 0; y < 320; y++)
++					for (int x = 0; x < 240; x++) {
++						red += gfx_get_pixel(x, y) == RGB565(255, 0, 0);
++						green += gfx_get_pixel(x, y) == RGB565(0, 255, 0);
++					}
++			}
++			if (red < 20 || green < 20) {
++				printf("FAIL tx/rx label colors style %u: red %d green %d %s\n",
++				       mr_styles[si], red, green, err);
++				fails++;
++			}
++		}
++	}
+ 	printf("# Trunk card checks done\n");
+ }
