@@ -9969,18 +9969,23 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 +	}
  	return true;
  }
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -260,6 +260,7 @@ static void ch_theme_sync(void)
- 	ui_col.warn = CU_AMBER;
- 	ui_col.idle = CU_LINE;
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -80,11 +80,12 @@ static void ch_theme_sync(void)
  	ui_col.priv = CU_SEL;
 -	ui_col.rx = CU_RXC;
 +	ui_col.rx = RGB565(0, 255, 0);	// RX green always (Sean)
 +	ui_col.tx = RGB565(255, 0, 0);	// TX red always, idle too (Sean); was left to the theme
- 	ui_col.pill_fg = CU_TAN;
- 	ui_col.pill_dark_fg = CU_INK;
+ 	// Pill words keep the stock meaning colors' ink: white on the TX red and
+ 	// the idle line color, the RX ink (dark, white for Bubble Green whose RX
+ 	// fill is black) on the RX green and the NO TX amber. CU_INK here made
+ 	// the filled strip's IDLE pill invisible in Bubble Tan and Sky, the two
+ 	// palettes whose ink is their box color: pill_dark_fg is also the filled
+ 	// strip's text color, so the pill drew box-on-box. The strip's own text
+ 	// is decoupled in draw_top_as (the style's fg on its box).
+ 	ui_col.pill_fg = CU_WHITE;
+ 	ui_col.pill_dark_fg = CU_RXINK;
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
