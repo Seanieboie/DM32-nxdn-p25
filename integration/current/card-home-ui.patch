@@ -9766,46 +9766,58 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -69,3 +69,42 @@
+@@ -69,3 +69,54 @@
  static __attribute__((unused)) int mr_disp(uint8_t id) { return mr_opt[id - UI_SET_MR_METER]; }
-+// Battery percent smoothing (Sean, Dec 13, 2026): PTT voltage sag made the
-+// percent plunge, then rebound. Display only: hold while transmitting
-+// (fall at most 1%/min; 1%/5s if raw is critical), hold 2 s after PTT for
-+// the rebound, then ease toward raw (up 1%/0.5s, down 1%/2s). Shared by
-+// the Bubble/Mr strip and the stock strip, so every visual style agrees.
-+static int batt_disp_x10000 = -1;
++// Battery percent smoothing (Sean, Dec 13-14, 2026): PTT sag plunged
++// the percent, then it rebounded. Display only: hold on TX (critical
++// raw <=5%: 1%/20s), 6s rebound hold, idle fall 1%/15s, rise 1%/30s
++// (charging gap >12%: 1%/5s), low-raw fast fall so amber is not
++// masked, dt capped (no menu-gap snap), Schmitt hysteresis vs dither.
++static int batt_disp_x10000 = -1, batt_shown = -1, batt_rem;
 +static uint32_t batt_last_ms, batt_tx_end_ms;
 +static bool batt_was_tx;
 +static uint8_t batt_display_pct(uint8_t raw_pct, bool transmitting, uint32_t now_ms)
 +{
 +	int raw = (raw_pct > 100 ? 100 : raw_pct) * 10000;
 +	if (batt_disp_x10000 < 0 || (int32_t)(now_ms - batt_last_ms) < 0 ||
-+	    now_ms - batt_last_ms > 30000) { // first draw / long gap: trust raw
-+		batt_disp_x10000 = raw; batt_last_ms = now_ms; batt_was_tx = transmitting;
-+		return (uint8_t)(raw / 10000);
++	    raw - batt_disp_x10000 > 300000 || batt_disp_x10000 - raw > 300000) {
++		batt_disp_x10000 = raw; batt_shown = raw / 10000; batt_rem = 0;
++		batt_last_ms = now_ms; batt_was_tx = transmitting;
++		return (uint8_t)batt_shown;
 +	}
 +	uint32_t dt = now_ms - batt_last_ms;
 +	batt_last_ms = now_ms;
++	if (dt > 1000) dt = 1000;
++	int num = 0, den = 1;
 +	if (transmitting) {
 +		batt_was_tx = true;
-+		int step = raw <= 50000 ? (int)(dt * 2) : (int)(dt / 6);
++		if (raw <= 50000) { num = 1; den = 2; }
++	} else if (batt_was_tx) {
++		batt_was_tx = false; batt_tx_end_ms = now_ms;
++	} else if (batt_tx_end_ms && now_ms - batt_tx_end_ms < 6000) {
++	} else if (batt_disp_x10000 > raw) {
++		if (raw <= 100000) { num = 10; den = 3; }
++		else if (raw <= 150000) num = 2;
++		else { num = 2; den = 3; }
++	} else if (batt_disp_x10000 < raw) {
++		if (raw - batt_disp_x10000 > 120000) num = 2;
++		else { num = 1; den = 3; }
++	}
++	if (num && batt_disp_x10000 != raw) {
++		batt_rem += (int)dt * num;
++		int step = batt_rem / den;
++		batt_rem %= den;
 +		if (batt_disp_x10000 > raw) {
 +			batt_disp_x10000 -= step;
 +			if (batt_disp_x10000 < raw) batt_disp_x10000 = raw;
-+		}
-+	} else if (batt_was_tx) {
-+		batt_was_tx = false; batt_tx_end_ms = now_ms; // rebound hold starts
-+	} else if (batt_tx_end_ms == 0 || now_ms - batt_tx_end_ms >= 2000) {
-+		if (batt_disp_x10000 < raw) {
-+			batt_disp_x10000 += (int)(dt * 20);
++		} else {
++			batt_disp_x10000 += step;
 +			if (batt_disp_x10000 > raw) batt_disp_x10000 = raw;
-+		} else if (batt_disp_x10000 > raw) {
-+			batt_disp_x10000 -= (int)(dt * 5);
-+			if (batt_disp_x10000 < raw) batt_disp_x10000 = raw;
 +		}
-+	}
-+	int shown = (batt_disp_x10000 + 5000) / 10000; // round, don't floor
-+	return (uint8_t)(shown > 100 ? 100 : shown);
++	} else batt_rem = 0;
++	while (batt_shown < 100 && batt_disp_x10000 >= batt_shown * 10000 + 8000) batt_shown++;
++	while (batt_shown > 0 && batt_disp_x10000 <= batt_shown * 10000 - 8000) batt_shown--;
++	return (uint8_t)batt_shown;
 +}
  
  // Clock (Settings > Display): GPS UTC, anchored and coasted on uptime. No time is
