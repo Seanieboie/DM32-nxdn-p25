@@ -10032,8 +10032,6 @@ diff --git a/core/ui/fmt.h b/core/ui/fmt.h
 @@ -44,4 +44,14 @@
  // The nearest of the 8 compass points to a bearing in degrees: "NE"
  void sb_compass(sbuf_t *b, uint16_t bearing);
- // A distance and a compass point: "850 m NE", "12.3 km S", "240 km W"
- void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing);
 +// Distance units (Settings > Display, Sean Dec 14, 2026): 0 km (as before),
 +// 1 miles. Display only: stored and protocol values stay metres/km/h.
 +void ui_distance_set(int32_t miles);
@@ -10044,6 +10042,8 @@ diff --git a/core/ui/fmt.h b/core/ui/fmt.h
 +void sb_speed_kmh(sbuf_t *b, uint32_t kmh);
 +// An altitude given in metres, in the chosen units: "123 m" or "404 ft"
 +void sb_altitude_m(sbuf_t *b, int32_t alt_m);
+ // A distance and a compass point: "850 m NE", "12.3 km S", "240 km W"
+ void sb_range(sbuf_t *b, uint32_t meters, uint16_t bearing);
 diff --git a/core/ui/fmt.c b/core/ui/fmt.c
 --- a/core/ui/fmt.c
 +++ b/core/ui/fmt.c
@@ -10176,13 +10176,13 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
 @@ -2689,6 +2689,6 @@
- 				  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
- 				  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
--				  UI_SET_CLOCK, UI_SET_CLOCK_TZ,
-+				  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
+ 					  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+ 					  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+-					  UI_SET_CLOCK, UI_SET_CLOCK_TZ,
++					  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
  #endif
  #if CONFIG_DUAL_WATCH
- 				  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
+ 					  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
 @@ -2843,6 +2843,9 @@
  	case UI_SET_CLOCK:
  	case UI_SET_CLOCK_TZ:
@@ -10283,21 +10283,20 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 diff --git a/core/ui/ui_gps.c b/core/ui/ui_gps.c
 --- a/core/ui/ui_gps.c
 +++ b/core/ui/ui_gps.c
-@@ -213,12 +213,10 @@
- 		if (p->alt_ok) {
- 			sb_init(&b, buf, sizeof buf);
--			sb_i32(&b, p->alt_m);
--			sb_str(&b, " m");
-+			sb_altitude_m(&b, p->alt_m);
- 			if (!row(&y, TR(GPS_LABEL_ALT, "Alt"), buf, ui_col.fg))
- 				return;
- 		}
- 		if (p->speed_kmh != 0xFFFFu) {
- 			sb_init(&b, buf, sizeof buf);
--			sb_u32(&b, p->speed_kmh, 1);
--			sb_str(&b, " km/h");
-+			sb_speed_kmh(&b, p->speed_kmh);
- 			if (p->course != 0xFFFFu) {
+@@ -291,5 +291,4 @@
+ 	if (p->fix && p->speed_kmh != 0xFFFFu) {
+ 		sb_init(&b, buf, sizeof buf);
+-		sb_u32(&b, p->speed_kmh, 1);
+-		sb_str(&b, " km/h");
++		sb_speed_kmh(&b, p->speed_kmh);
+ 		if (p->course != 0xFFFFu) {
+@@ -311,5 +310,4 @@
+ 	if (p->fix && p->alt_ok) {
+ 		sb_init(&b, buf, sizeof buf);
+-		sb_i32(&b, p->alt_m);
+-		sb_str(&b, " m");
++		sb_altitude_m(&b, p->alt_m);
+ 		if (!row(&y, TR(GPS_LABEL_ALT, "Alt"), buf, ui_col.fg))
 diff --git a/core/ui/ui_dstar.c b/core/ui/ui_dstar.c
 --- a/core/ui/ui_dstar.c
 +++ b/core/ui/ui_dstar.c
