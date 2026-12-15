@@ -743,7 +743,7 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +		radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), 0, now);
  		CHECK(!sm.view.cw.active && !sm.view.cw.key_armed);
  		CHECK(sm.view.cw.rf_tx && hw.keyed && hw.tx_bw == chans[1].bw && tone.hz == 650 && !tone.down);
-@@ -14820,7 +14820,38 @@
+@@ -14820,7 +14820,39 @@
  		sm.set.tx_inhibit = false;
  		sm.view.ch.rx_only = true;
  		req(RREQ_CW_TOOL, CW_SEND_73);
@@ -765,6 +765,7 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	chans[3].mode = RADIO_MODE_DMR;
 +	radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), 3, now);
 +	CHECK(sm.view.cw.refused && sm.view.cw.tx_bad_channel && !hw.keyed && hw.tx_calls == tx_calls);
++	chans[2].rx_only = false; // Weather is receive-only in the fixture; make it sendable
 +	chans[2].bw = RADIO_BW_25K;
 +	chans[2].tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
 +	chans[2].tot_s = 1;
