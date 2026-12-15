@@ -349,7 +349,7 @@ diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
 +									      (uint16_t)req.arg2, hal_millis());
  						else
  							radio_sm_cw_text(&sm, text, len, (uint32_t)req.arg);
-@@ -790,33 +791,41 @@
+@@ -790,33 +791,43 @@
  void radio_req_cw(uint8_t action, uint8_t wpm, uint16_t pitch_hz)
  {
  	if (action != CW_PREVIEW_TEXT && action != CW_SEND_TEXT && action <= CW_RX_RF_START)
@@ -357,6 +357,8 @@ diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
  }
  
 -static bool cw_queue_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz, uint8_t action)
++static void post_pair(uint8_t type, int32_t arg, uint32_t arg2, TickType_t wait);
++
 +void radio_req_cw_tx(uint8_t action, uint8_t wpm, uint16_t pitch_hz, uint16_t tx_channel)
 +{
 +	if (action == CW_SEND_CQ || action == CW_SEND_CALL || action == CW_SEND_73)
