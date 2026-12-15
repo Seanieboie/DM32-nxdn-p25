@@ -64,8 +64,9 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +		settings_read(&st);
 +		return settings_morse_tx_channel(&st);
  	case UI_SET_BRIGHTNESS:
-@@ -367,6 +370,5 @@
+@@ -363,7 +366,6 @@
  		return st.classic_style < UI_STYLE_COUNT ? st.classic_style : UI_STYLE_DEFAULT;
+ 	}
 -	case UI_SET_HOME_NAME_FIRST:
 -		settings_read(&st);
 -		return st.home_name_first == 1;
@@ -84,7 +85,7 @@ diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 +	case UI_SET_HOME_NAME_FIRST:	// reserved hole: never stomp the Morse TX channel byte
  		return true;
  #endif
- 	case UI_SET_THEME:
+ 	case UI_SET_HOME_ZONE:
 @@ -795,6 +794,11 @@
  	case UI_SET_DISTANCE_UNITS:
  		st = settings_begin();
@@ -283,9 +284,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 -	cw_rf_begin(sm, text, len, now_ms);
 +	cw_rf_begin(sm, text, len, tx_channel, now_ms);
  }
-@@ -11103,11 +11180,12 @@
- }
- 
+@@ -11105,9 +11182,10 @@
 -static void cw_tool_request(radio_sm_t *sm, uint32_t control, uint32_t now_ms)
 +static void cw_tool_request(radio_sm_t *sm, uint32_t control, uint16_t tx_channel, uint32_t now_ms)
  {
@@ -342,14 +341,14 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
 --- a/core/radio/radio_task.c
 +++ b/core/radio/radio_task.c
-@@ -300,5 +300,6 @@
- 				if (len != 0) {
- 					if ((uint8_t)req.arg == CW_SEND_TEXT)
--						radio_sm_cw_send_text(&sm, text, len, (uint32_t)req.arg, hal_millis());
-+						radio_sm_cw_send_text(&sm, text, len, (uint32_t)req.arg,
-+								      (uint16_t)req.arg2, hal_millis());
- 					else
- 						radio_sm_cw_text(&sm, text, len, (uint32_t)req.arg);
+@@ -391,5 +391,6 @@
+ 					if (len != 0) {
+ 						if ((uint8_t)req.arg == CW_SEND_TEXT)
+-							radio_sm_cw_send_text(&sm, text, len, (uint32_t)req.arg, hal_millis());
++							radio_sm_cw_send_text(&sm, text, len, (uint32_t)req.arg,
++									      (uint16_t)req.arg2, hal_millis());
+ 						else
+ 							radio_sm_cw_text(&sm, text, len, (uint32_t)req.arg);
 @@ -790,33 +791,41 @@
  void radio_req_cw(uint8_t action, uint8_t wpm, uint16_t pitch_hz)
  {
@@ -908,7 +907,7 @@ diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
  audio path refuses **FM audio** instead of silently switching to an RF-envelope interpretation.
  
  **Speed** is a fixed value from 5 to 40 WPM and must match the sender; the decoder does not estimate it. Changing
- **RX source** while decoding restarts reception and clears the previous text. Canceling a source edit keeps the running
+ **RX source** while decoding restarts reception and clears the old text. Canceling a source edit keeps the running
  source and text. Stop preserves the received text, releases audio capture and allows the normal receive services
  and battery saving to resume. Leaving the tool or pressing PTT cancels reception; the first PTT press does not
  transmit. Local practice and explicit FM Morse transmission use their existing speaker and transmitter paths.
