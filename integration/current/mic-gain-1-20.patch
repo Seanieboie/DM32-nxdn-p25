@@ -124,11 +124,11 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
 @@ -106,3 +106,4 @@
- 	uint8_t rs_reply_s;	// radio_settings_t.reply_s: 0-30 s, SETTINGS_UNSET8 = the codeplug's hang times
--	uint8_t mic_gain;	// 0-10 (5 = as the board sets it); kept only: no board takes it yet
+ 	uint8_t rs_reply_s;		// radio_settings_t.reply_s: 0-30 s, SETTINGS_UNSET8 = the codeplug's hang times
+-	uint8_t mic_gain;		// 0-10 (5 = as the board sets it); kept only: no board takes it yet
 +	uint8_t mic_gain;	// Mic gain step: 1-20 (10 = as the board sets it) when mic_gain_scale is set, else the
 +				// old 0-10 scale (5 = as the board sets it); through settings_mic_gain / settings_set_mic_gain
- 	uint16_t auto_lock_s;	// lock the keys after this long without a key press, 0 = never
+ 	uint16_t auto_lock_s;		// lock the keys after this long without a key press, 0 = never
 @@ -272,3 +272,25 @@
  static inline bool settings_zs_accept(const settings_t *s) { return s->zs_offers != SETTINGS_ZS_OFF; }
  
@@ -154,7 +154,7 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 +	s->mic_gain_scale = 1;
 +}
 +
- // The DMR VFO's talk target
+ // The DMR VFO's talk target (docs/spec/settings-store.md 3): a 24-bit ID and a private call flag, packed into bytes
 @@ -278,3 +278,4 @@
  	uint8_t mr_disp[2];	// Mr513-family display options, packed (was reserved_airband[0..1]: 0 = as before)
 -	uint8_t reserved_airband;	// keeps the record free of padding (settings-store.md 3)
@@ -213,7 +213,7 @@ diff --git a/core/debuglink/debuglink_view_radio.c b/core/debuglink/debuglink_vi
 --- a/core/debuglink/debuglink_view_radio.c
 +++ b/core/debuglink/debuglink_view_radio.c
 @@ -686,3 +686,3 @@
- 		if (a[0] == DL_SETTING_MIC_GAIN) {// not a radio_settings_t field: the UI stores it (radio/mic_gain.h)
+ 		if (a[0] == DL_SETTING_MIC_GAIN) {	// not a radio_settings_t field: the UI stores it (radio/mic_gain.h)
 -			if (v > MIC_GAIN_STEPS) {
 +			if (v < MIC_GAIN_MIN || v > MIC_GAIN_STEPS) {
  				return DL_ST_BAD_ARG;
