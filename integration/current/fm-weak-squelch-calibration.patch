@@ -1,0 +1,128 @@
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -794,7 +794,13 @@ static void status(radio_status_t *st)
+ 	last_rssi_raw = fd6818_rssi_raw(r67);
+ 	last_noise_raw = r65 & 0xFFu;
+ 	st->rssi_dbm = fd6818_rssi_dbm(r67);
+-	st->noise = fd6818_noise(r65);	// the chip's floor lifted above the core's squelch levels (fd6818.h)
++	// FM on set-up A: upstream per-band/filter squelch calibration (fd6818.h). Set-up B, digital
++	// modes and AM keep the shared scale; no gain or RF word changes.
++	bool fm_cal = mode == RADIO_MODE_FM && !rf_b && !rf_unlocked && have_rx && !asleep && !transmitting &&
++		      !fd6818_am_on(&fd);
++	st->noise = fm_cal ? fd6818_dm32_fm_noise_cal(r65, rx_hz,
++						      (fd6818_read(&fd, FD6818_REG_CSS_STATUS) & FD6818_CSS_WEAK) != 0u) :
++			     fd6818_noise(r65);
+ #if CONFIG_AM_RX
+ 	(void)fd6818_am_status(&fd, r65, r67, &st->rssi_dbm, &st->noise);	// AM: its own level and squelch value
+ #endif
+diff --git a/docs/spec/hardware-dm32.md b/docs/spec/hardware-dm32.md
+--- a/docs/spec/hardware-dm32.md
++++ b/docs/spec/hardware-dm32.md
+@@ -777,10 +777,12 @@ Checked on the radio by hand (2026-10-30): 10 ppm moved the carrier 4400 Hz, as
+ | Tone generator 1 | 0x71 | tone in Hz × 10 (1750 Hz burst) |
+ | CSS status | 0x0C | b10 CTCSS detected; b14 DCS normal, b15 DCS inverted. Polled; nothing to clear. The datasheet puts the same results in 0x60 |
+ 
+-FM uses the shared FD6818 noise scale on both VHF and UHF. At squelch level 2 it opens below raw noise 36
+-and closes at raw noise 39 or above, subject to the shared close timing and receive tone. Raw noise readings
+-remain available to diagnostics. See [radio-features.md](radio-features.md) 3.5 for the shared squelch and tone
+-rules.
++FM on set-up A uses upstream's per-band, per-filter squelch calibration: raw noise thresholds for levels
++1/5/9 are 52/42/28 below 300 MHz and from 761 MHz, 52/44/31 from 300 to 760 MHz at the weak-signal
++filter width (0x0C bit 7), and 65/59/52 at the normal width, mapped onto the core's 64/52/40 scale.
++Set-up B, digital modes and AM keep the shared FD6818 noise scale. No receive gain word changes. Raw noise
++readings remain available to diagnostics. See [radio-features.md](radio-features.md) 3.5 for the shared
++squelch and tone rules.
+ 
+ Receive sequences, in the radio's own order. CTCSS: 0x07 = the tone word, 0x07 = 0x21CE, 0x52, then 0x51. DCS: 0x07 =
+ 0x0AD7 first, the two 0x08 halves, then 0x51. Off: 0x07 = 0x0470, 0x07 = 0x21CE, 0x51 = 0.
+diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
+--- a/drivers/rf/fd6818/fd6818.h
++++ b/drivers/rf/fd6818/fd6818.h
+@@ -171,6 +171,39 @@ static inline uint8_t fd6818_noise_plus(uint16_t r65, uint8_t offset)
+ }
+ static inline uint8_t fd6818_noise(uint16_t r65) { return fd6818_noise_plus(r65, FD6818_NOISE_OFFSET); }
+ 
++#define FD6818_CSS_WEAK	0x0080u	// 0x0C bit 7: weak_rssi, the receive filter at its weak-signal width
++
++// Set-up A FM squelch calibration (upstream rx_band_default, hardware-dm32.md 8.4): raw noise readings
++// under l1/l5/l9 open squelch levels 1/5/9, per band and filter width. Map piecewise-linearly onto the
++// core scale (levels 1/5/9 open below 64/52/40), so an intelligible weak carrier (raw 45-47 at the weak
++// width) opens the loose levels while the empty channel (raw 57-73 weak, 65+ normal) stays shut.
++static inline uint8_t fd6818_dm32_fm_noise_cal(uint16_t r65, uint32_t hz, bool weak)
++{
++	uint8_t l1, l5, l9;
++	if (!weak) {
++		l1 = 65;
++		l5 = 59;
++		l9 = 52;
++	} else if (hz >= 300000000u && hz < 761000000u) {
++		l1 = 52;
++		l5 = 44;
++		l9 = 31;
++	} else {
++		l1 = 52;
++		l5 = 42;
++		l9 = 28;
++	}
++	int raw = (int)(r65 & 0xFFu);
++	int v;
++	if (raw >= l5) {
++		v = 52 + 12 * (raw - l5) / (l1 - l5);
++	} else {
++		int n = 12 * (raw - l9), d = l5 - l9;
++		v = 40 + (n >= 0 ? n / d : -((-n + d - 1) / d));	// floor, as upstream fd6818_noise_map
++	}
++	return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
++}
++
+ // --- Register access (one frame each, inside the critical section) ---
+ 
+ void fd6818_attach(fd6818_t *dev, rfbus_t *bus);	// the default variant
+diff --git a/tests/host/fd6818Test.c b/tests/host/fd6818Test.c
+--- a/tests/host/fd6818Test.c
++++ b/tests/host/fd6818Test.c
+@@ -196,6 +196,17 @@ static void test_helpers(void)
+ 	// the measured floor (43) stays shut at the loosest squelch level (opens below 64), a strong carrier (8) opens the
+ 	// tightest (below 40): core/radio/radio_sm.h RADIO_SQL_*
+ 	CHECK(fd6818_noise(43) >= 64 && fd6818_noise(8) < 40);
++	// Set-up A calibration: thresholds land on the core 64/52/40 lines, weak and normal widths
++	CHECK(fd6818_dm32_fm_noise_cal(51, 146520000u, true) < 64 && fd6818_dm32_fm_noise_cal(52, 146520000u, true) == 64);
++	CHECK(fd6818_dm32_fm_noise_cal(41, 146520000u, true) < 52 && fd6818_dm32_fm_noise_cal(42, 146520000u, true) == 52);
++	CHECK(fd6818_dm32_fm_noise_cal(27, 146520000u, true) < 40 && fd6818_dm32_fm_noise_cal(28, 146520000u, true) == 40);
++	CHECK(fd6818_dm32_fm_noise_cal(43, 446000000u, true) < 52 && fd6818_dm32_fm_noise_cal(44, 446000000u, true) == 52);
++	CHECK(fd6818_dm32_fm_noise_cal(64, 446000000u, false) < 64 && fd6818_dm32_fm_noise_cal(65, 446000000u, false) == 64);
++	CHECK(fd6818_dm32_fm_noise_cal(58, 446000000u, false) < 52 && fd6818_dm32_fm_noise_cal(59, 446000000u, false) == 52);
++	CHECK(fd6818_dm32_fm_noise_cal(51, 462650000u, false) < 40 && fd6818_dm32_fm_noise_cal(52, 462650000u, false) == 40);
++	// Weak intelligible carrier opens loose levels; empty channel stays shut at level 1
++	CHECK(fd6818_dm32_fm_noise_cal(46, 462650000u, true) < 64 && fd6818_dm32_fm_noise_cal(57, 462650000u, true) >= 64);
++	CHECK(fd6818_dm32_fm_noise_cal(46, 146520000u, true) == fd6818_dm32_fm_noise_cal(46, 800000000u, true));
+ }
+ 
+ static void test_frames(void)
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1443,6 +1443,22 @@ static void test_fm_squelch_level_one_margin(void)
+ 
+ static void test_dm32_fm_squelch(void)
+ {
++	// Set-up A weak-filter calibration: raw 46 (weak intelligible FM) opens level 1, raw 57 (empty) does not
++	setup_codeplug();
++	chans[1].rx_hz = chans[1].tx_hz = 462650000u;
++	start();
++	req(RREQ_SQUELCH, 1 - sm.view.squelch);
++	CHECK(sm.view.squelch == 1);
++	rx_signal(fd6818_dm32_fm_noise_cal(57, 462650000u, true), true);
++	poll_for(RADIO_SQL_CLOSE_POLLS * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && !hw.audio);
++	rx_signal(fd6818_dm32_fm_noise_cal(46, 462650000u, true), true);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX && hw.audio);
++	rx_signal(fd6818_dm32_fm_noise_cal(57, 462650000u, true), true);
++	poll_for(RADIO_SQL_CLOSE_POLLS * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && !hw.audio);
++
+ 	static const struct { uint32_t hz; uint8_t level, carrier, fade, idle; } cases[] = {
+ 		{ 146520000u, 2, 35, 37, 42 },
+ 		{ 146520000u, 7, 20, 22, 34 },
