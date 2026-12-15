@@ -1,0 +1,765 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 211874b..a764ad7 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6219,16 +6219,56 @@ static const ui_scr_def_t info_screen = {
+ };
+ 
+ // ======================= My radio: DMR ID and names (Settings > My radio) =======================
+-// The radio's own DMR ID (CONFIG_DMR) and the codeplug's name fields: the radio name and the two boot screen lines,
+-// all saved in the codeplug (a CPS read shows them). On the ID row digits type a new one, OK writes it. Typed as the
+-// channel editor's Own ID (ui.md 2.1): a digit past CODEPLUG_DMR_ID_MAX is refused, BACK takes the last digit back and
+-// with none typed leaves the ID unchanged. OK on a name row opens the text entry; keeping it writes the name
++// The radio's own DMR ID (CONFIG_DMR), the codeplug's name fields (the radio name and the two boot screen lines) and
++// the per-mode identities (ui_svc_identity_*: the P25 and NXDN unit IDs, the YSF and M17 source call signs), all
++// saved in the codeplug (a CPS read shows them). On an ID row digits type a new one, OK writes it. Typed as the
++// channel editor's Own ID (ui.md 2.1): a digit past the mode's maximum is refused, BACK takes the last digit back and
++// with none typed leaves the ID unchanged; a unit ID typed as 0 is Auto (the DMR ID). OK on a name or call sign row
++// opens the text entry; keeping it writes the text, and a blank call sign is Auto (the radio name). D-STAR, APRS
++// and Morse have no identity of their own: their row shows the radio name they use. The P25 row is conventional
++// only: a trunked system's own unit ID still wins and is never written here
+ 
+ enum {
+ #if CONFIG_DMR
+ 	MY_ID,
+ #endif
+-	MY_NAME, MY_BOOT1, MY_BOOT2, MY_PREVIEW, MY_COUNT };
++	MY_NAME,
++#if CONFIG_P25
++	MY_P25,
++#endif
++#if CONFIG_NXDN
++	MY_NXDN,
++#endif
++#if CONFIG_YSF
++	MY_YSF,
++#endif
++#if CONFIG_M17
++	MY_M17,
++#endif
++#if CONFIG_DSTAR || CONFIG_APRS || CONFIG_CW
++	MY_NAME_MODES,
++#endif
++	MY_BOOT1, MY_BOOT2, MY_PREVIEW, MY_COUNT };
++
++// The identity a row edits (UI_IDENTITY_*), or UI_IDENTITY_COUNT for a row that edits none
++static uint8_t my_identity_of(uint16_t i)
++{
++	switch (i) {
++#if CONFIG_P25
++	case MY_P25: return UI_IDENTITY_P25;
++#endif
++#if CONFIG_NXDN
++	case MY_NXDN: return UI_IDENTITY_NXDN;
++#endif
++#if CONFIG_YSF
++	case MY_YSF: return UI_IDENTITY_YSF;
++#endif
++#if CONFIG_M17
++	case MY_M17: return UI_IDENTITY_M17;
++#endif
++	default: return UI_IDENTITY_COUNT;
++	}
++}
+ static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2 };
+ static char my_text[CODEPLUG_NAME_LEN + 1];	// the name being typed, then shown until the codeplug's serial moves on
+ static uint8_t my_text_row = MY_COUNT;		// the row my_text belongs to (MY_COUNT: none)
+@@ -6240,6 +6280,13 @@ static uint8_t dmr_id_len;		// digits typed
+ static bool dmr_id_editing;
+ static uint32_t dmr_id_saved, dmr_id_serial;	// the ID just saved, shown until the codeplug's serial moves on
+ #endif
++#if CONFIG_P25 || CONFIG_NXDN
++static uint8_t my_unit_row = MY_COUNT;		// the unit row being typed (MY_COUNT: none)
++static uint32_t my_unit_value;
++static uint8_t my_unit_len;			// digits typed
++static uint8_t my_unit_saved_row = MY_COUNT;	// the unit row just saved (0 saved is Auto, so the row says it)
++static uint32_t my_unit_saved, my_unit_saved_serial;
++#endif
+ 
+ static uint16_t dmr_id_count(void) { return MY_COUNT; }
+ #if DATA_IDS
+@@ -6255,6 +6302,10 @@ void ui_menus_save_failed(void)
+ #if CONFIG_DMR
+ 	dmr_id_saved = 0;
+ #endif
++#if CONFIG_P25 || CONFIG_NXDN
++	my_unit_row = MY_COUNT;
++	my_unit_saved_row = MY_COUNT;
++#endif
+ #if DATA_IDS
+ 	ds_forget();
+ #endif
+@@ -6286,6 +6337,103 @@ static void dmr_id_item(uint16_t i, ui_item_t *it)
+ 		str_copy(it->label, sizeof it->label, TR(MYID_LABEL_SPLASH_PREVIEW, "Preview splash"));
+ 		return;
+ 	}
++#if CONFIG_DSTAR || CONFIG_APRS || CONFIG_CW
++	if (i == MY_NAME_MODES) {
++		// No identity of their own: the radio name is what they send (D-STAR's source, APRS's first word, Morse)
++		sbuf_t lb;
++		char name[CODEPLUG_NAME_LEN + 1];
++
++		sb_init(&lb, it->label, sizeof it->label);
++#if CONFIG_DSTAR
++		sb_str(&lb, "D-STAR");
++#endif
++#if CONFIG_APRS
++		if (it->label[0] != '\0')
++			sb_chr(&lb, '/');
++		sb_str(&lb, "APRS");
++#endif
++#if CONFIG_CW
++		if (it->label[0] != '\0')
++			sb_chr(&lb, '/');
++		sb_str(&lb, TR(MORSE_TOOL_TITLE, "Morse"));
++#endif
++		ui_svc_name_get(UI_NAME_RADIO, name);
++		sb_str(&b, name[0] != 0 ? name : TR(VALUE_NONE, "None"));
++		it->flags |= UI_ITEM_DIM;	// shown, explained on SELECT: edit the Radio name row
++		return;
++	}
++#endif
++#if CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17
++	if (my_identity_of(i) != UI_IDENTITY_COUNT) {
++		static const tr_id_t labels[] = {
++#if CONFIG_P25
++			[MY_P25] = TRN(MYID_LABEL_P25_UNIT, "P25 unit ID"),
++#endif
++#if CONFIG_NXDN
++			[MY_NXDN] = TRN(MYID_LABEL_NXDN_UNIT, "NXDN unit ID"),
++#endif
++#if CONFIG_YSF
++			[MY_YSF] = TRN(MYID_LABEL_YSF_CALL, "YSF callsign"),
++#endif
++#if CONFIG_M17
++			[MY_M17] = TRN(MYID_LABEL_M17_CALL, "M17 callsign"),
++#endif
++		};
++		ui_identity_t id;
++
++		str_copy(it->label, sizeof it->label, tr(labels[i]));
++#if CONFIG_P25 || CONFIG_NXDN
++		if (my_unit_row == i) {
++			if (my_unit_len > 0)
++				sb_u32(&b, my_unit_value, 1);
++			sb_chr(&b, '_');	// what is typed so far; 0 typed and kept is Auto
++			it->flags |= UI_ITEM_EDIT;
++			return;
++		}
++#endif
++		ui_svc_identity_get(my_identity_of(i), &id);
++#if CONFIG_P25 || CONFIG_NXDN
++		if (my_unit_saved_row == i && codeplug_serial() == my_unit_saved_serial)
++			id.unit = my_unit_saved;	// the storage job may not have landed yet
++#endif
++		if (my_text_row == i && codeplug_serial() == my_text_serial)
++			strncpy(id.call, my_text, sizeof id.call - 1);	// a call sign just kept (blank is Auto), before the job lands
++		if (id.unit != 0) {
++			sb_u32(&b, id.unit, 1);
++		} else if (id.call[0] != '\0') {
++			sb_str(&b, id.call);
++		} else {
++			// Auto: say what it falls back to, the DMR ID for a unit ID and the radio name for a call sign
++			sb_str(&b, TR(VALUE_AUTO, "Auto"));
++#if CONFIG_P25 || CONFIG_NXDN
++			if (my_identity_of(i) == UI_IDENTITY_P25 || my_identity_of(i) == UI_IDENTITY_NXDN) {
++				uint32_t dmr = codeplug_dmr_id();
++
++#if CONFIG_NXDN
++				if (my_identity_of(i) == UI_IDENTITY_NXDN && (dmr == 0 || dmr > NXDN_CP_UNIT_MAX))
++					dmr = 1;	// nxdn_unit_id_decode's fallback when the DMR ID can't be an NXDN unit
++#endif
++				if (dmr != 0) {
++					sb_str(&b, " (");
++					sb_u32(&b, dmr, 1);
++					sb_chr(&b, ')');
++				}
++			} else
++#endif
++			{
++				char name[CODEPLUG_NAME_LEN + 1];
++
++				ui_svc_name_get(UI_NAME_RADIO, name);
++				if (name[0] != '\0') {
++					sb_str(&b, " (");
++					sb_str(&b, name);
++					sb_chr(&b, ')');
++				}
++			}
++		}
++		return;
++	}
++#endif
+ 	static const tr_id_t labels[] = { [MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
+ 		[MY_BOOT1] = TRN(MYID_LABEL_BOOT_1, "Boot 1"), [MY_BOOT2] = TRN(MYID_LABEL_BOOT_2, "Boot 2") };
+ 	str_copy(it->label, sizeof it->label, tr(labels[i]));
+@@ -6327,6 +6475,73 @@ static void my_text_kept(void)
+ 	}
+ 	ui_toast(TR(TOAST_SAVED, "Saved"));
+ }
++
++#if CONFIG_YSF || CONFIG_M17
++static void my_call_kept(void)
++{
++	// As stored (the pack upper-cases and a blank field is Auto): trim and upper-case, so the row shows it at once
++	char *call = my_text;
++	while (*call == ' ')
++		call++;
++	if (call != my_text)
++		memmove(my_text, call, strlen(call) + 1);
++	for (size_t n = strlen(my_text); n > 0 && my_text[n - 1] == ' '; n--)
++		my_text[n - 1] = '\0';
++	for (char *c = my_text; *c != '\0'; c++)
++		if (*c >= 'a' && *c <= 'z')
++			*c = (char)(*c - 'a' + 'A');
++	my_text_serial = codeplug_serial();	// before the job, as my_text_kept
++	if (!ui_svc_identity_set_call(my_identity_of(my_text_row), my_text)) {
++		my_text_row = MY_COUNT;
++		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
++		return;
++	}
++	ui_toast(my_text[0] != '\0' ? TR(TOAST_SAVED, "Saved") :
++		TR(MYID_TOAST_AUTO_NAME, "Auto: uses the Radio name"));
++}
++#endif
++#endif
++
++#if CONFIG_P25 || CONFIG_NXDN
++static uint32_t my_unit_max(uint16_t i)
++{
++#if CONFIG_NXDN
++	if (i == MY_NXDN)
++		return NXDN_CP_UNIT_MAX;
++#endif
++#if CONFIG_P25
++	(void)i;
++	return P25_CP_UNIT_MAX;
++#else
++	return NXDN_CP_UNIT_MAX;
++#endif
++}
++
++static void my_unit_begin(uint16_t i)
++{
++	my_unit_row = (uint8_t)i;
++	my_unit_len = 0;
++	my_unit_value = 0;
++}
++
++static void my_unit_save(void)
++{
++	uint16_t row = my_unit_row;
++
++	my_unit_row = MY_COUNT;
++	if (my_unit_len == 0)
++		return;		// nothing typed: as it was (type 0 for Auto)
++	uint32_t serial = codeplug_serial();
++	if (!ui_svc_identity_set_unit(my_identity_of(row), my_unit_value)) {
++		ui_toast(TR(TOAST_SAVE_FAILED, "Couldn't save: try again"));
++		return;
++	}
++	my_unit_saved_row = (uint8_t)row;
++	my_unit_saved = my_unit_value;
++	my_unit_saved_serial = serial;
++	ui_toast(my_unit_value != 0 ? TR(TOAST_SAVED, "Saved") :
++		TR(MYID_TOAST_AUTO_DMR, "Auto: uses the DMR ID"));
++}
+ #endif
+ 
+ #if CONFIG_DMR
+@@ -6394,6 +6609,45 @@ static void dmr_id_select(uint16_t i, bool hold)
+ 	}
+ 	if (i >= MY_COUNT)
+ 		return;
++#if CONFIG_DSTAR || CONFIG_APRS || CONFIG_CW
++	if (i == MY_NAME_MODES) {
++		ui_toast(TR(MYID_TOAST_USES_RADIO_NAME, "Uses the Radio name"));
++		return;
++	}
++#endif
++#if CONFIG_P25 || CONFIG_NXDN
++	if (my_identity_of(i) == UI_IDENTITY_P25 || my_identity_of(i) == UI_IDENTITY_NXDN) {
++		if (my_unit_row == i)
++			my_unit_save();
++		else
++			my_unit_begin(i);
++		return;
++	}
++#endif
++#if (CONFIG_YSF || CONFIG_M17) && CONFIG_CHANNEL_EDIT
++	if (my_identity_of(i) == UI_IDENTITY_YSF || my_identity_of(i) == UI_IDENTITY_M17) {
++		ui_identity_t id;
++
++		ui_svc_identity_get(my_identity_of(i), &id);
++		strcpy(my_text, id.call);	// the stored call sign; blank kept is Auto
++		my_text_row = (uint8_t)i;
++		my_text_serial = codeplug_serial() - 1u;	// shown from the codeplug until it is kept
++#if CONFIG_YSF && CONFIG_M17
++		ui_text_open(my_text, i == MY_M17 ? M17_CALLSIGN_LEN : YSF_CALLSIGN_LEN);
++#elif CONFIG_M17
++		ui_text_open(my_text, M17_CALLSIGN_LEN);
++#else
++		ui_text_open(my_text, YSF_CALLSIGN_LEN);
++#endif
++		text_done = my_call_kept;
++		return;
++	}
++#elif CONFIG_YSF || CONFIG_M17
++	if (my_identity_of(i) == UI_IDENTITY_YSF || my_identity_of(i) == UI_IDENTITY_M17) {
++		ui_toast(TR(WHY_TYPING_NOT_IN_BUILD, "Typing: not in this build"));
++		return;
++	}
++#endif
+ #if CONFIG_CHANNEL_EDIT
+ 	ui_svc_name_get(my_names[i], my_text);
+ 	my_text_row = (uint8_t)i;
+@@ -6407,22 +6661,66 @@ static void dmr_id_select(uint16_t i, bool hold)
+ 
+ static bool dmr_id_key(const input_event_t *ev)
+ {
+-#if CONFIG_DMR
++#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
+ 	bool press = ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_LONG;
+-	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press && ui_frame()->focus == MY_ID) {
+-		if (!dmr_id_editing)
+-			dmr_id_begin();
+-		uint32_t v = dmr_id_value * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
+-		if (v > CODEPLUG_DMR_ID_MAX) {
+-			// the IDs above are the network's
+-			ui_toast(TR(TOAST_ID_MAX_PRIVATE, "IDs go up to 16776415"));
++	uint16_t focus = ui_frame()->focus;
++
++	if (ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9 && press) {
++#if CONFIG_P25 || CONFIG_NXDN
++		if (my_identity_of(focus) == UI_IDENTITY_P25 || my_identity_of(focus) == UI_IDENTITY_NXDN) {
++			if (my_unit_row != focus)
++				my_unit_begin(focus);
++			uint32_t v = my_unit_value * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
++			if (v > my_unit_max(focus)) {
++#if CONFIG_NXDN
++				ui_toast(focus == MY_NXDN ? TR(CHAN_TOAST_NXDN_ID_MAX, "NXDN IDs go up to 65519") :
++					TR(CONTACT_TOAST_ID_MAX, "IDs go up to 16777214"));
++#else
++				ui_toast(TR(CONTACT_TOAST_ID_MAX, "IDs go up to 16777214"));
++#endif
++				return true;
++			}
++			my_unit_value = v;
++			my_unit_len++;
++			ui_dirty();
+ 			return true;
+ 		}
+-		dmr_id_value = v;
+-		dmr_id_len++;
+-		ui_dirty();
+-		return true;
++#endif
++#if CONFIG_DMR
++		if (focus == MY_ID) {
++			if (!dmr_id_editing)
++				dmr_id_begin();
++			uint32_t v = dmr_id_value * 10u + (uint32_t)(ev->action - ACT_DIGIT_0);
++			if (v > CODEPLUG_DMR_ID_MAX) {
++				// the IDs above are the network's
++				ui_toast(TR(TOAST_ID_MAX_PRIVATE, "IDs go up to 16776415"));
++				return true;
++			}
++			dmr_id_value = v;
++			dmr_id_len++;
++			ui_dirty();
++			return true;
++		}
++#endif
++	}
++#if CONFIG_P25 || CONFIG_NXDN
++	if (my_unit_row != MY_COUNT) {
++		if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
++			if (my_unit_len > 0) {
++				my_unit_len--;
++				my_unit_value /= 10u;	// takes the last digit back
++			} else {
++				my_unit_row = MY_COUNT;
++			}
++			ui_dirty();
++			return true;
++		}
++		// Another row while typing: the ID typed so far is dropped, as BACK with none typed
++		if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN || ev->action == ACT_ENC_STEP)
++			my_unit_row = MY_COUNT;
+ 	}
++#endif
++#if CONFIG_DMR
+ 	if (!dmr_id_editing)
+ 		return false;
+ 	if (ev->action == ACT_BACK && ev->gesture == GESTURE_PRESS) {
+@@ -6438,6 +6736,7 @@ static bool dmr_id_key(const input_event_t *ev)
+ 	// Another row while typing: the ID typed so far is dropped, as BACK with none typed
+ 	if (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN || ev->action == ACT_ENC_STEP)
+ 		dmr_id_editing = false;
++#endif
+ #else
+ 	(void)ev;
+ #endif
+@@ -6450,11 +6749,15 @@ static void dmr_id_enter(void)
+ 	dmr_id_editing = false;
+ 	dmr_id_saved = 0;
+ #endif
++#if CONFIG_P25 || CONFIG_NXDN
++	my_unit_row = MY_COUNT;
++	my_unit_saved_row = MY_COUNT;
++#endif
+ }
+ 
+ static const ui_scr_def_t dmr_id_screen = {
+ 	.name = "dmr-id", .flags = SF_LIST | SF_FIELD, .prefix = TRN(SET_TITLE_MY_RADIO, "My Radio"),
+-#if CONFIG_DMR
++#if CONFIG_DMR || CONFIG_P25 || CONFIG_NXDN
+ 	.hint = TRN(HINT_TYPE_OK_EDIT_SAVE_BACK, "0-9 type  OK edit/save  Back"),
+ #else
+ 	.hint = TRN(HINT_OK_EDIT_BACK, "OK edit  Back"),
+@@ -9608,7 +9911,7 @@ static const set_item_t s_keys[] = {
+ #endif
+ };
+ static const set_item_t s_my_radio[] = {
+-	ACTION(TRN(SET_ROW_DMR_ID_NAME_SPLASH, "DMR ID, name, splash"), "callsign boot inicio arranque", SA_MY_RADIO),
++	ACTION(TRN(SET_ROW_DMR_ID_NAME_SPLASH, "DMR ID, name, mode IDs"), "callsign boot splash p25 nxdn ysf m17 unit identity inicio arranque", SA_MY_RADIO),
+ #if CONFIG_STARTUP_PIN
+ 	ACTION(TRN(PIN_MENU_CHANGE, "Set or change startup PIN"), "password security", SA_PIN_CHANGE),
+ 	ACTION(TRN(PIN_MENU_REMOVE, "Remove startup PIN"), "password security", SA_PIN_REMOVE),
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index 1fff335..086f630 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -612,6 +612,21 @@ enum { UI_NAME_RADIO, UI_NAME_BOOT1, UI_NAME_BOOT2, UI_NAME_COUNT };
+ void ui_svc_name_get(uint8_t which, char out[17]);
+ bool ui_svc_name_set(uint8_t which, const char *text);
+ 
++// The per-mode identities (Settings > My radio), each in its kind's radio-wide codeplug record, as the CPS writes
++// them: the P25 and NXDN unit IDs (unit, 0 = Auto: the DMR ID, NXDN's clamped to its range) and the YSF and M17
++// source call signs (call, "" = Auto: the radio name). Get reads the stored value, never the Auto fallback, so the
++// editor can show Auto as Auto. Set is a storage job: false while another one is pending, for a mode not in this
++// build, or past the mode's range. The P25 row is the conventional identity only: a trunked system's own unit ID
++// still wins and is never written here. D-STAR, APRS and Morse have no record of their own: they use the radio name
++enum { UI_IDENTITY_P25, UI_IDENTITY_NXDN, UI_IDENTITY_YSF, UI_IDENTITY_M17, UI_IDENTITY_COUNT };
++typedef struct {
++	uint32_t unit;		// P25 / NXDN: the stored unit ID, 0 = Auto
++	char call[11];		// YSF (10) / M17 (9): the stored source call sign, "" = Auto
++} ui_identity_t;
++void ui_svc_identity_get(uint8_t which, ui_identity_t *out);
++bool ui_svc_identity_set_unit(uint8_t which, uint32_t unit);
++bool ui_svc_identity_set_call(uint8_t which, const char *call);
++
+ // Queue an event for the UI (copies it). False when the queue is full (the event is dropped)
+ bool ui_notify(const ui_event_t *ev);
+ // Zone sharing (ui_svc_zone.c): ui_svc_data.c hands it the data service's zone events (DMR_DATA_EV_ZONE_*) to make
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 60a741f..49de25c 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -24,6 +24,7 @@
+ #include "storage/storage.h"
+ #include "codeplug/codeplug.h"
+ #include "codeplug/codeplug_kv.h"
++#include "codeplug/codeplug_modes.h"	// the kinds whose radio-wide records hold the per-mode identities
+ #if CONFIG_MONITOR_SCAN
+ #include "radio/auto_channels.h"
+ #endif
+@@ -1003,6 +1004,7 @@ static union {
+ static void save_channel_job(void *ctx);
+ static void write_channel_job(void *ctx);
+ static void name_job(void *ctx);
++static void identity_job(void *ctx);
+ #if CONFIG_DMR
+ static void dmr_id_job(void *ctx);
+ static void save_target_job(void *ctx);
+@@ -1017,7 +1019,7 @@ static void zone_edit_job(void *ctx);
+ static void key_write_job(void *ctx);
+ #endif
+ static void (*const cp_jobs[])(void *ctx) = {
+-	save_channel_job, write_channel_job, name_job,
++	save_channel_job, write_channel_job, name_job, identity_job,
+ #if CONFIG_DMR
+ 	dmr_id_job, save_target_job,
+ #endif
+@@ -2051,6 +2053,174 @@ bool ui_svc_name_set(uint8_t which, const char *text)
+ 	return cp_post(name_job);
+ }
+ 
++// The per-mode identities (ui_svc.h): each kind's radio-wide record in the settings area, read and written as the
++// CPS does. A write sets the record's head (CODEPLUG_KV_HEAD), so bytes a newer writer appended stay, and the YSF
++// downlink/uplink call signs beside the source stay too. Auto is stored as the CPS stores a blank: a zero unit ID
++// or a blank call sign field, which every reader takes as the fallback (the DMR ID / the radio name)
++static uint16_t identity_key(uint8_t which)
++{
++	switch (which) {
++#if CONFIG_P25
++	case UI_IDENTITY_P25: return (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_P25);
++#endif
++#if CONFIG_NXDN
++	case UI_IDENTITY_NXDN: return (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_NXDN);
++#endif
++#if CONFIG_YSF
++	case UI_IDENTITY_YSF: return (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_YSF);
++#endif
++#if CONFIG_M17
++	case UI_IDENTITY_M17: return (uint16_t)(CODEPLUG_KEY_MODE_SET + CODEPLUG_KIND_M17);
++#endif
++	default: return 0;	// a mode not in this build: no record is read or written
++	}
++}
++
++void ui_svc_identity_get(uint8_t which, ui_identity_t *out)
++{
++	uint8_t b[30];	// the longest record (YSF's three call signs)
++	int len;
++
++	memset(out, 0, sizeof *out);
++	if (identity_key(which) == 0)
++		return;
++	len = codeplug_kv_get(identity_key(which), b, sizeof b);
++	(void)len;	// read by the cases below, for the modes in this build
++	switch (which) {
++#if CONFIG_P25
++	case UI_IDENTITY_P25:
++		if (len >= 4)
++			out->unit = (uint32_t)b[0] | ((uint32_t)b[1] << 8) | ((uint32_t)b[2] << 16) | ((uint32_t)b[3] << 24);
++		if (out->unit > P25_CP_UNIT_MAX)
++			out->unit = 0;	// out of range reads as Auto, as p25_unit_id_decode takes it
++		break;
++#endif
++#if CONFIG_NXDN
++	case UI_IDENTITY_NXDN:
++		if (len >= 2)
++			out->unit = (uint32_t)(b[0] | (b[1] << 8));
++		if (out->unit > NXDN_CP_UNIT_MAX)
++			out->unit = 0;
++		break;
++#endif
++#if CONFIG_YSF
++	case UI_IDENTITY_YSF: {
++		ysf_identity_t id;
++
++		ysf_identity_decode(b, len, &id);	// the stored fields only, no radio-name fallback
++		strcpy(out->call, id.src);
++		break;
++	}
++#endif
++#if CONFIG_M17
++	case UI_IDENTITY_M17:
++		if (len < (int)M17_CP_IDENTITY_LEN)
++			memset(b + (len > 0 ? len : 0), ' ', M17_CP_IDENTITY_LEN - (size_t)(len > 0 ? len : 0));
++		m17_callsign_unpack(b, out->call);
++		break;
++#endif
++	default:
++		break;
++	}
++}
++
++// The identity being written: UI_IDENTITY_* in job.channel, the unit in job.id, the call sign in job.name
++static void identity_job(void *ctx)
++{
++	(void)ctx;
++	uint8_t b[30];
++	uint16_t len = 0;
++	bool ok = false;
++
++	switch (job.channel) {
++#if CONFIG_P25
++	case UI_IDENTITY_P25:
++		b[0] = (uint8_t)job.id;
++		b[1] = (uint8_t)(job.id >> 8);
++		b[2] = (uint8_t)(job.id >> 16);
++		b[3] = (uint8_t)(job.id >> 24);
++		len = 4;
++		break;
++#endif
++#if CONFIG_NXDN
++	case UI_IDENTITY_NXDN:
++		b[0] = (uint8_t)job.id;
++		b[1] = (uint8_t)(job.id >> 8);
++		len = 2;
++		break;
++#endif
++#if CONFIG_YSF
++	case UI_IDENTITY_YSF: {
++		int have = codeplug_kv_get(identity_key(job.channel), b, YSF_CP_IDENTITY_LEN);
++
++		if (have < (int)YSF_CP_IDENTITY_LEN)
++			memset(b + (have > 0 ? have : 0), ' ', YSF_CP_IDENTITY_LEN - (size_t)(have > 0 ? have : 0));
++		ysf_callsign_pack(job.name, b);	// the source only: downlink and uplink stay as stored
++		len = YSF_CP_IDENTITY_LEN;
++		break;
++	}
++#endif
++#if CONFIG_M17
++	case UI_IDENTITY_M17:
++		m17_callsign_pack(job.name, b);
++		len = M17_CP_IDENTITY_LEN;
++		break;
++#endif
++	default:
++		break;
++	}
++	if (len != 0) {
++		codeplug_kv_op_t op = { identity_key(job.channel), (uint16_t)(len | CODEPLUG_KV_HEAD), b };
++
++		ok = codeplug_kv_write(&op, 1);
++	}
++	if (!ok) {
++		save_failed(TRN(STORE_ERR_CODEPLUG_WRITE, "Couldn't write the codeplug: not saved"));
++		return;
++	}
++	// The engines take the identity when a channel is set up; reload so the new one is in force at once, as a
++	// codeplug write's serial change does for the DMR ID and the radio name
++	radio_req_reload();
++}
++
++bool ui_svc_identity_set_unit(uint8_t which, uint32_t unit)
++{
++	if (job_busy() || identity_key(which) == 0)
++		return false;
++#if CONFIG_P25
++	if (which == UI_IDENTITY_P25 && unit > P25_CP_UNIT_MAX)
++		return false;
++#endif
++#if CONFIG_NXDN
++	if (which == UI_IDENTITY_NXDN && unit > NXDN_CP_UNIT_MAX)
++		return false;
++#endif
++	if (which != UI_IDENTITY_P25 && which != UI_IDENTITY_NXDN)
++		return false;
++	job.channel = which;
++	job.id = unit;
++	job.name[0] = '\0';
++	return cp_post(identity_job);
++}
++
++bool ui_svc_identity_set_call(uint8_t which, const char *call)
++{
++	if (job_busy() || identity_key(which) == 0)
++		return false;
++	if (which != UI_IDENTITY_YSF && which != UI_IDENTITY_M17)
++		return false;
++	// Surrounding spaces are not part of a call sign; all spaces is blank, which is Auto
++	while (*call == ' ')
++		call++;
++	job.channel = which;
++	job.id = 0;
++	strncpy(job.name, call, CODEPLUG_NAME_LEN);
++	job.name[CODEPLUG_NAME_LEN] = '\0';
++	for (size_t n = strlen(job.name); n > 0 && job.name[n - 1] == ' '; n--)
++		job.name[n - 1] = '\0';
++	return cp_post(identity_job);
++}
++
+ #if CONFIG_KEY_ASSIGN
+ // --- Side keys (core/input/keyassign.h): the codeplug's quick-key slots, a copy here (UI task only), the key map
+ // built from them handed to the input task. A codeplug a CPS wrote is read again; a change made in Settings is
+diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
+index 0231f80..185fced 100644
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -33,6 +33,9 @@ WEAK bool ui_svc_dstar_message(char text[DSTAR_MESSAGE_CHARS + 1], bool save)
+ WEAK void ui_svc_boot_text(char line1[17], char line2[17]) { line1[0] = line2[0] = '\0'; }
+ WEAK void ui_svc_name_get(uint8_t which, char out[17]) { (void)which; out[0] = '\0'; }
+ WEAK bool ui_svc_name_set(uint8_t which, const char *text) { (void)which; (void)text; return false; }
++WEAK void ui_svc_identity_get(uint8_t which, ui_identity_t *out) { (void)which; out->unit = 0; out->call[0] = '\0'; }
++WEAK bool ui_svc_identity_set_unit(uint8_t which, uint32_t unit) { (void)which; (void)unit; return false; }
++WEAK bool ui_svc_identity_set_call(uint8_t which, const char *call) { (void)which; (void)call; return false; }
+ WEAK uint32_t ui_svc_feat_data(void) { return 0; }
+ WEAK uint32_t ui_svc_feat_storage(void) { return 0; }
+ WEAK uint32_t ui_svc_feat_radio(void) { return 0; }
+diff --git a/docs/spec/ui.md b/docs/spec/ui.md
+index eb84c02..eae90ed 100644
+--- a/docs/spec/ui.md
++++ b/docs/spec/ui.md
+@@ -168,7 +168,7 @@ without its label, for the cursor's steps. With 1024 channels a key took 0.34 s
+ | Roaming | `roaming` | Tools > Roaming: roaming on for this zone, roam now, lock to this site ([dmr-roaming.md](dmr-roaming.md) 6.2) |
+ | Freq Trim | `freq-trim` | Settings > Advanced > Freq trim (radio-features.md 6.1): the trim in ppm (-10.0..+10.0) in large type, a slider under it from -10 to +10 (filled from 0 to the value; the -10 / 0 / +10 scale where there's room), then what it moves a carrier by at 440 MHz and at 144 MHz, in Hz ("At 440 MHz" where it fits beside -4400 Hz, else "@ 440 MHz"), and "+ to increase frequency" ("+ to increase freq" where the full line doesn't fit) above the hint where there's room. Up / Right / Down / Left (or the knob, one step a detent) step 0.1 ppm, 0.5 ppm a repeat while held, and are saved at once. A board that applies the trim when it tunes retunes once the value has held still for 400 ms
+ (radio-features.md 6.1), so a counter or a hotspot shows each step without a reception dropped at every press. # flips the sign; on 0 it starts a negative entry (a radio without CONTEXT gets a minus by stepping below 0, and typed digits keep it). Digits type the size in tenths as a calculator does (4 5 = 4.5 ppm), keeping the sign; a digit past 10.0 is refused ("Up to 10.0 ppm"); BACK takes the last digit back and with none left drops the entry; OK sets it. OK with nothing typed leaves the page |
+-| My Radio | `dmr-id` | Settings > My radio > DMR ID, name, splash: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, Boot 1 and Boot 2, from the codeplug. Each boot line holds up to 16 characters. Preview splash shows the saved boot screen. BACK returns to My Radio. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). OK on a name row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`) or the boot line (`codeplug_set_boot_text`) as a storage job (`ui_svc_name_set`), "Saved" |
++| My Radio | `dmr-id` | Settings > My radio > DMR ID, name, mode IDs: the radio model above the rows DMR ID (`CONFIG_DMR`), Radio name, the per-mode identities in this build (P25 unit ID, NXDN unit ID, YSF callsign, M17 callsign), the D-STAR/APRS/Morse row for the modes in this build, Boot 1 and Boot 2, from the codeplug. Each boot line holds up to 16 characters. Preview splash shows the saved boot screen. BACK returns to My Radio. On DMR ID, digits type an ID as the channel editor's Own ID (2.1): the first digit replaces the shown one, a digit that would take it past `CODEPLUG_DMR_ID_MAX` (16776415) is refused, BACK takes the last digit back and with none typed leaves the ID as it was, OK writes it into the codeplug (with nothing typed, leaves it; 0 is refused: "IDs start at 1"). The unit ID rows type the same way to their mode's maximum (P25 16777214, NXDN 65519), and 0 kept is Auto, shown with the DMR ID it falls back to (NXDN's clamped to 1 when the DMR ID is out of its range); the write is the kind's radio-wide record (`ui_svc_identity_set_unit`), the same record the CPS edits, and the P25 row is conventional only: a trunked system's own unit ID still wins and is never written here. OK on a name or call sign row opens Text entry (2.1, `CONFIG_CHANNEL_EDIT`; without it "Typing: not in this build"); OK there writes the radio name (`codeplug_set_radio_name`), the boot line (`codeplug_set_boot_text`) or the source call sign (YSF 10 characters, M17 9; blank kept is Auto, shown with the radio name it falls back to, and the YSF downlink/uplink call signs beside it stay) as a storage job (`ui_svc_name_set` / `ui_svc_identity_set_call`), "Saved" (or "Auto: uses the Radio name"). The D-STAR/APRS/Morse row shows the radio name those modes send, dimmed; OK on it says "Uses the Radio name" |
+ | Data Services | `data-services` | Settings > Connections > Data services (`CONFIG_DMR_ARS` or `CONFIG_DMR_IP_GATEWAY`): the rows ARS server and IP gateway, each a DMR ID or Off, and above them "Saved in the codeplug" and the ARS state (Off, Registering, Registered, Refused, No answer). Digits type an ID as My Radio's DMR ID; 0 is Off. OK sets it as a storage job, "Saved": the key goes into the codeplug's settings area when the area can be written, and the setting is saved as the radio's own ([codeplug-settings.md](codeplug-settings.md) 5.2). It isn't a codeplug write that asks about another firmware's codeplug. Only a key that is present and can't be updated refuses it: "Couldn't write the codeplug: not saved" |
+ | Language | `language` | Settings > Display > Language (the last row; its value is the language in use): every language the firmware has a catalog for, each in its own name ("English", "Español"), the one in use marked "In use". OK switches at once and goes back; a language this image was built without is dimmed and OK says "Not in this build" (2.5) |
+ | About | `about` | Settings > My radio > About, and Settings > Advanced > About: a text page (`ui_draw_text_page`) in the smallest font, word-wrapped and never shortened, Up / Down / the knob scroll a line. `SF_NO_STRIP`: no status strip while the radio is idle (the owner's request); RX or TX draws it again, so the TX / RX pill still shows (P2) |
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 7a29bd3..0eeac60 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -39,6 +39,35 @@
+ #define TOOLS_LAST_EXISTING "ok 6 up"
+ #endif
+ 
++// Settings > My radio: the per-mode identity rows (and the D-STAR/APRS/Morse row) sit between Radio name and the
++// boot lines, one Down each for the modes in this build
++#if CONFIG_P25
++#define MY_P25_DOWN "down "
++#else
++#define MY_P25_DOWN ""
++#endif
++#if CONFIG_NXDN
++#define MY_NXDN_DOWN "down "
++#else
++#define MY_NXDN_DOWN ""
++#endif
++#if CONFIG_YSF
++#define MY_YSF_DOWN "down "
++#else
++#define MY_YSF_DOWN ""
++#endif
++#if CONFIG_M17
++#define MY_M17_DOWN "down "
++#else
++#define MY_M17_DOWN ""
++#endif
++#if CONFIG_DSTAR || CONFIG_APRS || CONFIG_CW
++#define MY_NAME_MODES_DOWN "down "
++#else
++#define MY_NAME_MODES_DOWN ""
++#endif
++#define MY_IDENTITY_DOWNS MY_P25_DOWN MY_NXDN_DOWN MY_YSF_DOWN MY_M17_DOWN MY_NAME_MODES_DOWN
++
+ static int fails, flows_run;
+ 
+ typedef struct {
+@@ -1042,15 +1071,34 @@ static const flow_t flows[] = {
+ 	// My radio's names (the codeplug's radio name and boot lines): OK types the row's text, OK saves it
+ 	{ "S radio name opens text entry", "ok 7 0 ok", "down ok", "screen=text", 2, false },
+ 	{ "S radio name typed and saved", "ok 7 0 ok down ok", "2 ok", "screen=dmr-id toast=Saved writes=1 shows=Q0TESTA", 2, true },
+-	{ "S boot line 2 typed and saved", "ok 7 0 ok down down down ok", "2 ok", "screen=dmr-id toast=Saved writes=1 shows=Jamie_ThompsonA", 2,
+-	  true },
+-	{ "S preview the edited boot text", "ok 7 0 ok down down down ok 2 ok", "down ok",
++	{ "S boot line 2 typed and saved", "ok 7 0 ok down down down " MY_IDENTITY_DOWNS "ok", "2 ok",
++	  "screen=dmr-id toast=Saved writes=1 shows=Jamie_ThompsonA", 2, true },
++	{ "S preview the edited boot text", "ok 7 0 ok down down down " MY_IDENTITY_DOWNS "ok 2 ok", "down ok",
+ 	  "screen=splash-preview shows=Q0TEST shows=Jamie_ThompsonA writes=1", 2, true },
+-	{ "S leave the boot preview", "ok 7 0 ok down down down down ok", "back", "screen=dmr-id", 1, false },
+-	{ "S the boot splash uses the saved text", "ok 7 0 ok down down down ok 2 ok", "reboot splash",
++	{ "S leave the boot preview", "ok 7 0 ok down down down down " MY_IDENTITY_DOWNS "ok", "back", "screen=dmr-id", 1,
++	  false },
++	{ "S the boot splash uses the saved text", "ok 7 0 ok down down down " MY_IDENTITY_DOWNS "ok 2 ok", "reboot splash",
+ 	  "shows=Q0TEST shows=Jamie_ThompsonA", 0, true },
+ 	{ "S digits on a name row type no ID", "ok 7 0 ok down", "3 1",
+ 	  "screen=dmr-id focus=Radio_name toast=No_item_with_that_number", 2, false },
++#if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF && CONFIG_M17 && (CONFIG_DSTAR || CONFIG_APRS || CONFIG_CW)
++	// The per-mode identities: unit IDs typed as the DMR ID (0 is Auto, the DMR ID), call signs in text entry
++	// (blank is Auto, the radio name), and the modes that use the radio name explained on their row
++	{ "S P25 unit ID typed and saved", "ok 7 0 ok down down", "1 2 3 4 ok",
++	  "screen=dmr-id toast=Saved writes=1 shows=P25_unit_ID shows=1234", 5, true },
++	{ "S P25 unit ID 0 is Auto", "ok 7 0 ok down down", "0 ok",
++	  "screen=dmr-id toast=Auto:_uses_the_DMR_ID writes=1 shows=Auto", 2, true },
++	{ "S NXDN unit ID typed and saved", "ok 7 0 ok down down down", "4 3 2 1 ok",
++	  "screen=dmr-id toast=Saved writes=1 shows=NXDN_unit_ID shows=4321", 5, true },
++	{ "S NXDN unit ID past the last is refused", "ok 7 0 ok down down down", "6 5 5 2 0",
++	  "screen=dmr-id toast=NXDN_IDs_go_up", 5, false },
++	{ "S YSF callsign typed and saved", "ok 7 0 ok down down down down ok", "2 ok",
++	  "screen=dmr-id toast=Saved writes=1 shows=YSF_callsign", 2, true },
++	{ "S M17 callsign typed and saved", "ok 7 0 ok down down down down down ok", "2 ok",
++	  "screen=dmr-id toast=Saved writes=1 shows=M17_callsign", 2, true },
++	{ "S D-STAR/APRS/Morse use the radio name", "ok 7 0 ok down down down down down down", "ok",
++	  "screen=dmr-id toast=Uses_the_Radio_name", 1, false },
++#endif
+ 	// Vibrate (Settings > Sound, radio-features.md 4.1): ui_vibe_t 0 message, 1 call, 2 emergency
+ 	{ "S vibrate on a message", "", "msg:9991234,Hi", "vibes=1 vibe=0", 0, false },
+ 	{ "S ring and vibrate on a call alert", "", "alert:91", "beeps=1 beep=4 vibes=1 vibe=1", 0, false },

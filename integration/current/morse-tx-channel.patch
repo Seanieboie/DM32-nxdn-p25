@@ -1,0 +1,938 @@
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -251,5 +251,6 @@
+ 	uint8_t classic_style;	// UI_STYLE_* (ui_svc.h); 1-4 deleted styles read back as Mr513
+ 	// 0: default; 1..20: legacy 25 ms units. The adaptive setting has its own stored value.
+ 	uint8_t zone_scan_dwell_25ms;	// was reserved_vfo
+-	uint8_t home_name_first;	// reserved (was Pink Home channel-name emphasis; kept for record layout)
++	uint8_t morse_tx_lo;	// Morse TX channel, low byte (was home_name_first, reserved after Pink Home
++			// was deleted; settings_morse_tx_channel below)
+ 	uint8_t rs_led_mode;		// radio_led_mode_t; 0 keeps the original indicators
+@@ -288,6 +289,7 @@
+ #define SETTINGS_HOME_NO_ZONE		0x01u
+ #define SETTINGS_HOME_COMPACT_DUAL	0x02u
+ #define SETTINGS_HOME_NO_SCAN_NUMBER	0x04u
+ #define SETTINGS_HOME_ORANGE_THEME	0x08u	// deleted black/orange theme flag; still read so old records fall back to Dark
++#define SETTINGS_HOME_MORSE_TX_HI	0x70u	// Morse TX channel, top three bits (settings_morse_tx_channel)
+ #define SETTINGS_THEME_BLACK_ORANGE	4u	// deleted theme value, kept as a hole (2 high contrast likewise)
+ #define SETTINGS_PAGE_BYTES	236u
+@@ -388,3 +390,20 @@
+ #define SETTINGS_HOME_LABEL_FIRST	0x80u
++// Morse TX channel (Tools > Morse, send only): 0 = the selected channel, else a codeplug channel
++// number 1..1024. Packed like the crash contact: the low byte is morse_tx_lo (the reserved byte
++// that was home_name_first, 0 or 1 in older records) and the top three bits are home_flags bits
++// 4-6, unused before. The stored value is the channel + 1, so an older record's 0 or 1 both read
++// as Current and no older record can name a channel it never chose. Every other home_flags writer
++// is a read-modify-write of its own bit, so the top bits survive theme and Home changes.
++static inline uint16_t settings_morse_tx_channel(const settings_t *s)
++{
++	uint16_t v = (uint16_t)(s->morse_tx_lo | (((s->home_flags & SETTINGS_HOME_MORSE_TX_HI) >> 4) << 8));
++	return v <= 1 ? 0 : (uint16_t)(v - 1);
++}
++static inline void settings_set_morse_tx_channel(settings_t *s, uint16_t channel)
++{
++	uint16_t v = channel == 0 ? 0 : (uint16_t)((channel > 1024 ? 1024 : channel) + 1);
++	s->morse_tx_lo = (uint8_t)v;
++	s->home_flags = (uint8_t)((s->home_flags & ~SETTINGS_HOME_MORSE_TX_HI) | (((v >> 8) & 7u) << 4));
++}
+ static inline uint8_t settings_theme(const settings_t *s)
+ {
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -498,3 +498,4 @@
+ 	UI_SET_CLASSIC_STYLE,	// UI_STYLE_* visual style (CONFIG_UI_KAWAII)
+-	UI_SET_HOME_NAME_FIRST,	// reserved (was Pink Home large channel name; value kept, no row)
++	UI_SET_HOME_NAME_FIRST,	// reserved hole (was Pink Home large channel name; its byte is
++			// settings_t.morse_tx_lo now, no row, reads 0)
+ 	UI_SET_RADIO_LED_MODE,	// radio_led_mode_t (Settings > Display)
+@@ -526,4 +527,5 @@
+ 	UI_SET_KEYS_LOCKED,	// not a menu row: the keypad lock, persisted (sound_flags bit 1)
+ 	UI_SET_CLOCK, UI_SET_CLOCK_TZ,	// Settings > Display clock (sound_flags bits 2..3 + clock_tz_hours)
+ 	UI_SET_DISTANCE_UNITS,	// Settings > Display distance units (mr_disp[1] bit 7: 0 km, 1 miles)
++	UI_SET_MORSE_TX_CHANNEL,	// Tools > Morse TX channel: 0 = Current, else 1..1024 (settings.h)
+ 	UI_SET_COUNT
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -235,4 +235,7 @@
+ 	case UI_SET_DISTANCE_UNITS:	// mr_disp[1] bit 7, the last spare bit (accent is bits 4..6)
+ 		settings_read(&st);
+ 		return (st.mr_disp[1] >> 7) & 1;
++	case UI_SET_MORSE_TX_CHANNEL:
++		settings_read(&st);
++		return settings_morse_tx_channel(&st);
+ 	case UI_SET_BRIGHTNESS:
+@@ -367,6 +370,5 @@
+ 		return st.classic_style < UI_STYLE_COUNT ? st.classic_style : UI_STYLE_DEFAULT;
+-	case UI_SET_HOME_NAME_FIRST:
+-		settings_read(&st);
+-		return st.home_name_first == 1;
++	case UI_SET_HOME_NAME_FIRST:	// reserved hole: the byte is the Morse TX channel now
++		return 0;
+ #endif
+ 	case UI_SET_HOME_ZONE:
+@@ -675,10 +677,7 @@
+ 		st->classic_style = value >= 0 && value < UI_STYLE_COUNT ? (uint8_t)value : UI_STYLE_DEFAULT;
+ 		settings_end(hal_millis());
+ 		return true;
+-	case UI_SET_HOME_NAME_FIRST:
+-		st = settings_begin();
+-		st->home_name_first = value != 0;
+-		settings_end(hal_millis());
++	case UI_SET_HOME_NAME_FIRST:	// reserved hole: never stomp the Morse TX channel byte
+ 		return true;
+ #endif
+ 	case UI_SET_THEME:
+@@ -795,6 +794,11 @@
+ 	case UI_SET_DISTANCE_UNITS:
+ 		st = settings_begin();
+ 		st->mr_disp[1] = (uint8_t)((st->mr_disp[1] & 0x7Fu) | (value ? 0x80u : 0u));
+ 		settings_end(hal_millis());
+ 		return true;
++	case UI_SET_MORSE_TX_CHANNEL:
++		st = settings_begin();
++		settings_set_morse_tx_channel(st, (uint16_t)(value < 0 ? 0 : value > 1024 ? 1024 : value));
++		settings_end(hal_millis());
++		return true;
+ #if CONFIG_DIGITAL_RX_TRIM
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -546,6 +546,7 @@
+ 		char text[CW_RX_TEXT_MAX + 1u];
+ 		uint16_t pitch_hz;
++		uint16_t tx_channel;	// the last send's TX channel: 0 = the selected channel
+ 		int16_t rssi_dbm;
+ 		uint8_t wpm, tx_deny;
+-		bool active, preview, evidence, refused, key_armed, rf_tx, rf_envelope;
++		bool active, preview, evidence, refused, key_armed, rf_tx, rf_envelope, tx_bad_channel;
+ 	} cw;
+@@ -730,4 +731,7 @@
+ void radio_req_cw(uint8_t action, uint8_t wpm, uint16_t pitch_hz);
++// Send only (CW_SEND_CQ/CALL/73): tx_channel 0 = the selected channel, else that codeplug
++// channel's TX frequency, power, tone and TOT. An invalid channel is refused, never a fallback.
++void radio_req_cw_tx(uint8_t action, uint8_t wpm, uint16_t pitch_hz, uint16_t tx_channel);
+ bool radio_req_cw_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz);
+-bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz);
++bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz, uint16_t tx_channel);
+ #endif
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -655,7 +655,8 @@
+ 	struct cw_rx cw_envelope;
+ 	struct cw_audio cw_detector;
+ 	uint32_t cw_sample_ms, cw_sample_last_ms;
+ 	bool cw_capture;
+ 	morse_t cw_rf;
+ 	uint32_t cw_rf_start_ms;
++	uint16_t cw_tot_s;	// the sending channel's TOT (the chosen channel's, else the selected one's)
+ 	bool cw_rf_key;
+@@ -733,3 +734,4 @@
+ void radio_sm_cw_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control);
+-void radio_sm_cw_send_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control, uint32_t now_ms);
++void radio_sm_cw_send_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control, uint16_t tx_channel,
++			   uint32_t now_ms);
+ #endif
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -10955,8 +10955,61 @@
+ #if CONFIG_APRS_AFSK
+ 	if (sm->aprs_phase != APRS_RF_OFF)
+ 		return false;
+ #endif
+ 	return true;
+ }
+ 
++// Sending on a chosen TX channel does not need the selected channel to be FM: the receiver is
++// only borrowed while the carrier is up, then restored. Everything that would make the radio
++// itself unavailable still applies; the chosen channel is checked in cw_chosen_tx_check.
++static bool cw_send_available(const radio_sm_t *sm, uint16_t tx_channel)
++{
++	if (tx_channel == 0)
++		return cw_tool_available(sm);
++#if CONFIG_MONITOR_SCAN
++	if (sm->monitor_session.owns_rx)
++		return false;
++#endif
++	if (sm->standby || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.scan ||
++	    sm->view.bcast || sm->view.am ||
++	    (sm->view.state != RS_IDLE && sm->view.state != RS_RX))
++		return false;
++#if CONFIG_APRS_AFSK
++	if (sm->aprs_phase != APRS_RF_OFF)
++		return false;
++#endif
++	return true;
++}
++
++// Why a chosen TX channel may not be sent on, or TXDENY_NONE. *bad_channel marks the refusals
++// that are the channel's own (missing, not plain FM, RX only, no TX frequency, out of band):
++// the send is refused outright, it never falls back to the selected channel.
++static uint8_t cw_chosen_tx_check(const radio_sm_t *sm, const channel_t *ch, bool *bad_channel)
++{
++	*bad_channel = true;
++	if (ch->kind != CODEPLUG_KIND_NONE || ch->mode != RADIO_MODE_FM ||
++	    (ch->bw != RADIO_BW_12K5 && ch->bw != RADIO_BW_25K))
++		return TXDENY_MODE;
++	if (ch->rx_only)
++		return TXDENY_RX_ONLY;
++	if (!ch->tx_hz)
++		return TXDENY_NO_FREQ;
++	if (!board_in_band(ch->tx_hz, true))
++		return TXDENY_BAND;
++	*bad_channel = false;
++	if (sm->set.tx_inhibit)
++		return TXDENY_INHIBIT;
++	if (!tx_limit_allows(ch->tx_hz))
++		return TXDENY_BAND;
++	if (board_hwopt_pending() != NULL)
++		return TXDENY_HWOPT;
++	if (sm->batt.level == BATT_CRITICAL)
++		return TXDENY_BATTERY;
++	// The receiver is not on the chosen frequency, so its busy state is unknown; a signal on
++	// the selected channel still holds the send off while busy-channel lockout is on.
++	if (sm->set.bcl && sm->view.state == RS_RX)
++		return TXDENY_BUSY;
++	return TXDENY_NONE;
++}
++
+ static bool cw_tool_in_use(const radio_sm_t *sm)
+@@ -11035,37 +11088,60 @@
+ // F2A: use the existing FM tone generator, with silent carrier in gaps.
+-// This is not A1A and must never fall back to a live microphone.
+-static void cw_rf_begin(radio_sm_t *sm, const char *text, uint8_t len, uint32_t now_ms)
++// This is not A1A and must never fall back to a live microphone. tx_channel 0 sends on the
++// selected channel as PTT would (its TX tone, the power and TOT in force); a chosen channel
++// sends on that channel's TX frequency, bandwidth, power, TX tone and TOT, and an invalid
++// chosen channel is refused with no fallback to the selected one. Send only: nothing here
++// keys on a timer or at the end of a voice transmission.
++static void cw_rf_begin(radio_sm_t *sm, const char *text, uint8_t len, uint16_t tx_channel, uint32_t now_ms)
+ {
+-	static const subtone_t none = { TONE_NONE, 0 };
+-	uint8_t reason = tx_check(sm);
++	channel_t chosen;
++	const channel_t *ch = &sm->view.ch;
++	uint8_t power = sm->view.power;
++	uint16_t tot_s = sm->view.tot_s;
++	bool bad_channel = false;
++	uint8_t reason;
++	sm->view.cw.tx_channel = tx_channel;
++	if (tx_channel != 0) {
++		if (!channel_read(tx_channel, &chosen)) {
++			reason = TXDENY_REFUSED;
++			bad_channel = true;
++		} else {
++			ch = &chosen;
++			power = (uint8_t)channel_power(ch);
++			tot_s = (uint16_t)(ch->tot_s != 0 ? ch->tot_s : sm->set.tot_s);
++			reason = cw_chosen_tx_check(sm, ch, &bad_channel);
++		}
++	} else {
++		reason = tx_check(sm);
++	}
+ 	sm->view.cw.tx_deny = reason;
+-	if (!cw_tool_available(sm) || sm->view.cw.preview || sm->cw_audio_guard || sm->power_off_req ||
+-	    voice_streaming() || beep_morse_busy() || permit_busy() ||
++	sm->view.cw.tx_bad_channel = bad_channel;
++	if (!cw_send_available(sm, tx_channel) || sm->view.cw.preview || sm->cw_audio_guard ||
++	    sm->power_off_req || voice_streaming() || beep_morse_busy() || permit_busy() ||
+ 	    board.radio->tx_tone == NULL || board.radio->tx_tone_key == NULL ||
+ 	    text == NULL || len == 0 || len > MORSE_TEXT_MAX || morse_units(text, len) == 0 ||
+ 	    reason != TXDENY_NONE) {
+ 		sm->view.cw.refused = true;
+ 		changed(sm);
+ 		return;
+ 	}
+ 	// Release receive capture before the modem or tone generator can enter transmit.
+ 	cw_receive_stop(sm);
+ 	sm->view.cw.key_armed = false;
+ 	activity(sm, now_ms);
+ 	end_reception(sm, now_ms);
+ 	sm->view.state = RS_TX;
+ 	sm->view.tx_auto = true;
+ 	sm->view.last_tx_ms = now_ms != 0 ? now_ms : 1;
+ 	sm->view.tx_deny = TXDENY_NONE;
+ 	sm->view.tx_elapsed_ms = 0;
+ 	sm->view.tot_warning = false;
+ 	sm->tot_warned = false;
+ 	sm->tx_start_ms = now_ms;
+ 	sm->view.cw.rf_tx = true;
+ 	sm->cw_rf_key = false;
+ 	sm->cw_rf_start_ms = now_ms;
++	sm->cw_tot_s = tot_s;
+ 	outputs(sm);
+-	const channel_t *ch = &sm->view.ch;
+-	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, sm->view.power, &none) ||
++	if (!key_tx(sm, ch->tx_hz, (radio_bw_t)ch->bw, power, &ch->tx_tone) ||
+ 	    !board.radio->tx_tone(sm->view.cw.pitch_hz) ||
+ 	    !board.radio->tx_tone_key(false)) {
+@@ -11093,9 +11169,10 @@
+ }
+ 
+-void radio_sm_cw_send_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control, uint32_t now_ms)
++void radio_sm_cw_send_text(radio_sm_t *sm, const char *text, uint8_t len, uint32_t control, uint16_t tx_channel,
++			   uint32_t now_ms)
+ {
+ 	if (sm->view.cw.rf_tx)
+ 		return;
+ 	cw_tool_config(sm, control);
+-	cw_rf_begin(sm, text, len, now_ms);
++	cw_rf_begin(sm, text, len, tx_channel, now_ms);
+ }
+@@ -11103,11 +11180,12 @@
+ }
+ 
+-static void cw_tool_request(radio_sm_t *sm, uint32_t control, uint32_t now_ms)
++static void cw_tool_request(radio_sm_t *sm, uint32_t control, uint16_t tx_channel, uint32_t now_ms)
+ {
+ 	if (sm->view.cw.rf_tx && (uint8_t)control != CW_CANCEL)
+ 		return;
+ 	cw_tool_config(sm, control);
+ 	sm->view.cw.refused = false;
+ 	sm->view.cw.tx_deny = TXDENY_NONE;
++	sm->view.cw.tx_bad_channel = false;
+ 	switch ((uint8_t)control) {
+ 	case CW_CONFIG:
+@@ -11155,6 +11233,6 @@
+ 	case CW_SEND_CQ:
+-		cw_rf_begin(sm, "CQ CQ", 5, now_ms);
++		cw_rf_begin(sm, "CQ CQ", 5, tx_channel, now_ms);
+ 		break;
+ 	case CW_SEND_73:
+-		cw_rf_begin(sm, "73", 2, now_ms);
++		cw_rf_begin(sm, "73", 2, tx_channel, now_ms);
+ 		break;
+@@ -11175,5 +11253,5 @@
+ 		if (len != 0) {
+ 			if ((uint8_t)control == CW_SEND_CALL)
+-				cw_rf_begin(sm, name, len, now_ms);
++				cw_rf_begin(sm, name, len, tx_channel, now_ms);
+ 			else
+ 				cw_tool_preview(sm, name, len);
+@@ -11284,8 +11362,9 @@
+ 		uint32_t elapsed = now_ms - sm->cw_rf_start_ms;
+-		// A separate hard cap applies even when the ordinary channel TOT is disabled.
++		// A separate hard cap applies even when the ordinary channel TOT is disabled. The TOT
++		// is the sending channel's: a chosen TX channel's own, else the selected channel's.
+ 		if (sm->view.state != RS_TX || sm->standby || sm->hotspot || sm->power_off_req ||
+ 		    sm->set.tx_inhibit || sm->batt.level == BATT_CRITICAL ||
+ 		    elapsed >= 120000u ||
+-		    (sm->view.tot_s && elapsed >= (uint32_t)sm->view.tot_s * 1000u)) {
++		    (sm->cw_tot_s && elapsed >= (uint32_t)sm->cw_tot_s * 1000u)) {
+ 			cw_rf_stop(sm, now_ms);
+ 			return;
+@@ -11360,10 +11439,10 @@
+ #if CONFIG_CW
+-	if (req->type == RREQ_CW_TOOL) {
+-		cw_tool_request(sm, (uint32_t)req->arg, now_ms);
++	if (req->type == RREQ_CW_TOOL) { // arg2: the send TX channel, 0 = the selected channel
++		cw_tool_request(sm, (uint32_t)req->arg, (uint16_t)req->arg2, now_ms);
+ 		return;
+ 	}
+ 	if (cw_tool_in_use(sm) && !alert) {
+ 		if (req->type == RREQ_MONITOR && sm->view.cw.key_armed) {
+-			cw_tool_request(sm, req->arg == 1 ? CW_KEY_DOWN : CW_KEY_UP, now_ms);
++			cw_tool_request(sm, req->arg == 1 ? CW_KEY_DOWN : CW_KEY_UP, 0, now_ms);
+ 			return;
+ 		}
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -300,5 +300,6 @@
+ 				if (len != 0) {
+ 					if ((uint8_t)req.arg == CW_SEND_TEXT)
+-						radio_sm_cw_send_text(&sm, text, len, (uint32_t)req.arg, hal_millis());
++						radio_sm_cw_send_text(&sm, text, len, (uint32_t)req.arg,
++								      (uint16_t)req.arg2, hal_millis());
+ 					else
+ 						radio_sm_cw_text(&sm, text, len, (uint32_t)req.arg);
+@@ -790,33 +791,41 @@
+ void radio_req_cw(uint8_t action, uint8_t wpm, uint16_t pitch_hz)
+ {
+ 	if (action != CW_PREVIEW_TEXT && action != CW_SEND_TEXT && action <= CW_RX_RF_START)
+ 		post(RREQ_CW_TOOL, cw_control(action, wpm, pitch_hz), pdMS_TO_TICKS(50));
+ }
+ 
+-static bool cw_queue_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz, uint8_t action)
++void radio_req_cw_tx(uint8_t action, uint8_t wpm, uint16_t pitch_hz, uint16_t tx_channel)
++{
++	if (action == CW_SEND_CQ || action == CW_SEND_CALL || action == CW_SEND_73)
++		post_pair(RREQ_CW_TOOL, cw_control(action, wpm, pitch_hz), tx_channel, pdMS_TO_TICKS(50));
++}
++
++static bool cw_queue_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz, uint8_t action,
++			  uint16_t tx_channel)
+ {
+ 	if (text == NULL || len == 0 || len > MORSE_TEXT_MAX || requests == NULL || view_lock == NULL)
+ 		return false;
+ 	xSemaphoreTake(view_lock, portMAX_DELAY);
+ 	bool queued = false;
+ 	if (cw_pending_len == 0) {
+ 		memcpy(cw_pending_text, text, len);
+ 		cw_pending_len = len;
+-		radio_req_t req = { .type = RREQ_CW_TOOL, .arg = cw_control(action, wpm, pitch_hz) };
++		radio_req_t req = { .type = RREQ_CW_TOOL, .arg = cw_control(action, wpm, pitch_hz),
++				     .arg2 = tx_channel };
+ 		queued = send(&req, 0);
+ 		if (!queued)
+ 			cw_pending_len = 0;
+ 	}
+ 	xSemaphoreGive(view_lock);
+ 	return queued;
+ }
+ 
+ bool radio_req_cw_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz)
+ {
+-	return cw_queue_text(text, len, wpm, pitch_hz, CW_PREVIEW_TEXT);
++	return cw_queue_text(text, len, wpm, pitch_hz, CW_PREVIEW_TEXT, 0);
+ }
+ 
+-bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz)
++bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch_hz, uint16_t tx_channel)
+ {
+-	return cw_queue_text(text, len, wpm, pitch_hz, CW_SEND_TEXT);
++	return cw_queue_text(text, len, wpm, pitch_hz, CW_SEND_TEXT, tx_channel);
+ }
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -8709,16 +8709,19 @@
+ enum { MORSE_RX, MORSE_TEXT, MORSE_SOURCE, MORSE_SPEED, MORSE_PITCH, MORSE_KEY, MORSE_CQ, MORSE_CALL, MORSE_73,
+ #if CONFIG_CHANNEL_EDIT
+        MORSE_CUSTOM,
+ #endif
+-       MORSE_SEND_CQ, MORSE_SEND_CALL, MORSE_SEND_73,
++       MORSE_TX_CHANNEL, MORSE_SEND_CQ, MORSE_SEND_CALL, MORSE_SEND_73,
+ #if CONFIG_CHANNEL_EDIT
+        MORSE_SEND_MSG,
+ #endif
+        MORSE_COUNT };
+ static uint8_t morse_speed = 15;
+ static uint16_t morse_pitch = 650;
+ static uint8_t morse_edit = 0;
+ static bool morse_rf_envelope;
+ static bool morse_source_saved;
++static uint16_t morse_tx_channel;	// send only: 0 = Current, else a codeplug channel number
++static char morse_tx_digits[5];
++static uint8_t morse_tx_len;
+ 
+ static uint16_t morse_count(void) { return MORSE_COUNT; }
+@@ -8725,10 +8728,13 @@
+ static void morse_enter(void)
+ {
+ 	morse_edit = 0;
+ 	const radio_view_t *v = ui_view();
+ 	if (v->cw.wpm >= 5 && v->cw.wpm <= 40)
+ 		morse_speed = v->cw.wpm;
+ 	if (v->cw.pitch_hz >= 400 && v->cw.pitch_hz <= 1000)
+ 		morse_pitch = v->cw.pitch_hz;
+ 	morse_rf_envelope = v->cw.rf_envelope;
++	morse_tx_channel = (uint16_t)ui_svc_setting_get(UI_SET_MORSE_TX_CHANNEL);
++	morse_tx_len = 0;
++	morse_tx_digits[0] = '\0';
+ }
+@@ -8738,5 +8744,7 @@
+ static const char *morse_body(void)
+ {
+ 	const radio_view_t *v = ui_view();
++	if (v->cw.refused && v->cw.tx_bad_channel)
++		return TR(MORSE_TOOL_TX_CHANNEL_INVALID, "TX channel invalid; not sent");
+ 	if (v->cw.refused) {
+ 		switch (v->cw.tx_deny) {
+@@ -8760,4 +8768,5 @@
+ #if CONFIG_CHANNEL_EDIT
+ 		TRN(MORSE_TOOL_CUSTOM, "Play message"),
+ #endif
++		TRN(MORSE_TOOL_TX_CHANNEL, "TX channel"),
+ 		TRN(MORSE_TOOL_SEND_CQ, "Send CQ (FM)"),
+@@ -8795,8 +8804,26 @@
+ 	case MORSE_PITCH:
+ 		sb_u32(&b, morse_pitch, 1);
+ 		sb_str(&b, " Hz");
+ 		break;
++	case MORSE_TX_CHANNEL:
++		if (morse_edit == i) {
++			sb_str(&b, morse_tx_len != 0 ? morse_tx_digits : "_");
++		} else if (morse_tx_channel == 0) {
++			sb_str(&b, TR(MORSE_TOOL_CURRENT, "Current"));
++		} else {
++			channel_t ch;
++			sb_u32(&b, morse_tx_channel, 1);
++			if (codeplug_channel(morse_tx_channel, &ch)) {
++				sb_chr(&b, ' ');
++				sb_str(&b, ch.name);
++			} else {
++				sb_str(&b, " ?");
++				it->flags |= UI_ITEM_DIM;
++			}
++		}
++		break;
+ 	default: break;
+ 	}
+-	if (morse_edit == i && (i == MORSE_SOURCE || i == MORSE_SPEED || i == MORSE_PITCH))
++	if (morse_edit == i && (i == MORSE_SOURCE || i == MORSE_SPEED || i == MORSE_PITCH ||
++	    i == MORSE_TX_CHANNEL))
+ 		it->flags |= UI_ITEM_EDIT;
+@@ -8835,6 +8862,7 @@
+ static void morse_send_text(void)
+ {
+ 	if (*morse_message != '\0' &&
+-	    !radio_req_cw_send_text(morse_message, (uint8_t)strlen(morse_message), morse_speed, morse_pitch))
++	    !radio_req_cw_send_text(morse_message, (uint8_t)strlen(morse_message), morse_speed, morse_pitch,
++				    morse_tx_channel))
+ 		ui_toast(TR(MORSE_TOOL_SEND_FAILED, "Couldn't send Morse message"));
+ }
+@@ -8870,8 +8898,14 @@
+ 	case MORSE_CQ: radio_req_cw(CW_PREVIEW_CQ, morse_speed, morse_pitch); break;
+ 	case MORSE_CALL: radio_req_cw(CW_PREVIEW_CALL, morse_speed, morse_pitch); break;
+ 	case MORSE_73: radio_req_cw(CW_PREVIEW_73, morse_speed, morse_pitch); break;
+-	case MORSE_SEND_CQ: radio_req_cw(CW_SEND_CQ, morse_speed, morse_pitch); break;
+-	case MORSE_SEND_CALL: radio_req_cw(CW_SEND_CALL, morse_speed, morse_pitch); break;
+-	case MORSE_SEND_73: radio_req_cw(CW_SEND_73, morse_speed, morse_pitch); break;
++	case MORSE_TX_CHANNEL:
++		morse_tx_len = 0;
++		morse_tx_digits[0] = '\0';
++		morse_edit = (uint8_t)i;
++		ui_toast(TR(MORSE_TOOL_TX_CHANNEL_HINT, "Type channel, 0=Current, OK"));
++		break;
++	case MORSE_SEND_CQ: radio_req_cw_tx(CW_SEND_CQ, morse_speed, morse_pitch, morse_tx_channel); break;
++	case MORSE_SEND_CALL: radio_req_cw_tx(CW_SEND_CALL, morse_speed, morse_pitch, morse_tx_channel); break;
++	case MORSE_SEND_73: radio_req_cw_tx(CW_SEND_73, morse_speed, morse_pitch, morse_tx_channel); break;
+ #if CONFIG_CHANNEL_EDIT
+ 	case MORSE_CUSTOM: ui_menu_text_open(morse_message, CODEPLUG_NAME_LEN, morse_play_text); break;
+@@ -8888,39 +8922,85 @@
+ }
+ 
++static uint16_t morse_tx_value(void)
++{
++	uint16_t value = 0;
++	for (uint8_t i = 0; i < morse_tx_len; i++)
++		value = (uint16_t)(value * 10u + (uint16_t)(morse_tx_digits[i] - '0'));
++	return value;
++}
++
+ static bool morse_key(const input_event_t *ev)
+ {
+ 	if (morse_edit == 0)
+ 		return false;
+ 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_BACK) {
++		if (morse_edit == MORSE_TX_CHANNEL) { // cancel the entry, the saved channel stands
++			morse_edit = 0;
++			morse_tx_len = 0;
++			morse_tx_digits[0] = '\0';
++			return true;
++		}
+ 		bool source = morse_edit == MORSE_SOURCE ? morse_source_saved : morse_rf_envelope;
+ 		morse_enter();
+ 		morse_rf_envelope = source;
+ 		return true;
+ 	}
+ 	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
+-		if (morse_edit == MORSE_SOURCE) {
++		if (morse_edit == MORSE_TX_CHANNEL) {
++			if (morse_tx_len == 0) { // OK with nothing typed keeps the saved channel
++				morse_edit = 0;
++				return true;
++			}
++			uint16_t value = morse_tx_value();
++			if (value > 1024) { // stay in the entry; Back cancels it
++				ui_toast(TR(MORSE_TOOL_TX_CHANNEL_RANGE, "TX channel 0-1024"));
++				return true;
++			}
++			morse_tx_channel = value;
++			ui_svc_setting_set(UI_SET_MORSE_TX_CHANNEL, value);
++		} else if (morse_edit == MORSE_SOURCE) {
+ 			if (ui_view()->cw.active && morse_rf_envelope != ui_view()->cw.rf_envelope)
+ 				radio_req_cw(morse_rf_envelope ? CW_RX_RF_START : CW_RX_START, morse_speed, morse_pitch);
+ 		} else
+ 			radio_req_cw(CW_CONFIG, morse_speed, morse_pitch);
+ 		morse_edit = 0;
++		return true;
++	}
++	if (morse_edit == MORSE_TX_CHANNEL && ev->gesture == GESTURE_PRESS &&
++	    ev->action >= ACT_DIGIT_0 && ev->action <= ACT_DIGIT_9) {
++		if (morse_tx_len < 4) {
++			morse_tx_digits[morse_tx_len++] = (char)('0' + ev->action - ACT_DIGIT_0);
++			morse_tx_digits[morse_tx_len] = '\0';
++		}
+ 		return true;
+ 	}
+ 	if (ev->gesture != GESTURE_PRESS && ev->gesture != GESTURE_REPEAT && ev->action != ACT_ENC_STEP)
+ 		return false;
+ 	int dir = ev->action == ACT_NAV_UP ? 1 : ev->action == ACT_NAV_DOWN ? -1 :
+ 		ev->action == ACT_ENC_STEP ? ev->value : 0;
+ 	if (dir == 0)
+ 		return false;
+-	if (morse_edit == MORSE_SOURCE) {
++	if (morse_edit == MORSE_TX_CHANNEL) {
++		int value = (morse_tx_len != 0 ? morse_tx_value() : morse_tx_channel) + dir;
++		value = value < 0 ? 0 : value > 1024 ? 1024 : value;
++		char rev[4];
++		morse_tx_len = 0;
++		do {
++			rev[morse_tx_len++] = (char)('0' + value % 10);
++			value /= 10;
++		} while (value != 0);
++		for (uint8_t i = 0; i < morse_tx_len; i++)
++			morse_tx_digits[i] = rev[morse_tx_len - 1u - i];
++		morse_tx_digits[morse_tx_len] = '\0';
++	} else if (morse_edit == MORSE_SOURCE) {
+ 		if (dir % 2 != 0)
+ 			morse_rf_envelope = !morse_rf_envelope;
+ 	} else if (morse_edit == MORSE_SPEED) {
+ 		int speed = morse_speed + dir;
+ 		morse_speed = (uint8_t)(speed < 5 ? 5 : speed > 40 ? 40 : speed);
+ 	} else {
+ 		int pitch = morse_pitch + dir * 25;
+ 		morse_pitch = (uint16_t)(pitch < 400 ? 400 : pitch > 1000 ? 1000 : pitch);
+ 	}
+ 	return true;
+ }
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -1860,7 +1860,9 @@
+ #if CONFIG_CW
+-void radio_req_cw(uint8_t command, uint8_t wpm, uint16_t pitch)
++static void radio_req_cw_chan(uint8_t command, uint8_t wpm, uint16_t pitch, uint16_t tx_channel)
+ {
+ 	view.cw.wpm = wpm;
+ 	view.cw.pitch_hz = pitch;
++	view.cw.tx_channel = tx_channel;
++	view.cw.tx_bad_channel = false;
+ 	switch (command) {
+ 	case CW_RX_START:
+@@ -1895,10 +1897,21 @@
+ 	case CW_SEND_CQ:
+ 	case CW_SEND_CALL:
+ 	case CW_SEND_73:
+-	case CW_SEND_TEXT:
+-		view.cw.refused = view.ch.mode != RADIO_MODE_FM || view.ch.rx_only || !view.ch.tx_hz ||
+-			(view.ch.bw != RADIO_BW_12K5 && view.ch.bw != RADIO_BW_25K) ||
+-			view.cw.active || view.cw.preview || view.cw.key_armed;
++	case CW_SEND_TEXT: {
++		bool bad = false;
++		if (tx_channel != 0) {
++			channel_t ch;
++			bad = !codeplug_channel(tx_channel, &ch) || ch.kind != CODEPLUG_KIND_NONE ||
++				ch.mode != RADIO_MODE_FM || ch.rx_only || !ch.tx_hz ||
++				(ch.bw != RADIO_BW_12K5 && ch.bw != RADIO_BW_25K);
++			view.cw.tx_bad_channel = bad;
++			view.cw.refused = bad || view.cw.active || view.cw.preview || view.cw.key_armed;
++		} else {
++			view.cw.refused = view.ch.mode != RADIO_MODE_FM || view.ch.rx_only || !view.ch.tx_hz ||
++				(view.ch.bw != RADIO_BW_12K5 && view.ch.bw != RADIO_BW_25K) ||
++				view.cw.active || view.cw.preview || view.cw.key_armed;
++		}
+ 		view.cw.rf_tx = !view.cw.refused;
+ 		break;
++	}
+ 	case CW_KEY_ARM: view.cw.key_armed = !view.cw.key_armed; break;
+@@ -1923,17 +1936,28 @@
+ }
+ 
++void radio_req_cw(uint8_t command, uint8_t wpm, uint16_t pitch)
++{
++	radio_req_cw_chan(command, wpm, pitch, 0);
++}
++
++void radio_req_cw_tx(uint8_t command, uint8_t wpm, uint16_t pitch, uint16_t tx_channel)
++{
++	if (command == CW_SEND_CQ || command == CW_SEND_CALL || command == CW_SEND_73)
++		radio_req_cw_chan(command, wpm, pitch, tx_channel);
++}
++
+ bool radio_req_cw_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch)
+ {
+ 	if (!text || !len)
+ 		return false;
+ 	radio_req_cw(CW_PREVIEW_TEXT, wpm, pitch);
+ 	return true;
+ }
+ 
+-bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch)
++bool radio_req_cw_send_text(const char *text, uint8_t len, uint8_t wpm, uint16_t pitch, uint16_t tx_channel)
+ {
+ 	if (!text || !len)
+ 		return false;
+-	radio_req_cw(CW_SEND_TEXT, wpm, pitch);
++	radio_req_cw_chan(CW_SEND_TEXT, wpm, pitch, tx_channel);
+ 	return true;
+ }
+diff --git a/tests/host/uiSignalToolsTest.c b/tests/host/uiSignalToolsTest.c
+--- a/tests/host/uiSignalToolsTest.c
++++ b/tests/host/uiSignalToolsTest.c
+@@ -6,6 +6,7 @@
+ #include "radio/monitor_cw.h"
+ #include "radio/radio_am.h"
+ #include "ui/ui_nav.h"
+ #include "ui/ui_app.h"
++#include "ui/ui_svc.h"
+ // The simulator owns a writable descriptor, as in sim/ui_sim.c.
+ #define board board_as_declared
+@@ -250,6 +251,50 @@
+ 	unsigned before = sim_rec.beeps;
+ 	CHECK(run("ok"));
+ 	CHECK(sim_view()->cw.rf_tx && sim_rec.beeps == before);
+ }
+ 
++static uint16_t morse_row(const char *label)
++{
++	const ui_scr_def_t *morse = ui_scr[SCR_MORSE];
++	for (uint16_t i = 0; i < morse->count(); i++) {
++		ui_item_t item = {0};
++		morse->item(i, &item);
++		if (strcmp(item.label, label) == 0)
++			return i;
++	}
++	return UINT16_MAX;
++}
++
++static void morse_tx_channel_test(const sim_geom_t *screen)
++{
++	sim_reset(screen, SIM_MAP_K);
++	if (!run("vfokey dlmode:fm quick 8 ctx down ok expect:screen=morse"))
++		return;
++	const ui_scr_def_t *morse = ui_scr[SCR_MORSE];
++	uint16_t tx_row = morse_row("TX channel"), send_row = morse_row("Send CQ (FM)");
++	CHECK(tx_row != UINT16_MAX && send_row != UINT16_MAX);
++	for (uint16_t i = 0; i < morse->count() && strcmp(ui_app_focus_label(), "TX channel") != 0; i++)
++		CHECK(run("down"));
++	CHECK(strcmp(ui_app_focus_label(), "TX channel") == 0);
++	// Out of range stays in the entry and saves nothing; Back cancels it.
++	CHECK(run("ok 1 0 2 5 ok back"));
++	CHECK(ui_svc_setting_get(UI_SET_MORSE_TX_CHANNEL) == 0);
++	// A channel that does not exist is saved as typed, then refused at send: no fallback.
++	CHECK(run("ok 9 9 9 ok"));
++	CHECK(ui_svc_setting_get(UI_SET_MORSE_TX_CHANNEL) == 999);
++	ui_item_t item = {0};
++	morse->item(tx_row, &item);
++	CHECK(strncmp(item.value, "999", 3) == 0);
++	morse->select(send_row, false);
++	CHECK(sim_view()->cw.refused && sim_view()->cw.tx_bad_channel && !sim_view()->cw.rf_tx);
++	CHECK(sim_view()->cw.tx_channel == 999);
++	CHECK(strcmp(morse->body(), "TX channel invalid; not sent") == 0);
++	// 0 is Current again, and the same send goes out on the selected channel.
++	morse->select(tx_row, false);
++	CHECK(run("0 ok"));
++	CHECK(ui_svc_setting_get(UI_SET_MORSE_TX_CHANNEL) == 0);
++	morse->select(send_row, false);
++	CHECK(sim_view()->cw.rf_tx && sim_view()->cw.tx_channel == 0 && !sim_view()->cw.tx_bad_channel);
++}
++
+ static void signal_tools_access_test(const sim_geom_t *screen)
+@@ -290,5 +335,6 @@
+ 	morse_source_test(screen);
+ 	morse_test(screen);
+ 	morse_send_test(screen);
++	morse_tx_channel_test(screen);
+ 	if (failures)
+ 		return 1;
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -14788,5 +14788,5 @@
+ 		req(RREQ_CW_TOOL, wide ? CW_RX_START : CW_KEY_ARM);
+ 		CHECK(wide ? sm.view.cw.active : sm.view.cw.key_armed);
+-		radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), now);
++		radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), 0, now);
+ 		CHECK(!sm.view.cw.active && !sm.view.cw.key_armed);
+ 		CHECK(sm.view.cw.rf_tx && hw.keyed && hw.tx_bw == chans[1].bw && tone.hz == 650 && !tone.down);
+@@ -14820,7 +14820,38 @@
+ 		sm.set.tx_inhibit = false;
+ 		sm.view.ch.rx_only = true;
+ 		req(RREQ_CW_TOOL, CW_SEND_73);
+ 		CHECK(sm.view.cw.refused && sm.view.cw.tx_deny == TXDENY_RX_ONLY);
+ 		CHECK(!hw.keyed && hw.tx_calls == 2);
+ 	}
++
++	// A chosen TX channel: its frequency, bandwidth, tone and TOT, while channel 1 stays
++	// selected. An invalid chosen channel is refused with no fallback to channel 1.
++	setup_codeplug();
++	start();
++	memset(&tone, 0, sizeof(tone));
++	sm.set.talk_permit = false;
++	uint32_t rx_hz = hw.rx_hz;
++	int tx_calls = hw.tx_calls;
++	radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), 999, now);
++	CHECK(sm.view.cw.refused && sm.view.cw.tx_bad_channel && sm.view.cw.tx_channel == 999);
++	CHECK(!hw.keyed && hw.tx_calls == tx_calls);
++	chans[3].mode = RADIO_MODE_DMR;
++	radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), 3, now);
++	CHECK(sm.view.cw.refused && sm.view.cw.tx_bad_channel && !hw.keyed && hw.tx_calls == tx_calls);
++	chans[2].bw = RADIO_BW_25K;
++	chans[2].tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
++	chans[2].tot_s = 1;
++	radio_sm_cw_send_text(&sm, "CQ", 2, cw_control_arg(5, 650, CW_SEND_TEXT), 2, now);
++	CHECK(sm.view.cw.rf_tx && hw.keyed && hw.tx_hz == chans[2].tx_hz && hw.tx_bw == RADIO_BW_25K);
++	CHECK(same_tone(hw.tx_tone, chans[2].tx_tone) && sm.view.cw.tx_channel == 2);
++	run(900);
++	CHECK(sm.view.cw.rf_tx && hw.keyed);
++	run(200); // channel 2's 1 s TOT cuts the send; the receiver is back on channel 1
++	CHECK(!sm.view.cw.rf_tx && !hw.keyed && hw.rx_hz == rx_hz);
++	chans[2].rx_only = true;
++	tx_calls = hw.tx_calls;
++	radio_sm_cw_send_text(&sm, "E", 1, cw_control_arg(20, 650, CW_SEND_TEXT), 2, now);
++	CHECK(sm.view.cw.refused && sm.view.cw.tx_bad_channel && sm.view.cw.tx_deny == TXDENY_RX_ONLY);
++	CHECK(!hw.keyed && hw.tx_calls == tx_calls);
++	chans[2].rx_only = false;
+ }
+diff --git a/tests/host/cwRequestTest.py b/tests/host/cwRequestTest.py
+--- a/tests/host/cwRequestTest.py
++++ b/tests/host/cwRequestTest.py
+@@ -80,8 +80,26 @@
+     // Text must pass through the text-copy API, never this bare-command API.
+     unsigned before = sends;
+     radio_req_cw(CW_PREVIEW_TEXT, 20, 700);
+     radio_req_cw(CW_SEND_TEXT, 20, 700);
+     radio_req_cw(UINT8_MAX, 20, 700);
+     CHECK(sends == before);
++
++    // The send API carries the TX channel in arg2; only the three send commands pass it.
++    static const uint8_t send_commands[] = { CW_SEND_CQ, CW_SEND_CALL, CW_SEND_73 };
++    for (unsigned i = 0; i < sizeof(send_commands); i++) {
++        before = sends;
++        memset(&queued, 0xAA, sizeof(queued));
++        radio_req_cw_tx(send_commands[i], 37, 975, 300);
++        CHECK(sends == before + 1u);
++        CHECK(queued.type == RREQ_CW_TOOL);
++        CHECK((uint8_t)queued.arg == send_commands[i]);
++        CHECK(queued.arg2 == 300);
++        CHECK(queued_wait == pdMS_TO_TICKS(50));
++    }
++    before = sends;
++    radio_req_cw_tx(CW_RX_START, 20, 700, 300);
++    radio_req_cw_tx(CW_SEND_TEXT, 20, 700, 300);
++    radio_req_cw_tx(CW_PREVIEW_CQ, 20, 700, 300);
++    CHECK(sends == before);
+ 
+     requests = NULL;
+@@ -124,3 +142,4 @@
+     source = (args.task_source or tree / "core/radio/radio_task.c").read_text()
+-    adapter = "\n".join(function(source, name) for name in ("send", "post", "cw_control", "radio_req_cw"))
++    adapter = "\n".join(function(source, name)
++                        for name in ("send", "post", "post_pair", "cw_control", "radio_req_cw", "radio_req_cw_tx"))
+     with tempfile.TemporaryDirectory(prefix="cw-request-test-") as directory:
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -735,7 +735,26 @@
+ 	for (uint8_t theme = 0; theme <= SETTINGS_SMALL_MASK; theme++) {
+ 		settings_set_theme(&s, theme);
+ 		CHECK(settings_theme(&s) == (theme == 1 || theme == 3 ? theme : 0) && settings_crash_contact(&s) == 2047);
+ 		CHECK(s.home_flags == (SETTINGS_HOME_NO_ZONE | SETTINGS_HOME_COMPACT_DUAL | SETTINGS_HOME_NO_SCAN_NUMBER));
+ 		settings_set_theme(&s, SETTINGS_THEME_BLACK_ORANGE);
+ 	}
++	// The Morse TX channel packs into the reserved byte and home_flags bits 4-6: an older
++	// record's 0 or 1 (the deleted Pink emphasis) reads as Current, and theme/Home writers
++	// keep the channel bits while the channel keeps theirs.
++	s.morse_tx_lo = 0;
++	CHECK(settings_morse_tx_channel(&s) == 0);
++	s.morse_tx_lo = 1;
++	CHECK(settings_morse_tx_channel(&s) == 0);
++	for (uint16_t n = 0; n <= 1024; n++) {
++		settings_set_morse_tx_channel(&s, n);
++		CHECK(settings_morse_tx_channel(&s) == n);
++		CHECK((s.home_flags & (SETTINGS_HOME_NO_ZONE | SETTINGS_HOME_COMPACT_DUAL |
++			       SETTINGS_HOME_NO_SCAN_NUMBER)) ==
++		      (SETTINGS_HOME_NO_ZONE | SETTINGS_HOME_COMPACT_DUAL | SETTINGS_HOME_NO_SCAN_NUMBER));
++	}
++	settings_set_morse_tx_channel(&s, 300);
++	settings_set_theme(&s, 3);
++	CHECK(settings_morse_tx_channel(&s) == 300 && settings_theme(&s) == 3);
++	settings_set_morse_tx_channel(&s, 0);
++	CHECK(settings_morse_tx_channel(&s) == 0 && !(s.home_flags & SETTINGS_HOME_MORSE_TX_HI));
+ }
+@@ -776,3 +795,3 @@
+ 	w->vfo2_talk = 0x80000000u | 9996543u;
+-	w->home_name_first = 1;
++	w->morse_tx_lo = 1;
+ 	settings_end(1);
+@@ -782,5 +801,5 @@
+ 	CHECK(st.load == SETTINGS_LOADED && s.squelch == 6 && s.dual_b == 1026 &&
+ 	      s.dual_state == (SETTINGS_DUAL_ON | SETTINGS_DUAL_B_SEL) && s.vfo2_rx_hz == 446006250u &&
+-	      s.vfo2_talk == (0x80000000u | 9996543u) && s.home_name_first == 1);
++	      s.vfo2_talk == (0x80000000u | 9996543u) && s.morse_tx_lo == 1);
+ 
+ 	// An older firmware saves page 0 only (seq 3, after this firmware's 1 and 2)
+@@ -798,15 +817,15 @@
+ 	CHECK(st.load == SETTINGS_LOADED && st.seq == 5 && s.squelch == 2 && s.vfo2_rx_hz == 147000000u);
+ 
+-	// A page 1 ending at the old size keeps the default Home layout.
++	// A page 1 ending at the old size keeps the default Morse TX channel (Current).
+ 	settings_defaults(&pl);
+ 	sim_flash_create(FLASH_SIZE, &map);
+-	pl.home_name_first = 1;
++	pl.morse_tx_lo = 1;
+ 	put_record(&map, 1, 0, 10, SETTINGS_LAYOUT | (1u << SETTINGS_PAGE_SHIFT),
+-		   offsetof(settings_t, home_name_first) - SETTINGS_PAGE_BYTES, (const uint8_t *)&pl + SETTINGS_PAGE_BYTES,
++		   offsetof(settings_t, morse_tx_lo) - SETTINGS_PAGE_BYTES, (const uint8_t *)&pl + SETTINGS_PAGE_BYTES,
+ 		   true, true);
+ 	put_record(&map, 1, 1, 11, SETTINGS_LAYOUT, SETTINGS_PAGE_BYTES, &pl, true, true);
+ 	boot();
+ 	settings_read(&s);
+-	CHECK(s.home_name_first == 0);
++	CHECK(s.morse_tx_lo == 0);
+ 
+ 	// A page 1 newer than page 0 is not the set's
+diff --git a/docs/user/12-scan.md b/docs/user/12-scan.md
+--- a/docs/user/12-scan.md
++++ b/docs/user/12-scan.md
+@@ -276,6 +276,15 @@
+ oscillator. See the [feature matrix](../feature-matrix.md) for board capabilities.
+ 
++
++**TX channel** chooses where those sends go. It starts at **Current**, the selected channel, sent with its TX
++tone and the power and time-out in force. Select the row, type a channel number from 1 to 1024, and press OK to
++send on that channel instead: its TX frequency, bandwidth, power, TX tone and time-out are used, whatever channel
++is selected, and the choice is saved. Type **0** for Current again. Back cancels the entry. A chosen channel that
++does not exist, is not plain FM, is RX only, or has no usable TX frequency is refused with "TX channel invalid;
++not sent" — the radio never falls back to the selected channel. Sending is always explicit: nothing sends Morse
++on a timer or at the end of a voice transmission.
++
+ Turning decoding off preserves the received text. Leaving the page stops decoding, and the first PTT press stops
+ it without transmitting. **Play** and **Practice key** use the local speaker. The explicit **Send ... (FM)** actions
+ transmit Morse tones only where the channel and radio permit transmission. Confirming a send leaves the
+ confirmation key silent so its tone cannot delay the transmission.
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -165,12 +165,25 @@
+ The audio path uses bounded integer processing and derives mark and space durations from the sample stream, so a
+ batch read does not give all its samples the task's timestamp. Its receive buffer is exclusively owned while
+ decoding; other consumers of that input are suspended until it is released. A board without the required receive
+ audio path refuses **FM audio** instead of silently switching to an RF-envelope interpretation.
+ 
+ **Speed** is a fixed value from 5 to 40 WPM and must match the sender; the decoder does not estimate it. Changing
+ **RX source** while decoding restarts reception and clears the previous text. Canceling a source edit keeps the running
+ source and text. Stop preserves the received text, releases audio capture and allows the normal receive services
+ and battery saving to resume. Leaving the tool or pressing PTT cancels reception; the first PTT press does not
+ transmit. Local practice and explicit FM Morse transmission use their existing speaker and transmitter paths.
++
++### Morse send TX channel (CONFIG_CW)
++
++The **Send ... (FM)** actions are explicit and send-only; there is no automatic identification. **TX channel**
++is a persisted digit entry, 0 = Current (the selected channel, with its TX tone and the power and TOT in force)
++or a codeplug channel number 1..1024. A chosen channel need not be selected, and the selected channel need not
++be FM: the send uses the chosen channel's TX frequency, bandwidth (12.5 or 25 kHz), power, TX tone and TOT
++(the radio TOT where the channel has none), under the usual global inhibits (TX inhibit, band and TX-limit
++checks, hardware-option and critical-battery refusals, and busy-channel lockout while receiving on the selected
++channel). A chosen channel that is missing, not a plain FM channel, RX only, or without a usable TX frequency
++is refused as an invalid TX channel with no fallback to the selected channel. The 120 s hard cap still applies.
++Storage is `settings_morse_tx_channel` (settings-store.md): the reserved byte that was `home_name_first` plus
++`home_flags` bits 4-6, stored as channel + 1 so older records read as Current.
+ 
+ ### 2.1 Dual watch
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -249,3 +249,4 @@
+ | talk permit style | The appended `rs_permit_style` byte lets the owner pick a chirp or three beeps across modes. Zero keeps each mode's original behavior. The existing flags still store talk-permit enable and FM roger beep. |
+-| visual style | Page 1: `classic_style` uses the first byte reserved after the VFO digital settings. Zero uses the build's default style. One uses RadioFoundry styling and boot artwork. Two uses the centered Home layout with RadioFoundry boot artwork. The appended byte `home_name_first` is 1 for a larger channel name on Pink Home, 0 for the default frequency emphasis. Older records read 0. |
++| visual style | Page 1: `classic_style` uses the first byte reserved after the VFO digital settings. Zero uses the build's default style. Deleted styles 1-4 read back as Mr513. |
++| Morse TX channel | Page 1: `morse_tx_lo` (the appended byte that was `home_name_first`, reserved after Pink Home was deleted; 0 or 1 in an older record) is the low byte and `home_flags` bits 4-6 (`SETTINGS_HOME_MORSE_TX_HI`, unused before) the top three bits of the stored value, the channel + 1. Stored 0 or 1 reads as Current (0), so no older record names a channel; 2..1025 read as channels 1..1024. Read and write through `settings_morse_tx_channel` / `settings_set_morse_tx_channel` (`settings.h`); the other `home_flags` writers keep these bits. |
+ 

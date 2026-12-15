@@ -1,7 +1,7 @@
 diff --git a/core/ui/ui.c b/core/ui/ui.c
 --- a/core/ui/ui.c
 +++ b/core/ui/ui.c
-@@ -39,3 +39,13 @@
+@@ -39,6 +39,16 @@
  #define SPLASH_MS		1000
 -#define FRAME_MIN_MS		50	// at most 20 redraws a second
 +// Scan flash + fast TX (Sean, Dec 14, 2026): while a scan is searching,
@@ -15,8 +15,11 @@ diff --git a/core/ui/ui.c b/core/ui/ui.c
 +static bool ui_prev_view_valid;
 +#define FRAME_MIN_MS		(ui_frame_urgent ? 0 : 50)	// at most 20 redraws a second, urgent states excepted
 +#define UI_FAST_WAIT_MS		10	// searching / PTT poll wake
- 
-@@ -165,5 +176,7 @@ static void ui_task(void *arg)
+ // Keys still waiting put a redraw off, so a burst of keys costs one: a changed list repaints most of a large panel
+ // (a full frame of a 240x320 panel driven a byte at a time is near 0.2 s). Not longer than this, so the screen keeps
+ // up with a held key
+ #define FRAME_DEFER_MS		300
+@@ -171,5 +181,7 @@ static void ui_task(void *arg)
  			set_backlight(ui_app_brightness());
 +			if (ev.action == ACT_PTT)
 +				ui_frame_urgent = true;	// PTT: TX/denied screen at once, no frame-gate wait
@@ -24,7 +27,7 @@ diff --git a/core/ui/ui.c b/core/ui/ui.c
  				ui_app_key(&ev);	// soft off: the first key wakes the radio (ui_app_key consumes it)
  			dirty = true;
  		}
-@@ -175,5 +188,20 @@ static void ui_task(void *arg)
+@@ -178,5 +190,20 @@ static void ui_task(void *arg)
  		// The graph takes the latest sample even when the home meter did not change.
  		if (s != serial || ui_app_rssi_graph_open()) {
  			serial = s;
