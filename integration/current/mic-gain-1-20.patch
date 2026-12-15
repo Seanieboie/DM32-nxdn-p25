@@ -1,0 +1,458 @@
+diff --git a/core/radio/mic_gain.h b/core/radio/mic_gain.h
+--- a/core/radio/mic_gain.h
++++ b/core/radio/mic_gain.h
+@@ -2,6 +2,7 @@
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// Microphone gain (Settings > Talk & listen > Mic gain; docs/spec/radio-features.md 3.6): a step 0..10, 2 dB a step,
+-// 5 = the board's own levels. A board with hal_radio_t.mic_gain gets the step as a dB offset for FM and DMR (the
+-// modem's microphone gain); otherwise DMR scales the mic samples before the vocoder (ambeVoiceSetMicGain) and FM
+-// isn't changed.
++// Microphone gain (Settings > Talk & listen > Mic gain; docs/spec/radio-features.md 3.6): a step 1..20,
++// 10 = the board's own levels. A board with hal_radio_t.mic_gain gets the step as a dB offset for FM and DMR (the
++// modem's microphone gain, 1 dB a step, -9..+10 dB); otherwise the digital voice paths scale the mic samples
++// before their encoders (radio/mic_gain_pcm.h) and FM isn't changed. Steps saved by firmware with the old 0..10
++// scale are migrated on read (settings_mic_gain in settings/settings.h).
+ //
+@@ -14,11 +14,17 @@
+ #include "config.h"
+ 
+-#define MIC_GAIN_STEPS		10u	// steps 0..10
+-#define MIC_GAIN_UNITY		5u	// the board's levels
+-#define MIC_GAIN_STEP_DB	2
++#define MIC_GAIN_MIN		1u	// the lowest step
++#define MIC_GAIN_STEPS		20u	// steps 1..20
++#define MIC_GAIN_UNITY		10u	// the board's levels
++#define MIC_GAIN_STEP_DB	1	// hardware, P25 and M17 gain a step; DMR/D-STAR software gain goes higher (mic_gain_pcm.h)
+ 
+-// The dB offset of a step (clamped to 0..10): -10..+10
++// The dB offset of a step (clamped to 1..20): -9..+10
+ static inline int8_t mic_gain_offset_db(uint8_t step)
+ {
+-	return (int8_t)(((int)(step > MIC_GAIN_STEPS ? MIC_GAIN_STEPS : step) - (int)MIC_GAIN_UNITY) * MIC_GAIN_STEP_DB);
++	if (step < MIC_GAIN_MIN) {
++		step = MIC_GAIN_MIN;
++	} else if (step > MIC_GAIN_STEPS) {
++		step = MIC_GAIN_STEPS;
++	}
++	return (int8_t)(((int)step - (int)MIC_GAIN_UNITY) * MIC_GAIN_STEP_DB);
+ }
+diff --git a/core/radio/mic_gain.c b/core/radio/mic_gain.c
+--- a/core/radio/mic_gain.c
++++ b/core/radio/mic_gain.c
+@@ -20,5 +20,7 @@
+ void radio_set_mic_gain_with_agc(uint8_t step, bool agc)
+ {
+-	if (step > MIC_GAIN_STEPS) {
++	if (step < MIC_GAIN_MIN) {
++		step = MIC_GAIN_MIN;
++	} else if (step > MIC_GAIN_STEPS) {
+ 		step = MIC_GAIN_STEPS;
+ 	}
+diff --git a/core/radio/mic_gain_pcm.h b/core/radio/mic_gain_pcm.h
+--- a/core/radio/mic_gain_pcm.h
++++ b/core/radio/mic_gain_pcm.h
+@@ -4,10 +4,23 @@
+ #include "radio/mic_gain.h"
+ 
+-// Software AMBE gain in Q8. The top two steps add 12 and 16 dB for quiet microphones.
++// Software AMBE gain in Q8 (DMR and D-STAR): 1 dB a step from -9 dB at step 1 to +6 dB at step 16, then
++// +9, +12, +14 and +16 dB at steps 17-20 for quiet microphones. The even steps keep the old 0..10 scale's
++// gains (old step n is new step 2n), so a migrated setting sounds as it did; the odd steps fill the gaps.
++// Index 0 is step 1's gain, so an unclamped 0 behaves as the lowest step.
+ static inline uint16_t mic_gain_step_q8(uint8_t step)
+ {
+-	static const uint16_t q8[MIC_GAIN_STEPS + 1] = { 81, 102, 128, 161, 203, 256, 322, 406, 511, 1019, 1615 };
++	static const uint16_t q8[MIC_GAIN_STEPS + 1] = { 91, 91, 102, 114, 128, 144, 161, 181, 203, 228, 256,
++						 287, 322, 362, 406, 455, 511, 722, 1019, 1283, 1615 };
++	return q8[step > MIC_GAIN_STEPS ? MIC_GAIN_STEPS : step];
++}
++
++// The same steps for P25 and M17, whose gain plateaus at +10 dB (their old top step): 1 dB a step all the
++// way, -9..+10 dB, as the board hook's offset (mic_gain_offset_db).
++static inline uint16_t mic_gain_step_q8_plateau(uint8_t step)
++{
++	static const uint16_t q8[MIC_GAIN_STEPS + 1] = { 91, 91, 102, 114, 128, 144, 161, 181, 203, 228, 256,
++						 287, 322, 362, 406, 455, 511, 573, 643, 722, 810 };
+ 	return q8[step > MIC_GAIN_STEPS ? MIC_GAIN_STEPS : step];
+ }
+ 
+ // Reduce positive gain for the entire block when its peak would clip.
+diff --git a/core/dmr/ambe/ambeVoice.c b/core/dmr/ambe/ambeVoice.c
+--- a/core/dmr/ambe/ambeVoice.c
++++ b/core/dmr/ambe/ambeVoice.c
+@@ -908,4 +908,4 @@
+ // --- set-up ---
+ 
+-// Manual software microphone gain. Step 5 passes the original samples.
++// Manual software microphone gain. Step 10 passes the original samples.
+ void ambeVoiceSetMicGain(uint8_t step)
+diff --git a/core/p25/p25Voice.c b/core/p25/p25Voice.c
+--- a/core/p25/p25Voice.c
++++ b/core/p25/p25Voice.c
+@@ -3,6 +3,7 @@
+ #include "config.h"
+ #include "radio/digital_rx_trim.h"
+ #if CONFIG_P25 && CONFIG_IMBE	// the whole file
+ #include "p25Voice.h"
++#include "radio/mic_gain_pcm.h"
+ 
+ #include <stddef.h>
+@@ -338,7 +338,5 @@
+ void p25VoiceSetMicGain(uint8_t step)
+ {
+-	// 2 dB a step around unity at 5, as the DMR voice path's
+-	static const uint16_t q8[11] = { 81, 102, 128, 161, 203, 256, 322, 406, 511, 643, 810 };
+-
+-	STORE(mic_gain_q8, q8[step > 10 ? 10 : step]);
++	// 1 dB a step around unity at 10, topping out at +10 dB (mic_gain_pcm.h)
++	STORE(mic_gain_q8, mic_gain_step_q8_plateau(step));
+ }
+diff --git a/core/m17/m17_voice.c b/core/m17/m17_voice.c
+--- a/core/m17/m17_voice.c
++++ b/core/m17/m17_voice.c
+@@ -670,7 +670,5 @@
+ void m17VoiceSetMicGain(uint8_t step)
+ {
+-	// 2 dB a step around unity at 5, as the other voice paths
+-	static const uint16_t q8[11] = { 81, 102, 128, 161, 203, 256, 322, 406, 511, 643, 810 };
+-
+-	STORE(mic_gain_q8, q8[step > 10 ? 10 : step]);
++	// 1 dB a step around unity at 10, topping out at +10 dB (mic_gain_pcm.h)
++	STORE(mic_gain_q8, mic_gain_step_q8_plateau(step));
+ }
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -106,3 +106,4 @@
+ 	uint8_t rs_reply_s;	// radio_settings_t.reply_s: 0-30 s, SETTINGS_UNSET8 = the codeplug's hang times
+-	uint8_t mic_gain;	// 0-10 (5 = as the board sets it); kept only: no board takes it yet
++	uint8_t mic_gain;	// Mic gain step: 1-20 (10 = as the board sets it) when mic_gain_scale is set, else the
++				// old 0-10 scale (5 = as the board sets it); through settings_mic_gain / settings_set_mic_gain
+ 	uint16_t auto_lock_s;	// lock the keys after this long without a key press, 0 = never
+@@ -272,3 +272,25 @@
+ static inline bool settings_zs_accept(const settings_t *s) { return s->zs_offers != SETTINGS_ZS_OFF; }
+ 
++// The Mic gain step (radio/mic_gain.h: 1..20, 10 = the board's levels). A record saved before the 1..20 scale
++// has mic_gain_scale 0 and mic_gain on the old 0..10 scale (5 = the board's levels): it reads doubled, so the
++// gain is unchanged (5 -> 10, 10 -> 20), with old 0 clamped to the new lowest step 1. The stored bytes are
++// left alone until the setting is next changed, when settings_set_mic_gain writes the new scale and marks it.
++// A value outside its scale (a damaged record) reads as unity, 10. Older firmware reading a 1..20 record sees
++// mic_gain above its 0..10 range and likewise falls back to its unity step.
++static inline uint8_t settings_mic_gain(const settings_t *s)
++{
++	if (s->mic_gain_scale != 0) {
++		return s->mic_gain >= 1 && s->mic_gain <= 20 ? s->mic_gain : 10;
++	}
++	if (s->mic_gain > 10) {
++		return 10;
++	}
++	return s->mic_gain == 0 ? 1 : (uint8_t)(s->mic_gain * 2);
++}
++static inline void settings_set_mic_gain(settings_t *s, uint8_t step)
++{
++	s->mic_gain = step < 1 ? 1 : step > 20 ? 20 : step;
++	s->mic_gain_scale = 1;
++}
++
+ // The DMR VFO's talk target
+@@ -278,3 +278,4 @@
+ 	uint8_t mr_disp[2];	// Mr513-family display options, packed (was reserved_airband[0..1]: 0 = as before)
+-	uint8_t reserved_airband;	// keeps the record free of padding (settings-store.md 3)
++	uint8_t mic_gain_scale;	// 1: mic_gain is a 1-20 step; 0 (was reserved_airband, an older record): the old
++				// 0-10 step, migrated on read (settings_mic_gain). Keeps the record free of padding
+ } settings_t;
+@@ -388,3 +388,3 @@
+ #define SETTINGS_AUDIO_NO_NOISE_REDUCTION	0x40u	// the vocoder's mic noise reduction off (DMR TX)
+-#define SETTINGS_AUDIO_AGC			0x80u	// the vocoder's mic AGC on (DMR TX; mic gain then step 5)
++#define SETTINGS_AUDIO_AGC			0x80u	// the vocoder's mic AGC on (DMR TX; mic gain then step 10)
+ #define SETTINGS_AUDIO_MASK			0xC0u
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -55,3 +55,4 @@
+ 	s->rs_reply_s = SETTINGS_UNSET8;
+-	s->mic_gain = 5;
++	s->mic_gain = 10;	// the board's levels, on the 1-20 scale (settings_mic_gain)
++	s->mic_gain_scale = 1;
+ 	s->ui_flags = SETTINGS_UI_HINTS | SETTINGS_UI_MESSAGE_TONE | SETTINGS_UI_ALIAS | SETTINGS_UI_PTT_LOCKED;
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -245,4 +245,4 @@
+ 	case UI_SET_MIC_GAIN:
+ 		settings_read(&st);
+-		return st.mic_gain <= 10 ? st.mic_gain : 5;
++		return settings_mic_gain(&st);
+ #if CONFIG_DSTAR_TX_EQ
+@@ -660,3 +660,3 @@
+ 		if (id == UI_SET_MIC_GAIN) {
+-			st->mic_gain = (uint8_t)clamp16(value, 0, 10);
++			settings_set_mic_gain(st, (uint8_t)clamp16(value, 1, 20));
+ 		} else if (id == UI_SET_AUTO_LOCK_S) {
+diff --git a/core/ui/ui_svc_radio.c b/core/ui/ui_svc_radio.c
+--- a/core/ui/ui_svc_radio.c
++++ b/core/ui/ui_svc_radio.c
+@@ -625,6 +625,6 @@
+ // DMR's AGC uses the board's base level. D-STAR still needs the requested manual step on software-gain radios.
+ static void apply_mic_gain(int32_t step, bool agc)
+ {
+-	if (step < 0) {
+-		step = 0;
++	if (step < (int32_t)MIC_GAIN_MIN) {
++		step = (int32_t)MIC_GAIN_MIN;
+ 	}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9419,3 +9419,3 @@
+ #endif
+-	NUMBER(TRN(SET_LABEL_MIC_GAIN, "Mic gain"), NULL, UI_SET_MIC_GAIN, 0, 10, 1, NULL),
++	NUMBER(TRN(SET_LABEL_MIC_GAIN, "Mic gain"), NULL, UI_SET_MIC_GAIN, 1, 20, 1, NULL),
+ 	TOGGLE(TRN(SET_LABEL_MIC_AGC, "Mic AGC"), "automatic gain level", UI_SET_MIC_AGC),
+diff --git a/core/debuglink/debuglink_view_radio.c b/core/debuglink/debuglink_view_radio.c
+--- a/core/debuglink/debuglink_view_radio.c
++++ b/core/debuglink/debuglink_view_radio.c
+@@ -686,3 +686,3 @@
+ 		if (a[0] == DL_SETTING_MIC_GAIN) {// not a radio_settings_t field: the UI stores it (radio/mic_gain.h)
+-			if (v > MIC_GAIN_STEPS) {
++			if (v < MIC_GAIN_MIN || v > MIC_GAIN_STEPS) {
+ 				return DL_ST_BAD_ARG;
+diff --git a/hal/hal_radio.h b/hal/hal_radio.h
+--- a/hal/hal_radio.h
++++ b/hal/hal_radio.h
+@@ -92,3 +92,3 @@
+ 	// Optional: the microphone gain of FM and DMR transmissions, db relative to the board's own levels (the Mic gain
+-	// setting, -10..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
++	// setting, -9..+10; core/radio/mic_gain.h). The board only stores it and applies it at the next transmission
+ 	void (*mic_gain)(int8_t db);
+diff --git a/tests/host/micGainTest.c b/tests/host/micGainTest.c
+--- a/tests/host/micGainTest.c
++++ b/tests/host/micGainTest.c
+@@ -2,3 +2,3 @@
+ // Copyright (c) 2026 The RadioFoundry Authors
+-// The mic gain setting (core/radio/mic_gain.c, docs/spec/radio-features.md 3.6): a step 0..10 goes to the board's
++// The mic gain setting (core/radio/mic_gain.c, docs/spec/radio-features.md 3.6): a step 1..20 goes to the board's
+ // hal_radio_t.mic_gain as a dB offset with DMR's sample scaling left at unity, or, without the hook, to the sample
+@@ -36,17 +36,17 @@
+ 	CHECK(radio_mic_gain() == MIC_GAIN_UNITY);
+-	CHECK(mic_gain_offset_db(0) == -10 && mic_gain_offset_db(5) == 0 && mic_gain_offset_db(10) == 10);
+-	CHECK(mic_gain_offset_db(7) == 4 && mic_gain_offset_db(200) == 10);
++	CHECK(mic_gain_offset_db(1) == -9 && mic_gain_offset_db(10) == 0 && mic_gain_offset_db(20) == 10);
++	CHECK(mic_gain_offset_db(14) == 4 && mic_gain_offset_db(0) == -9 && mic_gain_offset_db(200) == 10);
+ 
+ 	// No board hook: DMR scales the samples by the step
+ 	CHECK(!mic_gain_on_board() && mic_gain_available());
+-	radio_set_mic_gain(8);
+-	CHECK(ambe_step == 8 && hook_calls == 0 && radio_mic_gain() == 8);
++	radio_set_mic_gain(16);
++	CHECK(ambe_step == 16 && hook_calls == 0 && radio_mic_gain() == 16);
+ 
+ 	// The board's gain: the offset to the board, the samples at unity (not the step twice)
+ 	radio.mic_gain = hook;
+ 	CHECK(mic_gain_on_board());
+-	radio_set_mic_gain(8);
++	radio_set_mic_gain(16);
+ 	CHECK(hook_calls == 1 && hook_db == 6 && ambe_step == MIC_GAIN_UNITY);
+-	radio_set_mic_gain(0);
+-	CHECK(hook_calls == 2 && hook_db == -10 && ambe_step == MIC_GAIN_UNITY && radio_mic_gain() == 0);
++	radio_set_mic_gain(0);	// below the lowest step: clamped to 1
++	CHECK(hook_calls == 2 && hook_db == -9 && ambe_step == MIC_GAIN_UNITY && radio_mic_gain() == 1);
+ 	radio_set_mic_gain(42);	// clamped
+diff --git a/tests/host/ambeVoiceTest.c b/tests/host/ambeVoiceTest.c
+--- a/tests/host/ambeVoiceTest.c
++++ b/tests/host/ambeVoiceTest.c
+@@ -747,4 +747,4 @@
+ 	mic[1] = 1000;
+-	ambeVoiceSetMicGain(10);
++	ambeVoiceSetMicGain(20);
+ 	block();
+ 	CHECK(cap_pcm[0][0] == -6308 && cap_pcm[0][1] == 6308, "quiet PCM gets the requested gain");
+@@ -762,9 +762,9 @@
+ 	CHECK(memcmp(mic, cap_pcm[2], sizeof mic) == 0, "full-scale PCM receives no extra gain");
+-	ambeVoiceSetMicGain(0);
++	ambeVoiceSetMicGain(1);
+ 	block();
+-	CHECK(cap_pcm[3][0] == -10368 && cap_pcm[3][1] == 10367, "manual attenuation is preserved");
++	CHECK(cap_pcm[3][0] == -11648 && cap_pcm[3][1] == 11647, "manual attenuation is preserved");
+ 	CHECK(ncap == 4, "each PCM block reached the vocoder (%d)", ncap);
+ 	src->end(src->ctx);
+ 	block();
+-	ambeVoiceSetMicGain(5);
++	ambeVoiceSetMicGain(10);
+ 	ambeVoiceInit(&audio, &vocoder);
+diff --git a/tests/host/p25VoiceTest.c b/tests/host/p25VoiceTest.c
+--- a/tests/host/p25VoiceTest.c
++++ b/tests/host/p25VoiceTest.c
+@@ -315,3 +315,3 @@
+ 	p25VoiceTx(false);
+-	p25VoiceSetMicGain(8);
++	p25VoiceSetMicGain(16);
+ 	p25VoiceTx(true);
+@@ -325,5 +325,5 @@
+ 	p25VoiceTx(false);
+-	p25VoiceSetMicGain(5);
++	p25VoiceSetMicGain(10);
+ 	p25VoiceTx(true);
+ 	mic_n = 0;
+ 	raw = tx_blocks(2, 2500);
+@@ -340,8 +340,8 @@
+ 	p25VoiceTx(false);
+-	p25VoiceSetMicGain(10);
++	p25VoiceSetMicGain(20);
+ 	p25VoiceTx(true);
+ 	tx_blocks(1, 6000);
+ 	p25VoiceGetStats(&s);
+ 	CHECK(s.tx_mic_peak >= 32767, "maximum gain did not saturate a loud block: %u", (unsigned)s.tx_mic_peak);
+-	p25VoiceSetMicGain(5);
++	p25VoiceSetMicGain(10);
+ 	p25VoiceTx(false);
+diff --git a/tests/host/m17VoiceTest.c b/tests/host/m17VoiceTest.c
+--- a/tests/host/m17VoiceTest.c
++++ b/tests/host/m17VoiceTest.c
+@@ -107,3 +107,3 @@
+ 		m17VoiceBegin(arena_mem, sizeof arena_mem, run_on_alt, alt_stack + sizeof alt_stack, test_us);
+-		m17VoiceSetMicGain(pass == 0 ? 5 : 10);
++		m17VoiceSetMicGain(pass == 0 ? 10 : 20);
+ 		m17VoiceTx(true);
+@@ -120,3 +120,3 @@
+ 	CHECK(memcmp(frames[0], frames[1], sizeof frames[0]) == 0);
+-	m17VoiceSetMicGain(5);
++	m17VoiceSetMicGain(10);
+ }
+diff --git a/tests/host/dstarTxEqTest.c b/tests/host/dstarTxEqTest.c
+--- a/tests/host/dstarTxEqTest.c
++++ b/tests/host/dstarTxEqTest.c
+@@ -89,3 +89,3 @@
+ 			dstar_tx_eq_process(&eq, in, out, BLOCK);
+-			uint16_t requested = dstar_tx_eq_compensate_gain((uint16_t)(2u * mic_gain_step_q8(10)));
++			uint16_t requested = dstar_tx_eq_compensate_gain((uint16_t)(2u * mic_gain_step_q8(20)));
+ 			uint16_t gain = mic_gain_limit_q8(out, BLOCK, requested);
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -4559,3 +4559,4 @@
+ 	settings_read(&sv);
+-	CHECK(sv.auto_lock_s == 0 && sv.mic_gain == 5 && sv.privacy_type[1] == 0 && sv.rs_stored == 0);
++	CHECK(sv.auto_lock_s == 0 && sv.mic_gain == 10 && sv.mic_gain_scale == 1 && sv.privacy_type[1] == 0 &&
++	      sv.rs_stored == 0);
+ 	CHECK(sv.ref_trim_ppb == 0);
+@@ -5385,3 +5385,3 @@
+ 	CHECK(ui_svc_setting_get(UI_SET_BRIGHTNESS) == 100 && ui_svc_setting_get(UI_SET_SQUELCH) == 3 &&
+-	      ui_svc_setting_get(UI_SET_MIC_GAIN) == 5);
++	      ui_svc_setting_get(UI_SET_MIC_GAIN) == 10);
+ 	CHECK(ui_svc_setting_get(UI_SET_LONG_PRESS_MS) == 777 && ui_svc_setting_get(UI_SET_REPEAT_MS) == 111);
+@@ -12609,3 +12609,3 @@
+ 	radio_set_mic_gain(saved_gain);
+-	// The 5-to-10 change boosts decoded energy, subject to the input peak limiter and AMBE quantization.
++	// The 10-to-20 change boosts decoded energy, subject to the input peak limiter and AMBE quantization.
+ 	CHECK(energy[0] > 0 && energy[1] > 6 * energy[0] && energy[1] < 16 * energy[0]);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -984,3 +984,3 @@
+ 	{ "S mic AGC on", "", "ok 7 3 down down down down down ok", "set71=1 shows=AGC", 9, false },
+-	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=5", 2, false },
++	{ "S mic gain while AGC is on", "ok 7 3 down down down down down ok", "up ok", "toast=Mic_AGC_sets set13=10", 2, false },
+ #if CONFIG_DSTAR_TX_EQ
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -727,4 +727,30 @@
+ 	CHECK(settings_tones_off(&s) == 0 && s.sound_flags == SETTINGS_KNOB_LOCK);
+ }
+ 
++// The Mic gain scale migration: a record from the 0..10 scale (mic_gain_scale 0) reads doubled with old 0
++// clamped to 1, a 1..20 record reads as stored, and a value outside its scale reads as unity (10)
++static void test_mic_gain_scale(void)
++{
++	settings_t s;
++
++	memset(&s, 0, sizeof s);
++	CHECK(settings_mic_gain(&s) == 1);
++	s.mic_gain = 5;
++	CHECK(settings_mic_gain(&s) == 10);
++	s.mic_gain = 10;
++	CHECK(settings_mic_gain(&s) == 20);
++	s.mic_gain = 77;
++	CHECK(settings_mic_gain(&s) == 10);
++	settings_set_mic_gain(&s, 13);
++	CHECK(s.mic_gain == 13 && s.mic_gain_scale == 1 && settings_mic_gain(&s) == 13);
++	settings_set_mic_gain(&s, 0);
++	CHECK(s.mic_gain == 1 && settings_mic_gain(&s) == 1);
++	settings_set_mic_gain(&s, 99);
++	CHECK(s.mic_gain == 20 && settings_mic_gain(&s) == 20);
++	s.mic_gain = 0;
++	CHECK(settings_mic_gain(&s) == 10);
++	settings_defaults(&s);
++	CHECK(s.mic_gain == 10 && s.mic_gain_scale == 1 && settings_mic_gain(&s) == 10);
++}
++
+ // The last dual watch B in beeps bits 1-7 and mic_gain bits 4-7: every code reads back, beeps and the mic gain stay
+@@ -936,3 +936,4 @@
+ 		{ offsetof(settings_t, dstar_tx_eq), 463 },
+ 		{ offsetof(settings_t, vfo_dmr_type), 464 },
++		{ offsetof(settings_t, mic_gain_scale), 471 },
+ 	};
+@@ -1194,2 +1194,3 @@
+ 	test_sound_flags();
++	test_mic_gain_scale();
+ 	test_map_end();
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -325,5 +325,8 @@
+ ### 3.6 Mic gain
+ 
+-Settings > Talk & listen > Mic gain has steps 0–10. Step 5 uses the board's own levels (`core/radio/mic_gain.c`).
+-The steps are 2 dB apart for hardware gain. Software DMR and D-STAR use +12 dB at step 9 and +16 dB at step 10.
++Settings > Talk & listen > Mic gain has steps 1–20. Step 10 uses the board's own levels (`core/radio/mic_gain.c`).
++Hardware gain and the P25/M17 software gain are 1 dB a step, -9 dB at step 1 to +10 dB at step 20. Software
++DMR and D-STAR follow the same steps to +6 dB at step 16, then +9, +12, +14 and +16 dB at steps 17–20. A
++setting saved on the old 0–10 scale (5 = the board's levels) is read doubled, with old 0 clamped to 1, so its
++gain is unchanged; the next change stores it on the new scale (`settings_mic_gain`, `settings_t.mic_gain_scale`).
+ A board can add D-STAR preamp gain to compensate for quiet microphone PCM. The peak limiter bounds the combined
+@@ -332,3 +332,3 @@
+ |---|---|---|
+-| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the samples to the vocoder are not scaled |
++| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 10) dB, written into the modem's mic gain at each FM transmit start | the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the samples to the vocoder are not scaled |
+ | without it (including the DM-32UV) | not changed | the mic samples are scaled before the vocoder (`ambeVoiceSetMicGain`); positive gain is capped by the peak of each PCM block |
+@@ -353,3 +353,3 @@
+ the mic gain also moves the VOX level. On boards without a microphone gain hook, D-STAR uses the saved manual level
+-even when the DMR vocoder uses AGC. Step 5 passes the original PCM and positive gain is limited by each block's peak.
++even when the DMR vocoder uses AGC. Step 10 passes the original PCM and positive gain is limited by each block's peak.
+ Without `CONFIG_DMR` and without the hook the row is dimmed.
+diff --git a/docs/user/17-settings.md b/docs/user/17-settings.md
+--- a/docs/user/17-settings.md
++++ b/docs/user/17-settings.md
+@@ -87,3 +87,3 @@
+ | FM broadcast step | 200 kHz, 100 kHz | 200 kHz | The VFO step in the broadcast band. 200 kHz lands on the odd tenths (88.1, 88.3), the stations in the Americas. You can still type any frequency. Only on radios with a broadcast receiver ([Air band and FM broadcast](07-channels-zones-vfo.md#air-band-and-fm-broadcast)) | Works |
+-| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets DMR and D-STAR transmit audio, and FM on radios that set the level in their microphone path ([Radio reference](23-radios.md)). In DMR and D-STAR, positive software gain is limited by each block's peak. On radios with software mic gain, D-STAR keeps the manual level even while DMR uses AGC | Works (DMR); D-STAR checked in simulation; FM not checked on air |
++| Mic gain | 1 to 20 | 10 | Microphone level, about 1 dB a step. 10 is the radio's normal level. A level saved by older firmware (0 to 10, 5 normal) is carried over at the same gain. Sets DMR and D-STAR transmit audio, and FM on radios that set the level in their microphone path ([Radio reference](23-radios.md)). In DMR and D-STAR, positive software gain is limited by each block's peak. On radios with software mic gain, D-STAR keeps the manual level even while DMR uses AGC | Works (DMR); D-STAR checked in simulation; FM not checked on air |
+ | Mic AGC | On, Off | Off | Evens out your level on DMR. While it is on, DMR uses the board's base level and the vocoder controls gain. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
+diff --git a/docs/spec/p25.md b/docs/spec/p25.md
+--- a/docs/spec/p25.md
++++ b/docs/spec/p25.md
+@@ -140,5 +140,5 @@
+ measured within 2.2 dB of the reference encoder's level. This is a transmit-input calibration only: the decoder and
+ its golden vectors are unchanged. YSF VW uses the same voice path, calibration and limiter. The microphone setting
+-remains 2 dB per step around step 5.
++is 1 dB per step around step 10, topping out at +10 dB at step 20.
+ 
+ The gain code sets the mean of a frame's log amplitudes, and its lowest value is a floor. A quiet frame with a few
+diff --git a/docs/spec/settings-store.md b/docs/spec/settings-store.md
+--- a/docs/spec/settings-store.md
++++ b/docs/spec/settings-store.md
+@@ -160,3 +160,4 @@
+ | broadcast step | Page 1: `rs_bcast_step`, `radio_settings_t.bcast_step` + 1 (1 = 200 kHz on the odd tenths, 2 = 100 kHz); 0 (never set, or no page 1) = the default, 200 kHz. Settings > Talk & listen > FM broadcast step ([airband-and-broadcast.md](airband-and-broadcast.md) 4.4) |
+-| AM airband step | Page 1, appended: `rs_airband_step`, `radio_settings_t.airband_step` + 1 (1 = 25 kHz, 2 = the 8.33 kHz grid); 0 (never set, or an older record) = the default, 25 kHz. Settings > Talk & listen > AM airband step ([airband-and-broadcast.md](airband-and-broadcast.md) 3). Three reserved bytes follow it |
++| AM airband step | Page 1, appended: `rs_airband_step`, `radio_settings_t.airband_step` + 1 (1 = 25 kHz, 2 = the 8.33 kHz grid); 0 (never set, or an older record) = the default, 25 kHz. Settings > Talk & listen > AM airband step ([airband-and-broadcast.md](airband-and-broadcast.md) 3). Two `mr_disp` bytes and `mic_gain_scale` follow it |
++| Mic gain scale | Page 1, last byte (was the last reserved byte after `rs_airband_step`): `mic_gain_scale` 1 = `mic_gain` is a 1–20 step (10 = the board's levels); 0 (an older record) = `mic_gain` is the old 0–10 step (5 = the board's levels), read doubled with old 0 clamped to 1 through `settings_mic_gain`. The next Mic gain change stores the new scale and sets the byte. Size and offsets unchanged |
+ | zone journal | Page 1, appended for the zone editor: `zone_jrn_kind` (0 none, 1 add, 2 delete), `zone_jrn_index` (the index added at or deleted from), `zone_jrn_count` (the stored zone count before it, 0 with only the built-in zone). Written before a zone write that moves zone indexes and cleared in the record that moves `zone_index` and `roam_zones` to match; set at power on, the change is finished from the zone list (`zone_edit_settle`, [ui.md](ui.md) 2.2). 0 (no page 1, an older record) = none |
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -420,3 +420,3 @@
+ | 23 | on u8, max_ms u16 (optional) | `radio_req_tone_burst`: the 1750 Hz burst, keys up while on (FM channels, CONFIG_FM_TX_TONES builds). It ends by itself `max_ms` after it started (0 or missing: `inject_max_ms`, also the cap), as PTT does, so a host that goes away, or a link the radio's own transmission jams, can't leave the radio keyed; `tone_burst_max_ms` in the version reply is the cap, and its presence says the burst has the limit |
+-| 24 | id u8, value u16 | one radio setting (`radio_set_settings`: in effect at once and saved by the settings store, as from the settings screen; the ids marked "not stored" below are RAM only): 1 tot_s, 2 tot_warn_s, 3 bcl (0 off, 1 carrier, 2 wrong tone), 4 roger_beep, 5 tx_inhibit, 6 scan_resume (0 time, 1 carrier, 2 stop), 7 scan_hold_s, 8 scan_delay_ms, 9 scan_dwell_ms, 10 scan_priority, 11 beep_level (0-100), 12 key_beep, 13 vox (0 off, 1 channel, 2 all), 14 vox_level (0-10), 15 vox_tail_ms, 16 rx_save (0-3), 17 rx_save_idle_s, 18 battery_off_s, 19 scan_beep, 20 reply_s (0-30, 255 = the codeplug's hang times), 21 roam_rssi_dbm (-125..-60, two's complement), 22 roam_hyst_db (1-30), 23 roam_probe (0 passive, 1 wake), 24 roam_check_s (0 or 30-3600), 25 roam_beacon_s (0 or 10-600), 26 roam_beacon_len_s (1-10), 27 roam_survey (0 off, 1 synced, 2 per site), 28 rpt_beacon (0/1), 29 mic_gain (0-10, `radio_set_mic_gain`: the UI's stored setting is not changed, so a restart brings it back; unavailable when the setting does nothing in this build), 30 dual_delay_ms (0-10000), 31 enc_options (0-7, the vocoder's encode options `VOCODER_OPT_*` for the next frames, `ambeVoiceSetEncodeOptions`: not stored, so a restart or a change of Mic noise reduction or Mic AGC brings the settings' back; 0 gives the AMBE+2 hosts' plain 0x800 word; unavailable when the vocoder has no options, a bad argument in builds without DMR; `dmr-voice.md` 6), 32 zs_offers (0 off, 1 ask; `zone_share_set_offers`, not stored: a restart brings back the stored setting; unavailable without `CONFIG_ZONE_SHARE`; `zone-share.md` 5.1), 33 sfr_cwid (the SFR repeater's CW ID interval, `sfr.md` 4: 0 off, 1 5 min, 2 10 min, 3 15 min, 4 30 min; refused without `CONFIG_SFR_CWID`), 34 sfr_rx (an SFR user's receive mode, `sfr.md` 4: 0 repeater only, 1 first copy, 2 dual-path RX; 2 is refused without `CONFIG_SFR_DUALPATH_RX`), 35 ref_trim (the reference trim, ppb -10000..+10000 as two's complement, rounded to 100 ppb (0.1 ppm); `radio_set_ref_trim`: not stored, so a restart brings back the stored setting; unavailable on a radio without `hal_radio_t.ref_trim`; `radio-features.md` 6.1), 36 tones_off (the Settings > Sound tones that are off, bits as `beep.tones_off`; stored as the menu stores them, `codeplug_keys_store`: each tone's key is written to the codeplug's settings area when it can be, `codeplug-settings.md` 5.2; busy when the codeplug holds a key that couldn't be updated; a bit past the tones is a bad argument), 37 gps (Settings > Location > GPS, 0 off, 1 on; stored and applied as the menu does: `board_t.gps` switches the module's power once it has been heard, [position.md](position.md) 2; unavailable without `CONFIG_GPS` or on a radio without a module), 38 zone_scan_dwell_ms (zone scan only, adaptive 20 ms or 25-500 in 25 ms steps; applied and stored like Tools > Zone scan speed; DMR minimum 50 ms with a 75 ms fallback, `radio-features.md` 2). Out of range: bad argument |
++| 24 | id u8, value u16 | one radio setting (`radio_set_settings`: in effect at once and saved by the settings store, as from the settings screen; the ids marked "not stored" below are RAM only): 1 tot_s, 2 tot_warn_s, 3 bcl (0 off, 1 carrier, 2 wrong tone), 4 roger_beep, 5 tx_inhibit, 6 scan_resume (0 time, 1 carrier, 2 stop), 7 scan_hold_s, 8 scan_delay_ms, 9 scan_dwell_ms, 10 scan_priority, 11 beep_level (0-100), 12 key_beep, 13 vox (0 off, 1 channel, 2 all), 14 vox_level (0-10), 15 vox_tail_ms, 16 rx_save (0-3), 17 rx_save_idle_s, 18 battery_off_s, 19 scan_beep, 20 reply_s (0-30, 255 = the codeplug's hang times), 21 roam_rssi_dbm (-125..-60, two's complement), 22 roam_hyst_db (1-30), 23 roam_probe (0 passive, 1 wake), 24 roam_check_s (0 or 30-3600), 25 roam_beacon_s (0 or 10-600), 26 roam_beacon_len_s (1-10), 27 roam_survey (0 off, 1 synced, 2 per site), 28 rpt_beacon (0/1), 29 mic_gain (1-20, `radio_set_mic_gain`: the UI's stored setting is not changed, so a restart brings it back; unavailable when the setting does nothing in this build), 30 dual_delay_ms (0-10000), 31 enc_options (0-7, the vocoder's encode options `VOCODER_OPT_*` for the next frames, `ambeVoiceSetEncodeOptions`: not stored, so a restart or a change of Mic noise reduction or Mic AGC brings the settings' back; 0 gives the AMBE+2 hosts' plain 0x800 word; unavailable when the vocoder has no options, a bad argument in builds without DMR; `dmr-voice.md` 6), 32 zs_offers (0 off, 1 ask; `zone_share_set_offers`, not stored: a restart brings back the stored setting; unavailable without `CONFIG_ZONE_SHARE`; `zone-share.md` 5.1), 33 sfr_cwid (the SFR repeater's CW ID interval, `sfr.md` 4: 0 off, 1 5 min, 2 10 min, 3 15 min, 4 30 min; refused without `CONFIG_SFR_CWID`), 34 sfr_rx (an SFR user's receive mode, `sfr.md` 4: 0 repeater only, 1 first copy, 2 dual-path RX; 2 is refused without `CONFIG_SFR_DUALPATH_RX`), 35 ref_trim (the reference trim, ppb -10000..+10000 as two's complement, rounded to 100 ppb (0.1 ppm); `radio_set_ref_trim`: not stored, so a restart brings back the stored setting; unavailable on a radio without `hal_radio_t.ref_trim`; `radio-features.md` 6.1), 36 tones_off (the Settings > Sound tones that are off, bits as `beep.tones_off`; stored as the menu stores them, `codeplug_keys_store`: each tone's key is written to the codeplug's settings area when it can be, `codeplug-settings.md` 5.2; busy when the codeplug holds a key that couldn't be updated; a bit past the tones is a bad argument), 37 gps (Settings > Location > GPS, 0 off, 1 on; stored and applied as the menu does: `board_t.gps` switches the module's power once it has been heard, [position.md](position.md) 2; unavailable without `CONFIG_GPS` or on a radio without a module), 38 zone_scan_dwell_ms (zone scan only, adaptive 20 ms or 25-500 in 25 ms steps; applied and stored like Tools > Zone scan speed; DMR minimum 50 ms with a 75 ms fallback, `radio-features.md` 2). Out of range: bad argument |
+ | 25 | on u8: 1 network, 0 serial | switch the USB personality once the reply has gone out (`CONFIG_USB_NETWORK`; status 4 without it). The radio re-enumerates; in network mode this link answers over UDP to the radio's address, port 3334 (`docs/spec/usb-network.md`) |
