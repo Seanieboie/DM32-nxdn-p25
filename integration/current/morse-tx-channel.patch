@@ -770,7 +770,7 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	chans[2].tot_s = 1;
 +	radio_sm_cw_send_text(&sm, "CQ", 2, cw_control_arg(5, 650, CW_SEND_TEXT), 2, now);
 +	CHECK(sm.view.cw.rf_tx && hw.keyed && hw.tx_hz == chans[2].tx_hz && hw.tx_bw == RADIO_BW_25K);
-+	CHECK(same_tone(hw.tx_tone, chans[2].tx_tone) && sm.view.cw.tx_channel == 2);
++	CHECK(hw.tx_tone.type == TONE_CTCSS && hw.tx_tone.value == 1000 && sm.view.cw.tx_channel == 2);
 +	run(900);
 +	CHECK(sm.view.cw.rf_tx && hw.keyed);
 +	run(200); // channel 2's 1 s TOT cuts the send; the receiver is back on channel 1
