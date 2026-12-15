@@ -670,6 +670,80 @@ index 0231f80..185fced 100644
  WEAK uint32_t ui_svc_feat_data(void) { return 0; }
  WEAK uint32_t ui_svc_feat_storage(void) { return 0; }
  WEAK uint32_t ui_svc_feat_radio(void) { return 0; }
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2163,13 +2163,17 @@
+ #endif
+ 	       ~(nxdn_radio ? 0 : UI_FEAT_NXDN);
+ }
+-// My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once
++// My radio's names (ui_svc_name_*): placeholders, as the user's own would be; a save writes at once. The per-mode
++// identities (ui_svc_identity_*) likewise: kept here, Auto (0 / blank) at reset, a save counts as a codeplug write.
++// Without these the weak stub in ui_svc_stub.c answered every identity save with false ("Couldn't save")
+ static char sim_names[UI_NAME_COUNT][17];
++static ui_identity_t sim_identities[UI_IDENTITY_COUNT];
+ static void sim_names_reset(void)
+ {
+ 	strcpy(sim_names[UI_NAME_RADIO], "Q0TEST");
+ 	strcpy(sim_names[UI_NAME_BOOT1], "Q0TEST");
+ 	strcpy(sim_names[UI_NAME_BOOT2], "Jamie Thompson");
++	memset(sim_identities, 0, sizeof sim_identities);
+ }
+ void ui_svc_name_get(uint8_t which, char out[17])
+ {
+@@ -2184,6 +2188,51 @@
+ 	sim_rec.codeplug_writes++;
+ 	return true;
+ }
++void ui_svc_identity_get(uint8_t which, ui_identity_t *out)
++{
++	memset(out, 0, sizeof *out);
++	if (which < UI_IDENTITY_COUNT)
++		*out = sim_identities[which];
++}
++bool ui_svc_identity_set_unit(uint8_t which, uint32_t unit)
++{
++	switch (which) {
++#if CONFIG_P25
++	case UI_IDENTITY_P25:
++#endif
++#if CONFIG_NXDN
++	case UI_IDENTITY_NXDN:
++#endif
++#if CONFIG_P25 || CONFIG_NXDN
++		sim_identities[which].unit = unit;
++		sim_identities[which].call[0] = '\0';
++		sim_rec.codeplug_writes++;
++		return true;
++#endif
++	default:
++		return false;	// a call sign row, or a mode not in this build (as ui_svc_storage.c refuses)
++	}
++}
++bool ui_svc_identity_set_call(uint8_t which, const char *call)
++{
++	switch (which) {
++#if CONFIG_YSF
++	case UI_IDENTITY_YSF:
++#endif
++#if CONFIG_M17
++	case UI_IDENTITY_M17:
++#endif
++#if CONFIG_YSF || CONFIG_M17
++		sim_identities[which].unit = 0;
++		strncpy(sim_identities[which].call, call, sizeof sim_identities[which].call - 1);
++		sim_identities[which].call[sizeof sim_identities[which].call - 1] = '\0';
++		sim_rec.codeplug_writes++;
++		return true;
++#endif
++	default:
++		return false;
++	}
++}
+ void ui_svc_boot_text(char line1[17], char line2[17])
+ {
+ 	strcpy(line1, sim_names[UI_NAME_BOOT1]);
 diff --git a/docs/spec/ui.md b/docs/spec/ui.md
 index eb84c02..eae90ed 100644
 --- a/docs/spec/ui.md
