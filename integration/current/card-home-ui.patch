@@ -9924,10 +9924,10 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 @@ -6853,7 +6853,7 @@ static uint16_t about_max;
  
 -// The text's bytes: the two lists make generated, this build's font lines, and 340 for the rest (the version lines,
-+// The text's bytes: the two lists make generated, this build's font lines, and 470 for the rest (the version lines,
++// The text's bytes: the two lists make generated, this build's font lines, and 768 for the rest (the version lines,
  // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
 -#define ABOUT_TEXT_MAX (340u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
-+#define ABOUT_TEXT_MAX (470u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (768u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
  
  static const char *about_text(void)
  {
