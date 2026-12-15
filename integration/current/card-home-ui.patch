@@ -9924,28 +9924,33 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 @@ -6853,7 +6853,7 @@ static uint16_t about_max;
  
 -// The text's bytes: the two lists make generated, this build's font lines, and 340 for the rest (the version lines,
-+// The text's bytes: the two lists make generated, this build's font lines, and 440 for the rest (the version lines,
++// The text's bytes: the two lists make generated, this build's font lines, and 470 for the rest (the version lines,
  // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
 -#define ABOUT_TEXT_MAX (340u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
-+#define ABOUT_TEXT_MAX (440u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (470u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
  
  static const char *about_text(void)
  {
-@@ -6892,6 +6892,14 @@ static const char *about_text(void)
+@@ -6892,9 +6892,19 @@ static const char *about_text(void)
  		   !CONFIG_P25 && !CONFIG_NXDN && !CONFIG_YSF && !CONFIG_DSTAR && !CONFIG_M17 ? "dmr-fm" :
  		   "custom");
  	sb_chr(&b, '\n');
-+	// Fork identity (Sean, Dec 14, 2026): derivative name, his own category
-+	// for this fork version, upstream credits below kept as they are
-+	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "Firmware: RadioFoundry MR513")));
-+	sb_chr(&b, '\n');
-+	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION, "This fork version: MR513 v1.0")));
-+	sb_chr(&b, '\n');
-+	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION_NAME, "Sean WW4EOC (responsible)")));
++	// Fork identity (Sean, Dec 14, 2026): the divider under the
++	// License line sets his fork version/responsible lines apart.
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "RadioFoundry")));
 +	sb_chr(&b, '\n');
  	sb_str(&b, TR(BODY_RADIO, "Radio: "));
  	sb_str(&b, board.name);
  	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(ABOUT_BODY_LICENSE, "License: "));
+ 	sb_str(&b, "MIT, (c) 2026 The RadioFoundry Authors\n");
++	sb_str(&b, "------------------------\n");
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION, "Fork version: MR513 v1.0")));
++	sb_chr(&b, '\n');
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION_NAME, "Responsible: Sean WW4EOC")));
++	sb_chr(&b, '\n');
++	sb_chr(&b, '\n');
+ 	// The authors (the copyright line above) are everyone who has contributed: too many to list here, so the page
 
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 --- a/core/ui/card_home.inc
