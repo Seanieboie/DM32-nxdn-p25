@@ -10341,3 +10341,87 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 -			    "back ok 7 2 up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
 +			    "back ok 7 2 up up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
  #else
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5400,6 +5400,16 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *title, const char *text,
+ 	uint16_t *first, bool labels)
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-	ch_theme_sync();	// the selected style carries into every screen, not only Home/menus
++	// The selected style carries into every screen, not only Home/menus -- but
++	// not over a long text page: About's text lives in the render scratch, and
++	// ch_theme_sync writes the palette into the same scratch at offset
++	// UI_RENDER_ROW_TEXT_BYTES (200), which cut About off at byte 200
++	// ("Respoa", Sean's photo Dec 15, 2026). A long page was entered from a
++	// list draw that already synced, so ui_col is current either way.
++#ifndef UI_RENDER_ROW_TEXT_BYTES
++#define UI_RENDER_ROW_TEXT_BYTES 200u
++#endif
++	if (strlen(text) <= UI_RENDER_ROW_TEXT_BYTES)
++		ch_theme_sync();
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6853,7 +6853,7 @@ static uint16_t about_max;
+ 
+-// The text's bytes: the two lists make generated, this build's font lines, and 768 for the rest (the version lines,
++// The text's bytes: the two lists make generated, this build's font lines, and 448 for the rest (the version lines,
+ // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
+-#define ABOUT_TEXT_MAX (768u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (448u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
+ 
+ static const char *about_text(void)
+ {
+@@ -6886,14 +6886,6 @@ static const char *about_text(void)
+ 		sb_str(&b, RFOUNDRY_GIT_DATE);
+ 	}
+ 	sb_chr(&b, '\n');
+-	sb_str(&b, tr(TRX(ABOUT_BODY_PRESET, "Preset: ")));
+-	// The release variant this image was built as, from the modes in it: full
+-	// carries every mode, multimode drops D-STAR/M17, dmr-fm is DMR/FM/APRS only
+-	sb_str(&b, CONFIG_DSTAR && CONFIG_M17 && CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF ? "full" :
+-		   CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF ? "multimode" :
+-		   !CONFIG_P25 && !CONFIG_NXDN && !CONFIG_YSF && !CONFIG_DSTAR && !CONFIG_M17 ? "dmr-fm" :
+-		   "custom");
+-	sb_chr(&b, '\n');
+ 	// Fork identity (Sean, Dec 14, 2026): the divider under the
+ 	// License line sets his fork version/responsible lines apart.
+ 	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "RadioFoundry")));
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3055,3 +3055,31 @@ static void trunk_card_checks(void)
+ 	}
++	// About in Mr513 (Sean, Dec 15, 2026: "Respoa" -- the text page's theme
++	// sync wrote the palette over About's scratch text at byte 200). The full
++	// Responsible line and the Maintainers below it must survive and scroll.
++	{
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		bool resp = false, maint = false, preset = false;
++		if (!sim_run("wait:300 ok 7 up ok ok expect:screen=about", err, sizeof err)) {
++			printf("FAIL about navigation in Mr513: %s\n", err);
++			fails++;
++		} else {
++			for (unsigned row = 0; row < 40 && !(resp && maint); row++) {
++				resp |= sim_run("expect:shows=Responsible:_Sean_WW4EOC", err, sizeof err);
++				maint |= sim_run("expect:shows=Maintainers:", err, sizeof err);
++				preset |= sim_run("expect:shows=Preset:", err, sizeof err);
++				if (!sim_run("down", err, sizeof err))
++					break;
++			}
++			if (!resp || !maint || preset) {
++				printf("FAIL about fork lines in Mr513: responsible %d maintainers %d preset %d\n",
++				       resp, maint, preset);
++				fails++;
++			}
++		}
++	}
+ 	printf("# Trunk card checks done\n");
+ }
