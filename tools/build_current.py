@@ -519,7 +519,16 @@ def main():
 	# redraws capped at 20/s by FRAME_MIN_MS; TX, denied TX and scan phase changes bypass the
 	# frame gate. ui.c only; neither Bubble nor Card Home touches ui.c, so order is safe.
 	run('git', 'apply', '--binary', PATCH_DIR / 'ui-scan-tx-fast.patch', cwd=tree)
+	# My Radio multimode IDs (Sean, Dec 14, 2026, recommended design): per-mode P25/NXDN unit ID
+	# and YSF/M17 callsign editor rows, blank/0 = Auto; trunk system ID never written. Before
+	# card-home so its ui_menus hunks apply after; validated that order.
+	run('git', 'apply', '--binary', PATCH_DIR / 'my-radio-multimode-ids.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'card-home-ui.patch', cwd=tree)
+	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
+	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
+	# card-home left reserved), before i18n sync so new strings are picked up.
+	run('git', 'apply', '--binary', PATCH_DIR / 'mic-gain-1-20.patch', cwd=tree)
+	run('git', 'apply', '--binary', PATCH_DIR / 'morse-tx-channel.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
