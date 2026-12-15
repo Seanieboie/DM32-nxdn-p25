@@ -515,6 +515,10 @@ def main():
 			except (KeyError, OSError, TypeError, ValueError) as error:
 				ap.error(str(error))
 	run('git', 'apply', '--binary', PATCH_DIR / 'ui-bubble-palettes.patch', cwd=tree)
+	# Scan flash + fast TX (Sean, Dec 14, 2026): searching scan keeps the UI waking fast with
+	# redraws capped at 20/s by FRAME_MIN_MS; TX, denied TX and scan phase changes bypass the
+	# frame gate. ui.c only; neither Bubble nor Card Home touches ui.c, so order is safe.
+	run('git', 'apply', '--binary', PATCH_DIR / 'ui-scan-tx-fast.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'card-home-ui.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
