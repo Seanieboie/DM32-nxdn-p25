@@ -1,0 +1,47 @@
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -39,3 +39,13 @@
+ #define SPLASH_MS		1000
+-#define FRAME_MIN_MS		50	// at most 20 redraws a second
++// Scan flash + fast TX (Sean, Dec 14, 2026): while a scan is searching,
++// the frequencies flash by until it opens; TX, denied TX and a scan phase
++// change redraw at once instead of waiting out the frame gate. The gate
++// itself stays 50 ms, so searching redraws cap at 20 a second.
++static bool ui_frame_urgent;	// next redraw ignores FRAME_MIN_MS
++static bool ui_scan_searching;	// scan on and not held on a signal
++static uint8_t ui_prev_state;
++static uint8_t ui_prev_scan_phase;
++static bool ui_prev_view_valid;
++#define FRAME_MIN_MS		(ui_frame_urgent ? 0 : 50)	// at most 20 redraws a second, urgent states excepted
++#define UI_FAST_WAIT_MS		10	// searching / PTT poll wake
+ 
+@@ -165,5 +176,7 @@ static void ui_task(void *arg)
+ 			set_backlight(ui_app_brightness());
++			if (ev.action == ACT_PTT)
++				ui_frame_urgent = true;	// PTT: TX/denied screen at once, no frame-gate wait
+ 			if (!was_off || ev.action == ACT_PTT || ev.action == ACT_MONITOR || ui_app_soft_off())
+ 				ui_app_key(&ev);	// soft off: the first key wakes the radio (ui_app_key consumes it)
+ 			dirty = true;
+ 		}
+@@ -175,5 +188,20 @@ static void ui_task(void *arg)
+ 		// The graph takes the latest sample even when the home meter did not change.
+ 		if (s != serial || ui_app_rssi_graph_open()) {
+ 			serial = s;
+ 			radio_get_view(&view);
++			ui_scan_searching = view.scan != 0 && view.state == RS_IDLE;
++			bool urgent = ui_prev_view_valid &&
++				(((uint8_t)view.state != ui_prev_state &&
++				  (view.state == RS_TX || view.state == RS_TX_DENIED)) ||
++				 (view.scan != 0 && view.scan_phase != ui_prev_scan_phase));
++			// A PTT press sets urgent before the state changes; keep it until
++			// TX/denied (or the next view change) takes over, then clear it so
++			// ordinary redraws go back under the 50 ms gate.
++			ui_frame_urgent = urgent ||
++				(ui_frame_urgent && view.state == RS_IDLE && ui_prev_state == RS_IDLE);
++			ui_prev_state = (uint8_t)view.state;
++			ui_prev_scan_phase = view.scan_phase;
++			ui_prev_view_valid = true;
++			if (ui_scan_searching || ui_frame_urgent)
++				dirty = true;	// searching: keep waking fast; urgent: redraw this pass
+ 		}
