@@ -1,0 +1,814 @@
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index f733384..4860ad1 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -17,6 +17,8 @@
+ #include "hal_time.h"
+ #include "debuglink/debuglink.h"
+ #include "debuglink/debuglink_proto.h"
++#include "debuglink/dl_settings.h"
++#include "ui/ui_svc.h"
+ #include "debuglink/debuglink_air.h"
+ #include "debuglink/dl_chip.h"
+ #include "debuglink/dl_shot.h"
+@@ -821,6 +823,176 @@ static size_t cmd_storage(const uint8_t *req, uint16_t len, uint8_t *out, size_t
+ 	}
+ }
+ 
++
++// --- named radio-menu settings (DL_CMD_SETTINGS, dl_settings.h, docs/spec/debuglink.md 3.29) ---
++// The field table: protocol field, range, and the UI_SET_* id it is stored through. Persisting is the firmware's
++// own path (ui_svc_setting_set: settings_t under its lock, saved after the rest delay, or at once with
++// DL_SET_F_FLUSH); applying is the UI task's (UI_EV_APPLY_SETTINGS), never this task's. Dual watch is the one
++// derived field: the UI_DUAL_ON bit of UI_SET_DUAL_B, the B channel and selected pane preserved.
++static const dl_set_desc_t dl_set_descs[] = {
++	{ DL_SET_F_VISUAL_STYLE, 0, UI_STYLE_COUNT - 1, DL_SET_K_STYLE },
++	{ DL_SET_F_THEME, 0, 3, DL_SET_K_THEME },
++	{ DL_SET_F_CLOCK, 0, 2, DL_SET_K_NORMAL },
++	{ DL_SET_F_CLOCK_TZ_HOURS, -12, 14, DL_SET_K_NORMAL },
++	{ DL_SET_F_DISTANCE_UNITS, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_MIC_GAIN, 1, 20, DL_SET_K_NORMAL },
++	{ DL_SET_F_MIC_AGC, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_SQUELCH, 0, 9, DL_SET_K_NORMAL },
++	{ DL_SET_F_DUAL_WATCH, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_METER, 0, 3, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_DENSITY, 0, 3, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_TX_STYLE, 0, 3, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_TOAST, 0, 3, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_LOCK_STYLE, 0, 3, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_CALLER, 0, 3, DL_SET_K_NORMAL },
++	{ DL_SET_F_CARD_ACCENT, 0, 7, DL_SET_K_NORMAL },
++	{ DL_SET_F_HIGHLIGHT_COLOR, 0, 7, DL_SET_K_NORMAL },
++	{ DL_SET_F_HOME_TEXT_COLOR, 0, 7, DL_SET_K_NORMAL },
++	{ DL_SET_F_FILLED_STATUS_BAR, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_LARGE_TEXT, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_BRIGHTNESS_PCT, 10, 100, DL_SET_K_NORMAL },
++	{ DL_SET_F_LOW_BATTERY_PCT, 5, 30, DL_SET_K_NORMAL },
++	{ DL_SET_F_KEYS_LOCKED, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_MORSE_TX_CHANNEL, 0, 1024, DL_SET_K_NORMAL },
++	{ DL_SET_F_KEY_TONES, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_TONE_VOLUME, 0, 10, DL_SET_K_NORMAL },
++	{ DL_SET_F_TALK_PERMIT_TONE, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_FM_ROGER_BEEP, 0, 2, DL_SET_K_NORMAL },
++	{ DL_SET_F_COMPACT_DUAL, 0, 1, DL_SET_K_NORMAL },
++};
++static const uint8_t dl_set_ui_ids[] = {
++	UI_SET_CLASSIC_STYLE, UI_SET_THEME, UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
++	UI_SET_MIC_GAIN, UI_SET_MIC_AGC, UI_SET_SQUELCH, UI_SET_DUAL_B,
++	UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST, UI_SET_MR_LOCK,
++	UI_SET_MR_CALLER, UI_SET_MR_ACCENT, UI_SET_ACCENT, UI_SET_HOME_TEXT_COLOR, UI_SET_STRIP,
++	UI_SET_LARGE_TEXT, UI_SET_BRIGHTNESS, UI_SET_LOW_BATTERY, UI_SET_KEYS_LOCKED,
++	UI_SET_MORSE_TX_CHANNEL, UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT,
++	UI_SET_ROGER_BEEP, UI_SET_HOME_COMPACT_DUAL,
++};
++_Static_assert(sizeof dl_set_descs / sizeof dl_set_descs[0] == DL_SET_F_COUNT - 1, "dl_set_descs fields");
++_Static_assert(sizeof dl_set_ui_ids == DL_SET_F_COUNT - 1, "dl_set_ui_ids fields");
++
++static size_t dl_set_error(uint8_t *out, uint8_t st, uint8_t field, uint8_t reason)
++{
++	out[0] = st;
++	out[1] = field;
++	out[2] = reason;
++	return 3;
++}
++
++static int16_t dl_set_get(uint8_t field)
++{
++	if (field == DL_SET_F_DUAL_WATCH)
++		return (ui_svc_setting_get(UI_SET_DUAL_B) & UI_DUAL_ON) != 0;
++	return (int16_t)ui_svc_setting_get(dl_set_ui_ids[field - 1]);
++}
++
++static bool dl_set_put(uint8_t field, int16_t value)
++{
++	if (field == DL_SET_F_DUAL_WATCH) {
++		int32_t packed = ui_svc_setting_get(UI_SET_DUAL_B);
++		packed = value != 0 ? packed | UI_DUAL_ON : packed & ~UI_DUAL_ON;
++		return ui_svc_setting_set(UI_SET_DUAL_B, packed);
++	}
++	return ui_svc_setting_set(dl_set_ui_ids[field - 1], value);
++}
++
++static size_t cmd_settings(const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
++{
++	if (len < 1)
++		return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_BAD_LENGTH);
++	switch (req[0]) {
++	case DL_SET_OP_INFO:
++		if (len > 2)
++			return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_BAD_LENGTH);
++		out[0] = DL_ST_OK;
++		out[1] = DL_SETTINGS_PROTO;
++		out[2] = DL_SET_F_COUNT - 1;
++		out[3] = DL_SET_SET_MAX;
++		out[4] = DL_SET_INFO_STRICT | DL_SET_INFO_FLUSH;
++		return 5;
++	case DL_SET_OP_GET_ALL:
++	case DL_SET_OP_GET: {
++		unsigned n = req[0] == DL_SET_OP_GET_ALL ? DL_SET_F_COUNT - 1 : len - 1;
++		if (req[0] == DL_SET_OP_GET_ALL ? len != 1 : len < 2)
++			return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_BAD_LENGTH);
++		if (3u + n * DL_SET_ENTRY_BYTES > cap)
++			return status_only(out, DL_ST_UNAVAILABLE);
++		for (unsigned i = 0; i < n; i++) {
++			uint8_t field = req[0] == DL_SET_OP_GET_ALL ? (uint8_t)(i + 1) : req[1 + i];
++			if (dl_set_find(dl_set_descs, DL_SET_F_COUNT - 1, field) == NULL)
++				return dl_set_error(out, DL_ST_BAD_ARG, field, DL_SET_ERR_UNKNOWN_FIELD);
++			dl_set_entry_put(out + 3 + i * DL_SET_ENTRY_BYTES, field, dl_set_get(field), 0);
++		}
++		out[0] = DL_ST_OK;
++		out[1] = DL_SETTINGS_PROTO;
++		out[2] = (uint8_t)n;
++		return 3u + n * DL_SET_ENTRY_BYTES;
++	}
++	case DL_SET_OP_DESCRIBE: {
++		if (len != 2)
++			return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_BAD_LENGTH);
++		unsigned n = 0;
++		for (unsigned i = 0; i < DL_SET_F_COUNT - 1; i++) {
++			const dl_set_desc_t *d = &dl_set_descs[i];
++			if (d->field < req[1])
++				continue;
++			if (3u + (n + 1) * DL_SET_DESC_BYTES > cap)
++				break;
++			uint8_t *e = out + 3 + n * DL_SET_DESC_BYTES;
++			e[0] = d->field;
++			put16(e + 1, (uint16_t)d->min);
++			put16(e + 3, (uint16_t)d->max);
++			e[5] = d->kind != DL_SET_K_NORMAL ? DL_SET_D_HOLES : 0;
++			n++;
++		}
++		out[0] = DL_ST_OK;
++		out[1] = DL_SETTINGS_PROTO;
++		out[2] = (uint8_t)n;
++		return 3u + n * DL_SET_DESC_BYTES;
++	}
++	case DL_SET_OP_SET: {
++		if (len < 2 || (len - 2) % DL_SET_ENTRY_BYTES != 0)
++			return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_BAD_LENGTH);
++		unsigned n = (len - 2) / DL_SET_ENTRY_BYTES;
++		uint8_t flags = req[1];
++		if (n > DL_SET_SET_MAX || (flags & ~(DL_SET_F_STRICT | DL_SET_F_FLUSH)) != 0)
++			return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_BAD_LENGTH);
++		if (3u + n * DL_SET_ENTRY_BYTES > cap)
++			return status_only(out, DL_ST_UNAVAILABLE);
++		dl_set_entry_t plan[DL_SET_SET_MAX];
++		uint8_t err_field = 0;
++		uint8_t err = dl_set_plan(dl_set_descs, DL_SET_F_COUNT - 1, req + 2, n,
++					  (flags & DL_SET_F_STRICT) != 0, plan, &err_field);
++		if (err != DL_SET_ERR_NONE)
++			return dl_set_error(out, DL_ST_BAD_ARG, err_field, err);
++		for (unsigned i = 0; i < n; i++)
++			if (!dl_set_put(plan[i].field, plan[i].value))
++				return dl_set_error(out, DL_ST_REFUSED, plan[i].field, DL_SET_ERR_SAVE);
++		bool flushed = (flags & DL_SET_F_FLUSH) == 0 || settings_flush();
++		ui_event_t ev = { .kind = UI_EV_APPLY_SETTINGS };
++		bool queued = ui_notify(&ev);
++		if (!flushed)
++			return dl_set_error(out, DL_ST_REFUSED, 0, DL_SET_ERR_FLUSH);
++		if (!queued)
++			return dl_set_error(out, DL_ST_BUSY, 0, DL_SET_ERR_APPLY_BUSY);
++		for (unsigned i = 0; i < n; i++) {
++			int16_t now = dl_set_get(plan[i].field);
++			dl_set_entry_t asked;
++			dl_set_entry_get(req + 2 + i * DL_SET_ENTRY_BYTES, &asked);
++			dl_set_entry_put(out + 3 + i * DL_SET_ENTRY_BYTES, plan[i].field, now,
++					 now != asked.value ? DL_SET_E_ADJUSTED : 0);
++		}
++		out[0] = DL_ST_OK;
++		out[1] = DL_SETTINGS_PROTO;
++		out[2] = (uint8_t)n;
++		return 3u + n * DL_SET_ENTRY_BYTES;
++	}
++	default:
++		return dl_set_error(out, DL_ST_BAD_ARG, 0, DL_SET_ERR_UNKNOWN_OP);
++	}
++}
++
+ // --- dispatch ---
+ 
+ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out, size_t cap)
+@@ -893,6 +1065,8 @@ static size_t handle(uint8_t cmd, const uint8_t *req, uint16_t len, uint8_t *out
+ 		return debuglink_cmd_chip_reg(req, len, out, cap);
+ 	case DL_CMD_HWOPT:
+ 		return debuglink_cmd_hwopt(req, len, out, cap);
++	case DL_CMD_SETTINGS:
++		return cmd_settings(req, len, out, cap);
+ 	case DL_CMD_SATELLITE:
+ 		return debuglink_cmd_satellite(req, len, out, cap);
+ #if CONFIG_AIR_RAW
+diff --git a/core/debuglink/debuglink_proto.h b/core/debuglink/debuglink_proto.h
+index 69b7adf..8a03572 100644
+--- a/core/debuglink/debuglink_proto.h
++++ b/core/debuglink/debuglink_proto.h
+@@ -38,6 +38,7 @@ enum {
+ 	DL_CMD_T3		= 0x22,	// a Tier III trunked system: stage, select, leave (debuglink_t3.c, 3.26)
+ 	DL_CMD_CPKV		= 0x23,	// a key of the codeplug settings area: read, write, remove (debuglink_cpkv.c, 3.27)
+ 	DL_CMD_AIR		= 0x24,	// the air interface on the bench: tap, session, RX, TX (CONFIG_AIR_RAW; debuglink_air.c, 3.28)
++	DL_CMD_SETTINGS		= 0x25,	// named radio-menu settings: get/set (dl_settings.h; debuglink.c, 3.29)
+ 	DL_CMD_SATELLITE	= 0x26,	// selected satellite TLE records (debuglink_satellite.c; CONFIG_SATELLITE_TLE, 3.30)
+ };
+ 
+diff --git a/core/debuglink/dl_settings.h b/core/debuglink/dl_settings.h
+new file mode 100644
+index 0000000..19ef7b8
+--- /dev/null
++++ b/core/debuglink/dl_settings.h
+@@ -0,0 +1,191 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 Sean Norris WW4EOC (Mr513 fork)
++// DL_CMD_SETTINGS (docs/spec/debuglink.md 3.29): the radio-menu settings a CPS may read and write by name over the
++// debug link. Field ids are stable protocol numbers, never settings_t offsets or UI_SET_* ids: a field keeps its
++// number and meaning across firmware versions, new fields are appended. Values are int16 little endian on the wire.
++// This header is the portable half (validation, clamping, entry codec); debuglink.c owns the field table and the
++// get/set/apply path. Host tested by tests/host/debuglinkSettingsTest.c.
++#ifndef DL_SETTINGS_H
++#define DL_SETTINGS_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define DL_SETTINGS_PROTO	1	// bumped only when a field changes meaning or the framing changes
++
++// Operations (first payload byte)
++enum {
++	DL_SET_OP_INFO = 0,	// [host proto u8] -> proto u8, field count u8, max SET entries u8, flags u8
++	DL_SET_OP_GET_ALL = 1,	// -> proto u8, count u8, entries
++	DL_SET_OP_GET = 2,	// field u8... -> proto u8, count u8, entries in request order
++	DL_SET_OP_SET = 3,	// flags u8, entries -> proto u8, count u8, entries as applied
++	DL_SET_OP_DESCRIBE = 4,	// first field u8 -> proto u8, count u8, descriptors
++};
++
++// SET request flags
++#define DL_SET_F_STRICT		0x01u	// reject an out-of-range or reserved value instead of clamping it
++#define DL_SET_F_FLUSH		0x02u	// save to flash before replying (settings_flush), not after the rest delay
++
++// INFO reply flags
++#define DL_SET_INFO_STRICT	0x01u
++#define DL_SET_INFO_FLUSH	0x02u
++
++// Entry flags (replies)
++#define DL_SET_E_ADJUSTED	0x01u	// the value sent was clamped or mapped (SET replies only)
++
++// Descriptor flags (DESCRIBE replies)
++#define DL_SET_D_HOLES		0x01u	// reserved values inside min..max are not valid (visual style, theme)
++
++// Error detail reasons: reply payload is status, field (0: none), reason
++enum {
++	DL_SET_ERR_NONE = 0,
++	DL_SET_ERR_UNKNOWN_FIELD = 1,
++	DL_SET_ERR_RANGE = 2,		// strict SET: out of range or a reserved value; nothing was applied
++	DL_SET_ERR_DUP_FIELD = 3,	// a field named twice in one SET; nothing was applied
++	DL_SET_ERR_BAD_LENGTH = 4,
++	DL_SET_ERR_UNKNOWN_OP = 5,
++	DL_SET_ERR_SAVE = 6,		// the settings store refused a field (earlier fields in the SET stand)
++	DL_SET_ERR_FLUSH = 7,		// applied, but the flash save failed; the rest-delay save still follows
++	DL_SET_ERR_APPLY_BUSY = 8,	// applied and stored, but the UI apply event queue was full; send SET again
++};
++
++// Fields (stable; append only). Ranges and value meanings: docs/spec/debuglink.md 3.29.
++enum {
++	DL_SET_F_VISUAL_STYLE = 1,
++	DL_SET_F_THEME,
++	DL_SET_F_CLOCK,
++	DL_SET_F_CLOCK_TZ_HOURS,
++	DL_SET_F_DISTANCE_UNITS,
++	DL_SET_F_MIC_GAIN,
++	DL_SET_F_MIC_AGC,
++	DL_SET_F_SQUELCH,
++	DL_SET_F_DUAL_WATCH,
++	DL_SET_F_CARD_METER,
++	DL_SET_F_CARD_DENSITY,
++	DL_SET_F_CARD_TX_STYLE,
++	DL_SET_F_CARD_TOAST,
++	DL_SET_F_CARD_LOCK_STYLE,
++	DL_SET_F_CARD_CALLER,
++	DL_SET_F_CARD_ACCENT,
++	DL_SET_F_HIGHLIGHT_COLOR,
++	DL_SET_F_HOME_TEXT_COLOR,
++	DL_SET_F_FILLED_STATUS_BAR,
++	DL_SET_F_LARGE_TEXT,
++	DL_SET_F_BRIGHTNESS_PCT,
++	DL_SET_F_LOW_BATTERY_PCT,
++	DL_SET_F_KEYS_LOCKED,
++	DL_SET_F_MORSE_TX_CHANNEL,
++	DL_SET_F_KEY_TONES,
++	DL_SET_F_TONE_VOLUME,
++	DL_SET_F_TALK_PERMIT_TONE,
++	DL_SET_F_FM_ROGER_BEEP,
++	DL_SET_F_COMPACT_DUAL,
++	DL_SET_F_COUNT			// one past the last field
++};
++
++// How a field's values validate: most are a plain range; the style and theme keep reserved holes where deleted
++// values were, and those read back as Mr513 / Dark in the firmware's own storage mapping.
++enum { DL_SET_K_NORMAL, DL_SET_K_STYLE, DL_SET_K_THEME };
++
++typedef struct {
++	uint8_t field;			// DL_SET_F_*
++	int16_t min, max;
++	uint8_t kind;			// DL_SET_K_*
++} dl_set_desc_t;
++
++typedef struct {
++	uint8_t field;
++	int16_t value;
++	uint8_t flags;			// DL_SET_E_*
++} dl_set_entry_t;
++
++#define DL_SET_ENTRY_BYTES	4u	// field u8, value i16 LE, flags u8 (flags 0 in requests)
++#define DL_SET_DESC_BYTES	6u	// field u8, min i16 LE, max i16 LE, flags u8
++#define DL_SET_SET_MAX		15u	// entries in one SET: (DL_REQ_MAX - op - flags) / DL_SET_ENTRY_BYTES
++
++static inline bool dl_set_valid(const dl_set_desc_t *d, int16_t v)
++{
++	if (v < d->min || v > d->max)
++		return false;
++	if (d->kind == DL_SET_K_STYLE)
++		return v == 0 || v >= 5;	// 1-4: deleted styles, reserved holes
++	if (d->kind == DL_SET_K_THEME)
++		return v == 0 || v == 1 || v == 3;	// 2: deleted high contrast
++	return true;
++}
++
++// The value a non-strict SET stores: clamped to the range, a reserved hole mapped as the firmware's storage
++// mapping reads it (style 1-4 -> Mr513 where the build has it, theme 2/4 -> Dark).
++static inline int16_t dl_set_clamp(const dl_set_desc_t *d, int16_t v)
++{
++	if (d->kind == DL_SET_K_THEME)
++		return v == 1 || v == 3 ? v : v > 4 ? 3 : 0;
++	if (v < d->min)
++		return d->min;
++	if (v > d->max)
++		return d->max;
++	if (d->kind == DL_SET_K_STYLE && v >= 1 && v <= 4)
++		return d->max >= 14 ? 14 : 0;
++	return v;
++}
++
++static inline void dl_set_entry_put(uint8_t *out, uint8_t field, int16_t value, uint8_t flags)
++{
++	out[0] = field;
++	out[1] = (uint8_t)value;
++	out[2] = (uint8_t)((uint16_t)value >> 8);
++	out[3] = flags;
++}
++
++static inline void dl_set_entry_get(const uint8_t *in, dl_set_entry_t *e)
++{
++	e->field = in[0];
++	e->value = (int16_t)(in[1] | (in[2] << 8));
++	e->flags = in[3];
++}
++
++static inline const dl_set_desc_t *dl_set_find(const dl_set_desc_t *tab, unsigned ntab, uint8_t field)
++{
++	for (unsigned i = 0; i < ntab; i++)
++		if (tab[i].field == field)
++			return &tab[i];
++	return NULL;
++}
++
++// Validate a SET's entries whole before anything is applied: unknown or duplicate fields always fail; strict
++// also fails an out-of-range or reserved value. On success out[] holds the values to store (clamped/mapped
++// unless strict, DL_SET_E_ADJUSTED where that changed one). Returns DL_SET_ERR_NONE, else the reason with
++// *err_field set; out[] is then untouched, so a failed SET applies nothing.
++static inline uint8_t dl_set_plan(const dl_set_desc_t *tab, unsigned ntab, const uint8_t *req, unsigned n,
++				  bool strict, dl_set_entry_t *out, uint8_t *err_field)
++{
++	for (unsigned i = 0; i < n; i++) {
++		dl_set_entry_t e;
++		dl_set_entry_get(req + i * DL_SET_ENTRY_BYTES, &e);
++		const dl_set_desc_t *d = dl_set_find(tab, ntab, e.field);
++		if (d == NULL) {
++			*err_field = e.field;
++			return DL_SET_ERR_UNKNOWN_FIELD;
++		}
++		for (unsigned j = 0; j < i; j++)
++			if (req[j * DL_SET_ENTRY_BYTES] == e.field) {
++				*err_field = e.field;
++				return DL_SET_ERR_DUP_FIELD;
++			}
++		if (strict && !dl_set_valid(d, e.value)) {
++			*err_field = e.field;
++			return DL_SET_ERR_RANGE;
++		}
++	}
++	for (unsigned i = 0; i < n; i++) {
++		dl_set_entry_t e;
++		dl_set_entry_get(req + i * DL_SET_ENTRY_BYTES, &e);
++		int16_t v = strict ? e.value : dl_set_clamp(dl_set_find(tab, ntab, e.field), e.value);
++		out[i].field = e.field;
++		out[i].value = v;
++		out[i].flags = v != e.value ? DL_SET_E_ADJUSTED : 0;
++	}
++	return DL_SET_ERR_NONE;
++}
++
++#endif
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 95eeda8..9a5f758 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -631,6 +631,48 @@ void ui_open_caller_actions(void)
+ 	open_caller_actions();
+ }
+ 
++// The settings the UI acts on itself, applied from storage at start-up and again when the debug link stored new
++// ones (DL_CMD_SETTINGS, UI_EV_APPLY_SETTINGS): the UI task is where ui_apply_setting may run
++static const uint8_t ui_apply_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
++				  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
++				  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
++				  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
++				  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE,
++#if CONFIG_SCAN
++				  UI_SET_SCAN_CHANNEL_NUMBER,
++#endif
++#if CONFIG_UI_COLOR
++				  UI_SET_HOME_TEXT_COLOR,
++#endif
++#if CONFIG_UI_KAWAII
++				  UI_SET_CLASSIC_STYLE,
++				  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
++				  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
++				  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
++#endif
++#if CONFIG_DUAL_WATCH
++				  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
++#endif
++};
++
++// Settings stored over the debug link, in force: the UI's own, the radio core's (ui_svc_apply), the dual watch
++// and the key lock reconciled with what is stored. Idempotent: a SET that changed nothing re-applies harmlessly
++static void apply_stored_settings(void)
++{
++	for (uint8_t i = 0; i < sizeof ui_apply_ids; i++)
++		ui_apply_setting(ui_apply_ids[i], ui_svc_setting_get(ui_apply_ids[i]));
++	static const uint8_t svc_ids[] = { UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT,
++						   UI_SET_ROGER_BEEP, UI_SET_MIC_GAIN, UI_SET_MIC_AGC };
++	for (uint8_t i = 0; i < sizeof svc_ids; i++)
++		ui_svc_apply(svc_ids[i], ui_svc_setting_get(svc_ids[i]));
++#if CONFIG_DUAL_WATCH
++	ui_dual_set((ui_svc_setting_get(UI_SET_DUAL_B) & UI_DUAL_ON) != 0);
++#endif
++	bool locked = ui_svc_setting_get(UI_SET_KEYS_LOCKED) != 0;
++	if (locked != ui_st.locked && (!locked || has_unlock_key))
++		set_locked(locked);
++}
++
+ // --- banners and events ---
+ 
+ static ui_event_t events[UI_EVENTS];
+@@ -792,6 +834,9 @@ static void handle_event(const ui_event_t *ev)
+ 	case UI_EV_APPLY_THEME:
+ 		ui_apply_setting(UI_SET_THEME, ui_svc_setting_get(UI_SET_THEME));
+ 		break;
++	case UI_EV_APPLY_SETTINGS:
++		apply_stored_settings();
++		break;
+ 	case UI_EV_CODEPLUG_FOREIGN:
+ 		ui_st.toast = NULL;	// the screen that asked may have said "Saved": the question says what happens
+ 		if (stack[sp].scr != SCR_CP_FOREIGN)
+@@ -2674,29 +2719,8 @@ void ui_app_init(void)
+ 	stack[0].scr = SCR_HOME;
+ 	for (uint8_t id = 0; id < UI_SET_COUNT; id++)
+ 		ui_svc_apply(id, ui_svc_setting_get(id));
+-	static const uint8_t ui_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_AUTO_LOCK_S, UI_SET_BRIGHTNESS,
+-					  UI_SET_ALIAS_SHOW, UI_SET_PTT_LOCKED, UI_SET_HEAR_ALL_DEFAULT, UI_SET_MESSAGE_TONE,
+-					  UI_SET_UPDOWN_HOME, UI_SET_LABEL_FIRST, UI_SET_LOW_BATTERY, UI_SET_AUTO_OFF_MIN, UI_SET_THEME, UI_SET_ACCENT,
+-					  UI_SET_STRIP, UI_SET_VIBRATE, UI_SET_VOLUME, UI_SET_LANGUAGE,
+-					  UI_SET_KNOB_WHEN_LOCKED, UI_SET_HOME_ZONE,
+-#if CONFIG_SCAN
+-					  UI_SET_SCAN_CHANNEL_NUMBER,
+-#endif
+-#if CONFIG_UI_COLOR
+-					  UI_SET_HOME_TEXT_COLOR,
+-#endif
+-#if CONFIG_UI_KAWAII
+-					  UI_SET_CLASSIC_STYLE,
+-					  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+-					  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+-					  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
+-#endif
+-#if CONFIG_DUAL_WATCH
+-					  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
+-#endif
+-	};
+-	for (uint8_t i = 0; i < sizeof ui_ids; i++)
+-		ui_apply_setting(ui_ids[i], ui_svc_setting_get(ui_ids[i]));
++	for (uint8_t i = 0; i < sizeof ui_apply_ids; i++)
++		ui_apply_setting(ui_apply_ids[i], ui_svc_setting_get(ui_apply_ids[i]));
+ 	lock_armed = false;
+ 	knob_last = -1;
+ 	ptt_held = false;
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+index 5b14595..f1bef82 100644
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -890,12 +890,13 @@ bool ui_dual_zone_home(void)
+ 	return true;
+ }
+ 
+-// Dual watch on with the last B (the first time, the next channel: B is changed as while it runs), or off: Quick
+-// tile 7, the Dual watch key, long SK2
+-void ui_dual_key(void)
++// Dual watch on with the last B (the first time, the next channel: B is changed as while it runs), or off.
++// Already in the asked state: nothing (DL_CMD_SETTINGS reconciles the stored watch with the live one)
++void ui_dual_set(bool on)
+ {
+-	ui_go_home();
+-	if (dual()->on) {
++	if (on == dual()->on)
++		return;
++	if (!on) {
+ 		ui_dual_stop();
+ 	} else if (b_last()) {
+ 		ui_dual_start(&ref[1]);
+@@ -911,6 +912,13 @@ void ui_dual_key(void)
+ 	}
+ }
+ 
++// The Dual watch key: Quick tile 7, long SK2
++void ui_dual_key(void)
++{
++	ui_go_home();
++	ui_dual_set(!dual()->on);
++}
++
+ // "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last
+ static void caller_text(char *out, size_t len, uint8_t mode, bool am, uint32_t src, const char *name, uint32_t dst, bool group,
+ 			const char *dst_name)
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index 5ba9858..341c747 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -224,6 +224,7 @@ void ui_dual_ab_key(void);			// the A/B key: the other channel (a toast when the
+ bool ui_dual_zone_step(int dir);		// the zone keys: the selected channel's zone (false: the watch is off)
+ bool ui_dual_zone_home(void);			// the Home zone key: the selected channel to the first zone (same)
+ void ui_dual_key(void);				// the Dual watch key: on (the last B, or the picker) / off
++void ui_dual_set(bool on);		// the watch on (the last B) or off, no screen change: DL_CMD_SETTINGS
+ bool ui_dual_home_key(const input_event_t *ev);	// Home's keys while it runs (true: used)
+ bool ui_dual_tick(const radio_view_t *v, uint32_t now);	// true: redraw
+ const radio_view_t *ui_dual_view(const radio_view_t *v);	// the view with the selected channel's settings
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index 1b603e7..cc9104c 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -593,6 +593,7 @@ typedef enum {
+ 				// says why
+ 	UI_EV_APPLY_THEME,
+ 	UI_EV_CODEPLUG_FOREIGN,	// a codeplug write is held: ask what to do with another firmware's codeplug
++	UI_EV_APPLY_SETTINGS,	// settings were stored over the debug link (DL_CMD_SETTINGS): re-apply them in the UI task
+ } ui_event_kind_t;
+ 
+ typedef struct {
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index ef26f04..bfcff18 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -117,6 +117,7 @@ All multi-byte numbers are little endian. Text is ASCII, lines end with `\n`.
+ | `0x22` | T3 | operation u8 + arguments (3.26); `CONFIG_DMR_TRUNK` builds, else status 4 | none |
+ | `0x23` | CPKV | operation u8, key u16 + arguments (3.27); builds with the DMR data core or Tier III trunking, else status 4 | GET: the value (3.27) |
+ | `0x24` | AIR | operation u8 + arguments (3.28); `CONFIG_AIR_RAW` builds, else status 1 | samples, receive chunks, the session's fit, or none (3.28) |
++| `0x25` | SETTINGS | operation u8 + arguments (3.29) | protocol, field entries or descriptors, or a reason (3.29) |
+ 
+ If the owner enabled and closed the programming lock, VERSION includes `programming_locked=1`.
+ PING and VERSION still work; other commands return REFUSED, including raw reads, key injection and
+@@ -1031,6 +1032,79 @@ the core for TX off; the core's own time-out and max_ms end it otherwise. Nothin
+ `rfoundry_debug.py air status`, `air tap --seconds S --out F.raw [--bits 8]`, `air open --profile p25`,
+ `air rx --seconds S --out F.jsonl`, `air tx --syms F`, `air close`.
+ 
++### 3.29 SETTINGS
++
++The radio-menu settings a CPS cannot reach through the codeplug (display style and theme, clock, distance units,
++mic gain, squelch, dual watch, the card options, beeps, lock, Morse TX channel), read and written **by name**:
++stable field numbers with named meanings, never `settings_t` offsets, so a backup taken on one firmware restores
++on another (`core/debuglink/dl_settings.h`). Values are int16 little endian. An entry is 4 bytes: field u8,
++value i16, flags u8 (0 in requests). A descriptor is 6 bytes: field u8, min i16, max i16, flags u8 (bit 0:
++reserved values inside the range are not valid).
++
++| Op | Name | Arguments | Reply after the status |
++|---|---|---|---|
++| 0 | INFO | [host protocol u8] | protocol u8, field count u8, max entries per SET u8, flags u8 (bit 0 strict, bit 1 flush) |
++| 1 | GET_ALL | none | protocol u8, count u8, entries |
++| 2 | GET | field u8... | protocol u8, count u8, entries in request order |
++| 3 | SET | flags u8, entries (at most 15) | protocol u8, count u8, entries as stored (flags bit 0: adjusted) |
++| 4 | DESCRIBE | first field u8 | protocol u8, count u8, descriptors from that field on |
++
++Firmware without this command answers unknown command (1) to INFO: that is the too-old check, and no other op may
++be sent until INFO answers. The protocol number only changes when a field changes meaning or the framing changes;
++new fields are appended and old hosts ignore field numbers they don't know (GET_ALL may return more than they
++asked about). A host must not write a field it doesn't know.
++
++SET validates the whole request before applying anything: an unknown or duplicate field, a bad length, or (with
++flag bit 0, strict) an out-of-range or reserved value fails the SET with bad argument (2) and a detail of field
++u8, reason u8 (1 unknown field, 2 range, 3 duplicate, 4 bad length, 5 unknown op), and nothing is applied.
++Without strict, values clamp to the field's range and reserved holes map as the firmware's storage reads them
++(style 1-4 to Mr513, theme 2 to Dark); the reply carries the values as stored, adjusted ones flagged. Stored
++values persist through the firmware's own settings path (`ui_svc_setting_set`: the settings ring, saved after its
++2 s rest delay; flag bit 1 flushes to flash before the reply, for the last SET of a restore). Applying runs in
++the UI task from one queued event (display caches, the radio core's settings, dual watch and key lock reconciled
++with what is stored), so it lands a UI pass after the reply; GET reads storage, not the live caches. An empty SET
++(no entries) stores nothing and just re-applies (and flushes, with bit 1). Failure details: 6 the store refused a
++field (refused (7); earlier fields in that SET stand), 7 the flush failed (refused (7); applied, the rest-delay
++save still follows), 8 the apply queue was full (busy (3); applied and stored, send SET again to re-apply). The
++startup PIN gate covers this command like the others (refused (7) while locked).
++
++| Field | Name | Values |
++|---|---|---|
++| 1 | visual_style | 0 Bubble Red (Default), 5 Custom Tan, 6 Custom Olive, 7 Custom Navy, 8 Custom Dark, 9 Custom Purple, 10 Custom Blue, 11 Custom Gray, 12 Custom Green, 13 Custom Light Blue, 14 Mr513, 15 Mr758, 16 Mr202, 17 Mr349, 18 Mr675, 19 Mr650, 20 Mr600, 21 Mr700, 22 Mr625, 23 Mr725, 24 Bubble Night, 25 Custom, 26 Red, White and Blue, 27 Oklahoma, 28 Matrix, 29 Redline (1-4 reserved: deleted styles) |
++| 2 | theme | 0 Dark, 1 Light, 3 Night (red) (2 reserved: deleted high contrast) |
++| 3 | clock | 0 Off, 1 12-hour, 2 24-hour |
++| 4 | clock_tz_hours | -12..14, UTC offset hours |
++| 5 | distance_units | 0 km, 1 miles |
++| 6 | mic_gain | 1..20 (10 is unity) |
++| 7 | mic_agc | 0 off, 1 on |
++| 8 | squelch | 0..9, the default squelch |
++| 9 | dual_watch | 0 off, 1 on (the B channel and selected pane are the radio's own, preserved) |
++| 10 | card_meter | 0 Segments, 1 Bar, 2 Numeric, 3 Big S |
++| 11 | card_density | 0 Full, 1 No chips, 2 Minimal, 3 Roomy |
++| 12 | card_tx_style | 0 Full red, 1 Edge only, 2 Name only, 3 Accent |
++| 13 | card_toast | 0 Accent, 1 Card, 2 Amber, 3 White |
++| 14 | card_lock_style | 0 Amber, 1 Accent, 2 Red, 3 Dim |
++| 15 | card_caller | 0 Normal, 1 Accent, 2 Big target, 3 Caller + target |
++| 16 | card_accent | 0 Style, 1 Amber, 2 Cyan, 3 Magenta, 4 Yellow, 5 White, 6 Orange, 7 Blue |
++| 17 | highlight_color | 0 Default, 1 Red, 2 Orange, 3 Yellow, 4 Teal, 5 Light blue, 6 Purple, 7 Pink |
++| 18 | home_text_color | as highlight_color |
++| 19 | filled_status_bar | 0 off, 1 filled |
++| 20 | large_text | 0 off, 1 on |
++| 21 | brightness_pct | 10..100 |
++| 22 | low_battery_pct | 5..30 (the menu steps by 5) |
++| 23 | keys_locked | 0 unlocked, 1 locked (the radio's unlock key still unlocks) |
++| 24 | morse_tx_channel | 0 Current, else channel 1..1024 |
++| 25 | key_tones | 0 off, 1 on |
++| 26 | tone_volume | 0..10 |
++| 27 | talk_permit_tone | 0 off, 1 on |
++| 28 | fm_roger_beep | 0 Off, 1 Classic, 2 XTS 3000 (MDC builds) |
++| 29 | compact_dual | 0 both panes, 1 hide the second watch pane |
++
++Backup is GET_ALL saved by name; restore is SET in batches of at most 15 (strict, so a value the target firmware
++can't hold fails whole-batch instead of clamping silently), flush on the last batch, then GET_ALL and compare.
++Dual watch restores on/off only: the B channel is whatever the target radio last watched. Keys locked restores
++as stored; a host restoring it should say so before writing.
++
+ ## 4. Safety
+ 
+ - PTT: a firmware time-out on every injected PTT (10 s maximum); the host tool refuses longer holds; the radio
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 8b2f959..7fdbecf 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -1303,6 +1303,16 @@ run-debuglink: debuglinkTest
+ 	./debuglinkTest
+ .PHONY: run-debuglink
+ 
++# DL_CMD_SETTINGS' portable half (core/debuglink/dl_settings.h): validation, clamping, the whole-SET plan
++TESTS   += debuglinkSettingsTest
++debuglinkSettingsTest: debuglinkSettingsTest.c $(CORE)/debuglink/dl_settings.h
++	$(CC) $(CFLAGS) -Wshadow -o $@ debuglinkSettingsTest.c
++
++run: run-debuglinkSettings
++run-debuglinkSettings: debuglinkSettingsTest
++	./debuglinkSettingsTest
++.PHONY: run-debuglinkSettings
++
+ # The runtime RAM-monitor loader's portable state machine (core/stubentry/stub_load.c, CONFIG_STUB_ENTRY)
+ TESTS   += stubEntryTest
+ stubEntryTest: stubEntryTest.c $(CORE)/stubentry/stub_load.c $(CORE)/stubentry/stub_load.h $(CORE)/debuglink/dl_frame.h \
+diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTest.c
+new file mode 100644
+index 0000000..a4a51a6
+--- /dev/null
++++ b/tests/host/debuglinkSettingsTest.c
+@@ -0,0 +1,131 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 Sean Norris WW4EOC (Mr513 fork)
++// DL_CMD_SETTINGS' portable half (core/debuglink/dl_settings.h, docs/spec/debuglink.md 3.29): entry codec,
++// range/reserved-hole validation, clamping, and the whole-SET plan (a failed plan applies nothing).
++#include <stdio.h>
++#include <string.h>
++#include "debuglink/dl_settings.h"
++
++static int failures, checks;
++
++#define CHECK(cond, ...)                                                                                           \
++	do {                                                                                                       \
++		checks++;                                                                                          \
++		if (!(cond)) {                                                                                     \
++			failures++;                                                                                \
++			printf("FAIL %s:%d: ", __FILE__, __LINE__);                                                \
++			printf(__VA_ARGS__);                                                                       \
++			printf("\n");                                                                              \
++		}                                                                                                  \
++	} while (0)
++
++// A table in the shape of debuglink.c's (field, min, max, kind)
++static const dl_set_desc_t tab[] = {
++	{ DL_SET_F_VISUAL_STYLE, 0, 29, DL_SET_K_STYLE },
++	{ DL_SET_F_THEME, 0, 3, DL_SET_K_THEME },
++	{ DL_SET_F_CLOCK_TZ_HOURS, -12, 14, DL_SET_K_NORMAL },
++	{ DL_SET_F_MIC_GAIN, 1, 20, DL_SET_K_NORMAL },
++	{ DL_SET_F_MORSE_TX_CHANNEL, 0, 1024, DL_SET_K_NORMAL },
++};
++#define NTAB (sizeof tab / sizeof tab[0])
++
++static void put_req(uint8_t *req, unsigned i, uint8_t field, int16_t value)
++{
++	dl_set_entry_put(req + i * DL_SET_ENTRY_BYTES, field, value, 0);
++}
++
++int main(void)
++{
++	// Entry codec: field, int16 little endian (negatives included), flags
++	uint8_t buf[DL_SET_ENTRY_BYTES];
++	dl_set_entry_t e;
++	dl_set_entry_put(buf, DL_SET_F_CLOCK_TZ_HOURS, -5, DL_SET_E_ADJUSTED);
++	CHECK(buf[0] == DL_SET_F_CLOCK_TZ_HOURS && buf[1] == 0xFB && buf[2] == 0xFF && buf[3] == DL_SET_E_ADJUSTED,
++	      "entry bytes %u %u %u %u", buf[0], buf[1], buf[2], buf[3]);
++	dl_set_entry_get(buf, &e);
++	CHECK(e.field == DL_SET_F_CLOCK_TZ_HOURS && e.value == -5 && e.flags == DL_SET_E_ADJUSTED, "entry round trip");
++	dl_set_entry_put(buf, DL_SET_F_MORSE_TX_CHANNEL, 1024, 0);
++	dl_set_entry_get(buf, &e);
++	CHECK(e.value == 1024, "entry 1024 round trip, got %d", e.value);
++
++	// Validation: plain ranges, and the reserved holes in style (1-4) and theme (2)
++	const dl_set_desc_t *style = &tab[0], *theme = &tab[1], *tz = &tab[2], *mic = &tab[3];
++	CHECK(dl_set_valid(style, 0) && dl_set_valid(style, 5) && dl_set_valid(style, 14) && dl_set_valid(style, 29),
++	      "style valid values");
++	CHECK(!dl_set_valid(style, 1) && !dl_set_valid(style, 4) && !dl_set_valid(style, 30) && !dl_set_valid(style, -1),
++	      "style holes and range");
++	CHECK(dl_set_valid(theme, 0) && dl_set_valid(theme, 1) && dl_set_valid(theme, 3), "theme valid values");
++	CHECK(!dl_set_valid(theme, 2) && !dl_set_valid(theme, 4) && !dl_set_valid(theme, -1), "theme hole and range");
++	CHECK(dl_set_valid(tz, -12) && dl_set_valid(tz, 14) && !dl_set_valid(tz, -13) && !dl_set_valid(tz, 15),
++	      "tz range");
++	CHECK(dl_set_valid(mic, 1) && dl_set_valid(mic, 20) && !dl_set_valid(mic, 0) && !dl_set_valid(mic, 21),
++	      "mic range");
++
++	// Clamping: range ends, holes mapped as storage reads them (style 1-4 -> Mr513 14, theme 2/4 -> Dark 0)
++	CHECK(dl_set_clamp(mic, 0) == 1 && dl_set_clamp(mic, 99) == 20 && dl_set_clamp(mic, 10) == 10, "mic clamp");
++	CHECK(dl_set_clamp(tz, -99) == -12 && dl_set_clamp(tz, 99) == 14, "tz clamp");
++	CHECK(dl_set_clamp(style, 1) == 14 && dl_set_clamp(style, 4) == 14 && dl_set_clamp(style, 99) == 29 &&
++		      dl_set_clamp(style, -3) == 0 && dl_set_clamp(style, 5) == 5,
++	      "style clamp");
++	CHECK(dl_set_clamp(theme, 2) == 0 && dl_set_clamp(theme, 4) == 0 && dl_set_clamp(theme, 99) == 3 &&
++		      dl_set_clamp(theme, -1) == 0 && dl_set_clamp(theme, 1) == 1 && dl_set_clamp(theme, 3) == 3,
++	      "theme clamp");
++	// A build without the Mr styles (max below 14): a hole clamps to Default, never past the table
++	const dl_set_desc_t small_style = { DL_SET_F_VISUAL_STYLE, 0, 3, DL_SET_K_STYLE };
++	CHECK(dl_set_clamp(&small_style, 2) == 0 && dl_set_clamp(&small_style, 9) == 3, "small style clamp");
++
++	// Plan, strict: every value stands as sent, no adjusted flags
++	uint8_t req[4 * DL_SET_ENTRY_BYTES];
++	dl_set_entry_t out[4];
++	uint8_t err_field = 0xEE;
++	put_req(req, 0, DL_SET_F_VISUAL_STYLE, 14);
++	put_req(req, 1, DL_SET_F_CLOCK_TZ_HOURS, -5);
++	put_req(req, 2, DL_SET_F_MIC_GAIN, 20);
++	CHECK(dl_set_plan(tab, NTAB, req, 3, true, out, &err_field) == DL_SET_ERR_NONE, "strict plan ok");
++	CHECK(out[0].value == 14 && out[1].value == -5 && out[2].value == 20, "strict plan values");
++	CHECK(out[0].flags == 0 && out[1].flags == 0 && out[2].flags == 0, "strict plan flags");
++
++	// Plan, strict, one bad value: the whole SET fails and out[] is untouched (nothing applied)
++	memset(out, 0x5A, sizeof out);
++	put_req(req, 1, DL_SET_F_MIC_GAIN, 21);
++	CHECK(dl_set_plan(tab, NTAB, req, 3, true, out, &err_field) == DL_SET_ERR_RANGE, "strict range fails");
++	CHECK(err_field == DL_SET_F_MIC_GAIN, "strict range field %u", err_field);
++	CHECK(out[0].field == 0x5A && out[2].field == 0x5A, "failed plan leaves out untouched");
++	put_req(req, 1, DL_SET_F_THEME, 2);
++	CHECK(dl_set_plan(tab, NTAB, req, 3, true, out, &err_field) == DL_SET_ERR_RANGE && err_field == DL_SET_F_THEME,
++	      "strict theme hole fails");
++
++	// Plan, clamping: out-of-range and hole values are adjusted and flagged, the rest stand
++	put_req(req, 0, DL_SET_F_VISUAL_STYLE, 2);
++	put_req(req, 1, DL_SET_F_MIC_GAIN, 99);
++	put_req(req, 2, DL_SET_F_CLOCK_TZ_HOURS, -5);
++	CHECK(dl_set_plan(tab, NTAB, req, 3, false, out, &err_field) == DL_SET_ERR_NONE, "clamp plan ok");
++	CHECK(out[0].value == 14 && out[0].flags == DL_SET_E_ADJUSTED, "clamp plan style hole -> Mr513, flagged");
++	CHECK(out[1].value == 20 && out[1].flags == DL_SET_E_ADJUSTED, "clamp plan mic -> 20, flagged");
++	CHECK(out[2].value == -5 && out[2].flags == 0, "clamp plan in-range stands unflagged");
++
++	// Unknown and duplicate fields fail in both modes
++	put_req(req, 0, 200, 1);
++	CHECK(dl_set_plan(tab, NTAB, req, 1, false, out, &err_field) == DL_SET_ERR_UNKNOWN_FIELD && err_field == 200,
++	      "unknown field");
++	put_req(req, 0, DL_SET_F_MIC_GAIN, 10);
++	put_req(req, 1, DL_SET_F_MIC_GAIN, 11);
++	CHECK(dl_set_plan(tab, NTAB, req, 2, false, out, &err_field) == DL_SET_ERR_DUP_FIELD &&
++		      err_field == DL_SET_F_MIC_GAIN,
++	      "duplicate field");
++	CHECK(dl_set_plan(tab, NTAB, req, 2, true, out, &err_field) == DL_SET_ERR_DUP_FIELD, "duplicate strict");
++
++	// An empty SET plans clean (the re-apply/flush ping)
++	CHECK(dl_set_plan(tab, NTAB, req, 0, true, out, &err_field) == DL_SET_ERR_NONE, "empty plan");
++
++	// Field ids are the protocol: stable numbers, count past the last
++	CHECK(DL_SET_F_VISUAL_STYLE == 1 && DL_SET_F_COMPACT_DUAL == 29 && DL_SET_F_COUNT == 30, "field ids");
++	CHECK(DL_SET_SET_MAX == 15, "set max fits one request");
++
++	if (failures != 0) {
++		printf("debuglinkSettingsTest: %d of %d checks FAILED\n", failures, checks);
++		return 1;
++	}
++	printf("debuglinkSettingsTest: all %d checks passed\n", checks);
++	return 0;
++}
