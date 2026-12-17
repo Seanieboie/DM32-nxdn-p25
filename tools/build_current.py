@@ -529,6 +529,10 @@ def main():
 	# card-home left reserved), before i18n sync so new strings are picked up.
 	run('git', 'apply', '--binary', PATCH_DIR / 'mic-gain-1-20.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'morse-tx-channel.patch', cwd=tree)
+	# Named radio-menu settings over the debug link (Sean, Dec 16, 2026): DL_CMD_SETTINGS get/set for the
+	# CPS (style/theme/clock/miles/mic/squelch/dual/card/beeps/lock/Morse), applied in the UI task. After
+	# morse (its field is in the table), before i18n sync. Cards/display rendering untouched.
+	run('git', 'apply', '--binary', PATCH_DIR / 'radio-settings-debuglink.patch', cwd=tree)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
