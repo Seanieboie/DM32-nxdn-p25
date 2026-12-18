@@ -10429,3 +10429,581 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	}
  	printf("# Trunk card checks done\n");
  }
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index bc5940e..60cbb8f 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -335,8 +335,17 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		sb_u32(&b, rx && v->dmr.rx_ts ? v->dmr.rx_ts : v->dmr.ts, 1);
+ 		sb_str(&b, " CC");
+ 		sb_u32(&b, rx ? v->dmr.rx_cc : v->dmr.cc, 1);
+-		if (rx)
+-			cu_upper(frame->call, sizeof frame->call, v->dmr.call.src_name);
++		if (rx) {
++			// Caller in the main card like NXDN: the name when known, else the
++			// numeric ID (src_name is empty for an unknown ID, which left the
++			// channel name in the card and the ID only in the heard/activity row)
++			if (v->dmr.call.src_name[0])
++				cu_upper(frame->call, sizeof frame->call, v->dmr.call.src_name);
++			else {
++				sb_init(&b, frame->call, sizeof frame->call);
++				sb_u32(&b, v->dmr.call.src, 1);
++			}
++		}
+ 	}
+ #endif
+ #if CONFIG_UI_KAWAII && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
+@@ -1078,7 +1087,12 @@ static __attribute__((noinline)) bool ch_trunk(const radio_view_t *v, const ui_s
+ 			hot ? CU_ONCOL : CU_DIM, tw);
+ 		chip_x += tw + CU_GAP;
+ 	}
+-	y = chip_y + 30 + CU_GAP + 6;	// meter lower, into the empty bottom (Sean)
++	// Meter at the Mr single-home height (bottom bar - 44, large text - 36),
++	// pushed down only when a second chip row needs the room
++	int meter_y = h - CU_BAR_H - CU_STRIP_Y - (lg ? 36 : 44);
++	y = chip_y + 30 + CU_GAP + 6;
++	if (y < meter_y)
++		y = meter_y;
+ 
+ 	// Raw RSSI even before lock: hunting is exactly when the meter matters,
+ 	// so it is not gated on RS_RX.
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 2642b42..3a6cb01 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1373,8 +1373,18 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 	cu_strip(v, s, v->state, NULL);
+ 	int heard_rows = lg ? 2 : 3, heard_h = heard_rows * (L->small->h + 2);	// one row to the S-meter scale
+ 	int bar_y = h - CU_BAR_H - CU_STRIP_Y;
+-	int heard_y = bar_y - CU_GAP - heard_h;
+-	int my = CU_BODY_Y, mh = heard_y - CU_GAP - my, mw = w - 2 * CU_STRIP_X_PAD;
++	// S-meter at the Mr single-home height (Sean, Dec 18, 2026: Bubble's sat
++	// higher): bottom bar - 44, large text - 36, the Mr card_home meter row.
++	// The main bubble now runs to the bottom bar and the heard list sits
++	// inside it above the meter, instead of below the bubble pushing it up.
++	int sq_y = bar_y - (lg ? 36 : 44);
++	int heard_y = sq_y - heard_h - 6;
++	while (heard_rows > 1 && heard_y < CU_BODY_Y + 133) {	// inset/big-font: drop a heard row rather than overlap the detail line
++		heard_rows--;
++		heard_h = heard_rows * (L->small->h + 2);
++		heard_y = sq_y - heard_h - 6;
++	}
++	int my = CU_BODY_Y, mh = bar_y - CU_GAP - my, mw = w - 2 * CU_STRIP_X_PAD;
+ 	int mx = CU_STRIP_X_PAD, cx = w / 2, inner = mw - 24;
+ 	cu_bubble(mx, my, mw, mh, 10, CU_BOX);
+ 	{	// The zone, and the channel's mode at the right of the same line
+@@ -1401,7 +1411,6 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 	sb_freq(&b, v->state == RS_TX ? radio_tx_frequency(v) : v->ch.rx_hz);
+ 	sb_str(&b, " MHz");
+ 
+-	int sq_y = my + mh - (lg ? 20 : 34);	// meter lower, clear of detail text (Sean; check-bubble-ui)
+ 	if (rx && frame->call[0]) {
+ 		// A call: the caller large, then who, then the talkgroup
+ 		cu_text_px(40, cx, my + 50, frame->call, CU_RXC, CU_CENTER, inner);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index f13691e..5969e1e 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3156,6 +3156,102 @@ static void trunk_card_checks(void)
+ 			}
+ 		}
+ 	}
++	// DMR caller in the main card like NXDN (Sean, Dec 18, 2026: unknown ID
++	// 2346479 sat in the bottom heard/activity row, NXDN 4710 was big in the
++	// card). Mr single used src_name only, empty for an unknown ID; Bubble
++	// already fell back to the numeric ID. Main-card text is the 40px face,
++	// so its drawn height must clear the 31px target/detail faces.
++	{
++		static const unsigned caller_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_MR650,
++			UI_STYLE_MR725, UI_STYLE_BUBBLE_TAN };
++		for (unsigned si = 0; si < sizeof caller_styles / sizeof caller_styles[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++			ui_apply_setting(UI_SET_MR_DENSITY, 0);
++			ui_svc_setting_set(UI_SET_MR_CALLER, 0);
++			ui_apply_setting(UI_SET_MR_CALLER, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, caller_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, caller_styles[si]);
++			if (!sim_run("rx:2346479,91,g wait:400 expect:screen=home expect:shows=2346479",
++				     err, sizeof err) || sim_text_height("2346479") < 32) {
++				printf("FAIL dmr caller main card style %u: height %d %s\n",
++				       caller_styles[si], sim_text_height("2346479"), err);
++				fails++;
++			}
++			// Locked keys keep the same home, caller still in the main card
++			if (!sim_run("rxend long:quick expect:locked=1 rx:2346479,91,g wait:400 expect:shows=2346479", err, sizeof err) ||
++			    sim_text_height("2346479") < 32) {
++				printf("FAIL dmr caller main card locked style %u: height %d %s\n",
++				       caller_styles[si], sim_text_height("2346479"), err);
++				fails++;
++			}
++		}
++		// A known caller keeps the name in the Mr main card
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		if (!sim_run("rx:9991234,91,g wait:400 expect:shows=JOE", err, sizeof err) ||
++		    sim_text_height("JOE") < 32) {
++			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("JOE"), err);
++			fails++;
++		}
++		// Dual watch: the caller is in the receiving pane (NXDN parity there)
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2346479,91,g wait:400 expect:shows=2346479",
++			     err, sizeof err)) {
++			printf("FAIL dmr caller dual pane: %s\n", err);
++			fails++;
++		}
++	}
++	// S-meter at the same lower height in Bubble as in Mr (Sean, Dec 18,
++	// 2026): scan the framebuffer for the idle off-segment color row; the
++	// top such row is the meter top in each style, normal and large text.
++	{
++		static const struct { unsigned style; color_t off; } meter_styles[] = {
++			{ UI_STYLE_CARD_HOME, RGB565(52, 96, 64) },	// Mr513 CH_LINE
++			{ UI_STYLE_BUBBLE_TAN, RGB565(150, 130, 95) },	// Bubble Tan CU_LINE
++		};
++		for (int lg = 0; lg <= 1; lg++) {
++			int top[2] = { -1, -1 };
++			for (unsigned si = 0; si < 2; si++) {
++				sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++				ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++				ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++				ui_svc_setting_set(UI_SET_LARGE_TEXT, lg);
++				ui_apply_setting(UI_SET_LARGE_TEXT, lg);
++				ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++				ui_apply_setting(UI_SET_MR_DENSITY, 0);
++				ui_svc_setting_set(UI_SET_MR_METER, 0);
++				ui_apply_setting(UI_SET_MR_METER, 0);
++				ui_svc_setting_set(UI_SET_CLASSIC_STYLE, meter_styles[si].style);
++				ui_apply_setting(UI_SET_CLASSIC_STYLE, meter_styles[si].style);
++				if (!sim_run("wait:300 expect:screen=home", err, sizeof err)) {
++					printf("FAIL meter height style %u lg %d: %s\n",
++					       meter_styles[si].style, lg, err);
++					fails++;
++					continue;
++				}
++				for (int y = 0; y < 320 && top[si] < 0; y++) {
++					int n = 0;
++					for (int x = 0; x < 240; x++)
++						n += gfx_get_pixel(x, y) == meter_styles[si].off;
++					if (n > 80)
++						top[si] = y;
++				}
++			}
++			if (top[0] != (lg ? 251 : 243) || top[1] != top[0]) {
++				printf("FAIL meter top lg %d: Mr %d Bubble %d, want %d\n",
++				       lg, top[0], top[1], lg ? 251 : 243);
++				fails++;
++			}
++		}
++	}
+ 	printf("# Trunk card checks done\n");
+ }
+ #endif
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -950,13 +950,28 @@
+ 	int mw = cu_text_px(lg ? 19 : 15, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
+ 	cu_text_px(lg ? 19 : 15, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
+ 		CU_TAN, CU_CENTER, tw_max - 2 * (mw + 8));
+-	// Name (a VFO shows its frequency, or the digits being typed)
++	// Name (a VFO shows its frequency, or the digits being typed). On RX the
++	// caller takes the pane's main line like the single card (Sean, Dec 18,
++	// 2026: caller in the main screen, not a small second line); the channel
++	// name moves to the second line with the target. A withheld encrypted
++	// call keeps the channel main and its warning second, as before.
+ 	dual_name(s, i, frame->buf, sizeof frame->buf);
+-	cu_upper(frame->up, sizeof frame->up, frame->buf);
++	bool call_main = rx && !p->rx_privacy_blocked && p->caller[0];
++	cu_upper(frame->up, sizeof frame->up, call_main ? p->caller : frame->buf);
+ 	const font_t *nf[] = { L->large, L->medium, L->small };
+ 	// Large text: the name never drops below the medium face, and sits lower in the pane
+ 	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
+-	// What PTT talks to and the channel's settings, or the caller while a call comes in
++	// What PTT talks to and the channel's settings, or the channel/target under a caller
++	if (call_main) {
++		sb_init(&b, frame->up, sizeof frame->up);
++		sb_str(&b, frame->buf);
++		if (p->target[0]) {
++			sb_str(&b, "  ");
++			sb_str(&b, p->target);
++		}
++		cu_upper(frame->buf, sizeof frame->buf, frame->up);
++		cu_upper(frame->up, sizeof frame->up, frame->buf);
++	} else {
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+ 	if (rx) {
+ 		if (p->rx_privacy_blocked)
+@@ -970,6 +985,7 @@
+ 		sb_str(&b, p->detail);
+ 	}
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
++	}
+ 	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
+ 		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - 124);
+ 	else
+@@ -1013,7 +1029,9 @@
+ 	cu_text(ui_layout.medium, x0 + 18, sy + slim_h / 2, oth ? "B" : "A", q->rx ? CU_RXC : CU_DIM,
+ 		CU_CENTER, 24);
+ 	dual_name(s, oth, frame->buf, sizeof frame->buf);
+-	cu_upper(frame->up, sizeof frame->up, frame->buf);
++	// The slim card's one line is the caller on RX, else the channel name
++	cu_upper(frame->up, sizeof frame->up,
++		 q->rx && !q->rx_privacy_blocked && q->caller[0] ? q->caller : frame->buf);
+ 	cu_text(ui_layout.small, x0 + 36, sy + slim_h / 2, frame->up, q->rx ? CU_RXC : CU_TAN, CU_LEFT,
+ 		bw - 130);
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+@@ -1137,19 +1155,22 @@
+ 		sb_str(&b, " AGO");
+ }
+ 
+-// The rows under the main bubble: the last calls heard, newest first. Where the radio keeps no list (an air mode) the
+-// one last caller it does keep
+-static void cu_heard(const radio_view_t *v, const ui_state_t *s, int y, int rows)
++// The last calls heard, newest first, for every mode that keeps them (Sean,
++// Dec 18, 2026: history list on all modes): DMR/P25/NXDN rows from the
++// recent list, YSF/M17/D-STAR the one classic_recent caller, FM the last
++// MDC-1200 ID where that decode is on. Returns rows drawn.
++static int cu_heard(const radio_view_t *v, const ui_state_t *s, int y, int rows)
+ {
+ 	const font_t *f = ui_layout.small;
+ 	color_t hc = CU_HEARD;	// the list sits on the black screen
+ 	int w = gfx_width(), rowh = f->h + 2, n = 0;
+ 	cu_heard_buf_t *frame = &cu_buf.page.heard;
+ 	sbuf_t b;
+-	if (v->ch.mode == RADIO_MODE_DMR) {
++	if (v->ch.mode == RADIO_MODE_DMR || v->ch.mode == RADIO_MODE_P25 ||
++	    v->ch.mode == RADIO_MODE_NXDN) {
+ 		for (uint8_t i = 0; i < ui_recent_count() && n < rows; i++) {
+ 			const ui_recent_t *r = ui_recent_get(i);
+-			if (!r || r->mode != RADIO_MODE_DMR)
++			if (!r || r->mode != v->ch.mode)
+ 				continue;
+ 			sb_init(&b, frame->who, sizeof frame->who);
+ 			if (r->out) {
+@@ -1158,8 +1179,12 @@
+ 					sb_str(&b, r->name);
+ 				else
+ 					sb_u32(&b, r->dst, 1);
++			} else if (r->mode == RADIO_MODE_DMR) {
++				recent_dmr_identity(&b, r);
++			} else if (r->name[0]) {
++				sb_str(&b, r->name);
+ 			} else {
+-				recent_dmr_identity(&b, r);
++				sb_u32(&b, r->src, 1);
+ 			}
+ 			cu_upper(frame->up, sizeof frame->up, frame->who);
+ 			sb_init(&b, frame->mid, sizeof frame->mid);
+@@ -1177,8 +1202,19 @@
+ 			cu_text(f, col2, cy, frame->mid, hc, CU_LEFT, ax - col2 - cu_tw(f, shown) - 6);
+ 			n++;
+ 		}
+-		return;
+-	}
++		return n;
++	}
++#if CONFIG_MDC1200
++	if (v->ch.mode == RADIO_MODE_FM && rows > 0 && mdc_channel(v) && v->mdc.last_ms != 0) {
++		sb_init(&b, frame->who, sizeof frame->who);
++		sb_str(&b, "ID ");
++		sb_mdc_id(&b, v->mdc.last_source);
++		cu_age(frame->age, sizeof frame->age, s->now_ms - v->mdc.last_ms, true);
++		cu_text(f, w - 6, y + rowh / 2, frame->age, hc, CU_RIGHT, w / 3);
++		cu_text(f, 6, y + rowh / 2, frame->who, hc, CU_LEFT, w - 12 - cu_tw(f, frame->age) - 8);
++		return 1;
++	}
++#endif
+ #if CONFIG_UI_KAWAII && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
+ 	int idx = classic_air_index(v);
+ 	if (idx >= 0) {
+@@ -1189,9 +1225,11 @@
+ 			int cy = y + rowh / 2;
+ 			cu_text(f, w - 6, cy, frame->age, hc, CU_RIGHT, w / 3);
+ 			cu_text(f, 6, cy, frame->up, hc, CU_LEFT, w - 12 - cu_tw(f, frame->age) - 8);
+-		}
+-	}
+-#endif
++			return 1;
++		}
++	}
++#endif
++	return 0;
+ }
+ #endif
+ 
+@@ -1363,6 +1401,13 @@
+ 			}
+ 		}
+ 		rx = receiving;
++#if CONFIG_MDC1200
++		if (rx && mdc_channel(v) && v->mdc.source != 0) {
++			sb_init(&b, frame->call, sizeof frame->call);
++			sb_str(&b, "ID ");
++			sb_mdc_id(&b, v->mdc.source);
++		}
++#endif
+ 	}
+ 
+ 	if (cu_vfo_auto(v)) {
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -372,6 +372,13 @@
+ 			}
+ 		}
+ 		rx = receiving;
++#if CONFIG_MDC1200
++		if (rx && mdc_channel(v) && v->mdc.source != 0) {
++			sb_init(&b, frame->call, sizeof frame->call);
++			sb_str(&b, "ID ");
++			sb_mdc_id(&b, v->mdc.source);
++		}
++#endif
+ 	}
+ 
+ 	if (cu_vfo_auto(v)) {
+@@ -403,7 +410,7 @@
+ 	// Name card: channel name (or caller on RX) large, target under it. Roomy
+ 	// growth is capped so the meter still ends above the bottom bar at 240x320
+ 	// (uncapped it ran 6 px into it).
+-	int card_h = (lg ? 84 : 72) + (density == 3 && !lg ? 6 : 0);	// taller card: spread rows, meter lower (Sean)
++	int card_h = (lg ? 84 : 70) + (density == 3 && !lg ? 6 : 0);	// 70: history rows below the bars (Sean, Dec 18, 2026)
+ 	cu_bubble(x0, y, bw, card_h, 10, CH_CARD);
+ 	gfx_fill(x0, y + card_h - 3, bw, 3,
+ 		 transmitting ? tx_col : v->state == RS_TX_DENIED ? CH_AMBER :
+@@ -436,7 +443,7 @@
+ 	for (int i = 0; i < (density == 2 ? 1 : 2); i++) {
+ 		bool txbar = i == 1;
+ 		uint32_t hz = txbar ? v->ch.tx_hz : v->ch.rx_hz;
+-		int bh = (lg ? 44 : 35) + (density == 3 && !lg ? 3 : 0);
++		int bh = (lg ? 44 : 33) + (density == 3 && !lg ? 3 : 0);
+ 		cu_bubble(x0, y, bw, bh, 8, CH_BAR);
+ 		gfx_fill(x0, y + 6, txbar && transmitting ? 8 : 4, bh - 12,
+ 			 txbar ? RGB565(255, 0, 0) : RGB565(0, 255, 0));
+@@ -461,7 +468,7 @@
+ 	// redraw both labels and edges here, after the loop: final draw wins,
+ 	// whatever dimmed them. Density 2 (Minimal) draws only the RX bar.
+ 	if (density != 2) {
+-		int bh = (lg ? 44 : 35) + (density == 3 && !lg ? 3 : 0);
++		int bh = (lg ? 44 : 33) + (density == 3 && !lg ? 3 : 0);
+ 		int tx_y = y - CU_GAP - bh, rx_y = tx_y - CU_GAP - bh;
+ 		lbl_rx_y = rx_y; lbl_tx_y = tx_y; lbl_bh = bh;
+ 		gfx_fill(x0, rx_y + 6, 4, bh - 12, RGB565(0, 255, 0));
+@@ -472,14 +479,27 @@
+ 			   RGB565(255, 0, 0), CU_LEFT, 34);
+ 	}
+ 
+-	// Chips: detail only (TS/CC, NAC, RAN...); large text drops the row (the
+-	// detail is in the bottom bar). No channel-number chip (Sean, Dec 12, 2026).
+-	if (!lg && density == 0 && frame->l2[0])
+-		ch_chip(x0, y, 26, frame->l2, CH_TEAL_DK, CH_TEXT, bw / 2);
+-	if (!lg && density == 0)
+-		y += 26 + CU_GAP + 2;
+-	else if (!lg)
+-		y += 6;
++	// History rows between the bars and the meter, every mode (Sean, Dec 18,
++	// 2026), the meter pinned at the lower Bubble height (bottom bar - 44,
++	// large - 36). The slot is the old chips row plus the card/bar trim:
++	// about 2 rows at density 0, 1 at density 1/3, up to 3 minimal; large
++	// text has no slot and drops history. With no history yet the detail
++	// chip shows there instead (detail also stays in the bottom bar).
++	{
++		int meter_y = h - CU_BAR_H - CU_STRIP_Y - (lg ? 36 : 44);
++		int heard = 0;
++#if CONFIG_UI_BUBBLE_FONT
++		if (!lg && meter_y > y)
++			heard = cu_heard(v, s, y, (meter_y - y) / (L->small->h + 2) > 3 ?
++					 3 : (meter_y - y) / (L->small->h + 2));
++#endif
++		if (!heard && !lg && density == 0 && frame->l2[0])
++			ch_chip(x0, y, 26, frame->l2, CH_TEAL_DK, CH_TEXT, bw / 2);
++		if (meter_y > y)
++			y = meter_y;
++		else if (!lg)
++			y += 6;
++	}
+ 
+ 	// S-meter: the shared Mr513 meter (every style draws this now, in its own palette)
+ 	ch_slabel(frame->buf, sizeof frame->buf, receiving, transmitting, v->rssi_dbm, v->tx_elapsed_ms);
+@@ -626,10 +646,28 @@
+ 	int card_h = lg ? 84 : 80;	// taller rows: spread into the empty bottom (Sean)
+ 	cu_bubble(x0, y, bw, card_h, 10, CU_BOX);
+ 	gfx_fill(x0, y + card_h - 3, bw, 3, h->transmitting ? CU_RED : h->receiving ? CU_RXC : CU_SEL);
+-	cu_text_px(40, cx, y + card_h / 2, word,
++	char buf[64];
++	// The caller/last call in the main card like the home screens (Sean,
++	// Dec 18, 2026), the state word moving to the CC/power chip; TX keeps
++	// its state word main. Idle shows the last caller in the tan ink.
++	bool call_main = !h->transmitting && h->running && h->src != 0;
++#if CONFIG_HOTSPOT_M17
++	if (m17)
++		call_main = !h->transmitting && h->running && h->m17_src[0] != '\0';
++#endif
++	if (call_main) {
++		sbuf_t cb;
++		sb_init(&cb, buf, sizeof buf);
++		if (m17)
++#if CONFIG_HOTSPOT_M17
++			sb_str(&cb, h->m17_src);
++#endif
++		else
++			sb_u32(&cb, h->src, 1);
++	}
++	cu_text_px(40, cx, y + card_h / 2, call_main ? buf : word,
+ 		   h->transmitting ? CU_RED : h->receiving ? CU_RXC : CU_TAN, CU_CENTER, bw - 24);
+ 	y += card_h + CU_GAP;
+-	char buf[64];
+ 	sbuf_t b;
+ 	sb_init(&b, buf, sizeof buf);
+ 	if (h->rx_hz == 0) {
+@@ -650,6 +688,10 @@
+ 		   CU_CENTER, bw - 24);	// hotspot freq: TX red, RX green (Sean)
+ 	y += bh + CU_GAP;
+ 	sb_init(&b, buf, sizeof buf);
++	if (call_main) {
++		sb_str(&b, word);
++		sb_str(&b, "  ");
++	}
+ 	if (!m17) {
+ 		sb_str(&b, "CC");
+ 		sb_u32(&b, h->cc, 1);
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -1,6 +1,8 @@
++// Every style is an Mr style (Sean, Dec 18, 2026): labels only, stored
++// values/order/palettes unchanged; Matrix keeps its name as Mr. Matrix.
+ static const tr_id_t n_style[] = {
+ #if CONFIG_UI_BUBBLES
+-	TRX(SET_VALUE_STYLE_BUBBLE_RED, "Bubble Red"),
++	TRX(SET_VALUE_STYLE_BUBBLE_RED, "Mr356"),
+ #else
+ 	TRN(VALUE_DEFAULT, "Default"),
+ #endif
+@@ -10,15 +12,15 @@
+ 	TRX(SET_VALUE_STYLE_MR675, "Mr675"), TRX(SET_VALUE_STYLE_MR650, "Mr650"),
+ 	TRX(SET_VALUE_STYLE_MR600, "Mr600"), TRX(SET_VALUE_STYLE_MR700, "Mr700"),
+ 	TRX(SET_VALUE_STYLE_MR625, "Mr625"), TRX(SET_VALUE_STYLE_MR725, "Mr725"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_TAN, "Custom Tan"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_OLIVE, "Custom Olive"), TRX(SET_VALUE_STYLE_BUBBLE_NAVY, "Custom Navy"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_DARK, "Custom Dark"), TRX(SET_VALUE_STYLE_BUBBLE_PURPLE, "Custom Purple"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_BLUE, "Custom Blue"), TRX(SET_VALUE_STYLE_BUBBLE_GRAY, "Custom Gray"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_GREEN, "Custom Green"), TRX(SET_VALUE_STYLE_BUBBLE_SKY, "Custom Light Blue"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_NIGHT, "Bubble Night"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_CUSTOM, "Custom"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_RWB, "Red, White and Blue"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_OKLAHOMA, "Oklahoma"), TRX(SET_VALUE_STYLE_BUBBLE_MATRIX, "Matrix"),
+-	TRX(SET_VALUE_STYLE_BUBBLE_REDLINE, "Redline"),
++	TRX(SET_VALUE_STYLE_BUBBLE_TAN, "Mr533"),
++	TRX(SET_VALUE_STYLE_BUBBLE_OLIVE, "Mr800"), TRX(SET_VALUE_STYLE_BUBBLE_NAVY, "Mr806"),
++	TRX(SET_VALUE_STYLE_BUBBLE_DARK, "Mr898"), TRX(SET_VALUE_STYLE_BUBBLE_PURPLE, "Mr578"),
++	TRX(SET_VALUE_STYLE_BUBBLE_BLUE, "Mr282"), TRX(SET_VALUE_STYLE_BUBBLE_GRAY, "Mr415"),
++	TRX(SET_VALUE_STYLE_BUBBLE_GREEN, "Mr701"), TRX(SET_VALUE_STYLE_BUBBLE_SKY, "Mr766"),
++	TRX(SET_VALUE_STYLE_BUBBLE_NIGHT, "Mr352"),
++	TRX(SET_VALUE_STYLE_BUBBLE_CUSTOM, "Mr390"),
++	TRX(SET_VALUE_STYLE_BUBBLE_RWB, "Mr411"),
++	TRX(SET_VALUE_STYLE_BUBBLE_OKLAHOMA, "Mr423"), TRX(SET_VALUE_STYLE_BUBBLE_MATRIX, "Mr. Matrix"),
++	TRX(SET_VALUE_STYLE_BUBBLE_REDLINE, "Mr754"),
+ #endif
+ };
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1,3 +1,88 @@
++	// All-mode caller in the main card + history list (Sean, Dec 18, 2026):
++	// every Mr style, every digital mode, dual pane main line, Mr history
++	// rows with the meter still at its lower height.
++	{
++		static const unsigned all_mr[] = { UI_STYLE_CARD_HOME, UI_STYLE_MR758,
++			UI_STYLE_MR202, UI_STYLE_MR349, UI_STYLE_MR675, UI_STYLE_MR650,
++			UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725 };
++		for (unsigned si = 0; si < sizeof all_mr / sizeof all_mr[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, all_mr[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, all_mr[si]);
++			if (!sim_run("rx:2340867,91,g wait:400 expect:screen=home expect:shows=2340867",
++				     err, sizeof err) || sim_text_height("2340867") < 32) {
++				printf("FAIL all-Mr dmr caller style %u: height %d %s\n",
++				       all_mr[si], sim_text_height("2340867"), err);
++				fails++;
++			}
++		}
++		static const struct { const char *mode, *rx, *who; } air_modes[] = {
++			{ "p25", "p25rx:3101234,7 wait:400 expect:shows=3101234", "3101234" },
++			{ "nxdn", "nxdnrx:22,3100 wait:400 expect:shows=3100", NULL },
++			{ "ysf", "ysfrx:K1ABC wait:400 expect:shows=K1ABC", "K1ABC" },
++			{ "m17", "m17rx:N0CALL,M17TEST,5 wait:400 expect:shows=N0CALL", "N0CALL" },
++#if CONFIG_DSTAR
++			{ "dstar", "dstarmessage:HELLO wait:400 expect:shows=N0CALL", "N0CALL" },
++#endif
++		};
++		for (unsigned mi = 0; mi < sizeof air_modes / sizeof air_modes[0]; mi++) {
++			char cmd[64];
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++			snprintf(cmd, sizeof cmd, "dlmode:%s", air_modes[mi].mode);
++			if (!sim_run(cmd, err, sizeof err) ||
++			    !sim_run(air_modes[mi].rx, err, sizeof err) ||
++			    (air_modes[mi].who && sim_text_height(air_modes[mi].who) < 32)) {
++				printf("FAIL Mr caller main card %s: height %d %s\n", air_modes[mi].mode,
++				       air_modes[mi].who ? sim_text_height(air_modes[mi].who) : -1, err);
++				fails++;
++			}
++		}
++		// Dual watch: caller on the pane main line, not the small second line
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
++			     err, sizeof err) || sim_text_height("2340867") < 20) {
++			printf("FAIL dual caller main line: height %d %s\n",
++			       sim_text_height("2340867"), err);
++			fails++;
++		}
++		// Mr history: newest calls listed, meter top still at 243
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		if (!sim_run("rx:3197009,91,g wait:400 rxend rx:4190018,91,g wait:400 rxend "
++			     "rx:2340867,91,g wait:400 rxend wait:400 "
++			     "expect:shows=2340867 expect:shows=4190018", err, sizeof err)) {
++			printf("FAIL Mr history rows: %s\n", err);
++			fails++;
++		} else {
++			int top = -1;
++			for (int y = 0; y < 320 && top < 0; y++) {
++				int n = 0;
++				for (int x = 0; x < 240; x++)
++					n += gfx_get_pixel(x, y) == RGB565(52, 96, 64);
++				if (n > 80)
++					top = y;
++			}
++			if (top != 243) {
++				printf("FAIL Mr history meter top %d, want 243\n", top);
++				fails++;
++			}
++		}
++		// Bubble-family (Mr533) P25 history: more than the one classic row
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
++		if (!sim_run("dlmode:p25 p25rx:3101234,7 wait:400 p25rxend "
++			     "p25rx:3105678,7 wait:400 p25rxend wait:400 "
++			     "expect:shows=3105678 expect:shows=3101234", err, sizeof err)) {
++			printf("FAIL Mr533 p25 history rows: %s\n", err);
++			fails++;
++		}
++	}
+ 	printf("# Trunk card checks done\n");
+ }
+ #endif

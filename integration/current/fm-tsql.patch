@@ -1,0 +1,109 @@
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -274,4 +274,5 @@
+ #endif
++	uint8_t tone_loss_polls;	// FM TSQL tail: raw RX-tone loss polls on a strong carrier (radio_sm_poll)
+ 	uint32_t serial;		// bumped on every visible change
+ 
+ 	zone_t zone;			// the current zone's channel list
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11990,10 +11990,30 @@
+ 	// Open on carrier (noise below the level's threshold) and the RX tone, both; the monitor overrides (outputs())
+ 	follow_tone(sm, st.tone_ok);
+ 	uint8_t sq = sm->view.squelch;
+ 	uint8_t threshold = radio_sm_squelch_open_below(sq);
+ 	unsigned open_below = threshold + fm_squelch_open_margin(sm, sq);
+ 	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
+ 	bool listening = bcast_listening(sm);
++	// TSQL squelch tail elimination (Sean, Dec 18, 2026: repeater drop tail
++	// heard): a channel with an RX tone (CTCSS TSQL or DCS decode; TX tone
++	// alone is Tone) mutes fast when the raw tone is lost while the carrier
++	// is still strong -- a reverse burst or the repeater dropping its tone
++	// before its carrier. The 8-poll tone debounce otherwise holds audio
++	// through the hang tail. A fade loses tone as the noise rises to the
++	// threshold, so it keeps the debounce and does not chop; the monitor,
++	// broadcast listen, dual peek, APRS hold and open squelch are exempt.
++	// Two raw-loss polls drop holds, the close timing mutes on the third;
++	// the count persists on the hang carrier so it cannot reopen, and the
++	// debounced tone_ok is cleared so a returning tone re-debounces first.
++	bool tone_lost = !listening && !sm->view.monitor && !dual_peeking(sm) && sq != 0 &&
++			 sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am &&
++			 sm->view.ch.rx_tone.type != TONE_NONE && !st.tone_ok &&
++			 st.noise < threshold && close_polls() == RADIO_SQL_CLOSE_POLLS;
++	sm->tone_loss_polls = tone_lost && sm->tone_loss_polls < 255 ?
++			      (uint8_t)(sm->tone_loss_polls + 1u) : tone_lost ? 255 : 0;
++	if (sm->tone_loss_polls >= 2)
++		sm->view.tone_ok = false;
+ 	bool opens = (listening || (sm->view.tone_ok && (sq == 0 || st.noise < open_below))) && !dual_peeking(sm) &&
+-		     !parked(&sm->view.ch) && !sm->view.am_unavailable;
++		     !parked(&sm->view.ch) && !sm->view.am_unavailable && sm->tone_loss_polls < 2;
+-	bool holds = !sm->view.am_unavailable && (listening || (sm->view.tone_ok && (sq == 0 || st.noise < close_below)));
++	bool holds = !sm->view.am_unavailable && sm->tone_loss_polls < 2 &&
++		     (listening || (sm->view.tone_ok && (sq == 0 || st.noise < close_below)));
+diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+--- a/docs/spec/radio-features.md
++++ b/docs/spec/radio-features.md
+@@ -290,4 +290,10 @@
+-No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
+-with the tone debounce (8 polls) that keeps fades from chopping audio.
++An RX CTCSS tone is TSQL decode and an RX DCS code is DCS decode; a TX tone alone is Tone (encode only), so the
++three are already per-channel in the codeplug's RX/TX tone fields and no new encoding is needed. On a TSQL or DCS
++channel, squelch tail elimination mutes fast when the raw tone is lost while the carrier is still strong (noise
++below the squelch opening threshold): a reverse burst or a repeater dropping its tone before its carrier closes
++the audio in about three polls instead of holding through the 8-poll tone debounce and the hang tail, and it
++cannot reopen on the hang carrier. A fade loses the tone as the noise rises to the threshold, so it keeps the
++debounce and does not chop. The monitor, broadcast listen, dual-watch peek, APRS hold and open squelch (level 0)
++are exempt.
+ 
+ The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1360,4 +1360,37 @@
+ 	setup_codeplug();
+ }
+ 
++// TSQL tail elimination (Sean, Dec 18, 2026): RX CTCSS decode mutes fast on
++// tone loss / reverse burst while the carrier is still strong, cannot reopen
++// on the repeater hang carrier, and a fade (tone lost as noise rises) keeps
++// the tone debounce instead of chopping.
++static void test_fm_tsql_tail(void)
++{
++	setup_codeplug();
++	chans[1].rx_tone = chans[1].tx_tone = (subtone_t){ TONE_CTCSS, 1000 };
++	start();
++	rx_signal(30, false);	// strong carrier, no tone: TSQL stays shut
++	poll_for(RADIO_TONE_ON_POLLS * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && !hw.audio);
++	rx_signal(30, true);
++	poll_for(RADIO_TONE_ON_POLLS * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX && hw.audio);
++	rx_signal(30, false);	// one-poll tone flicker does not chop
++	poll_for(RADIO_POLL_MS);
++	rx_signal(30, true);
++	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX && hw.audio);
++	rx_signal(30, false);	// reverse burst / tone drop, carrier still strong
++	poll_for(3 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && !hw.audio);
++	poll_for(8 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_IDLE && !hw.audio);	// no reopen on the hang carrier
++	rx_signal(30, true);	// the tone returns: re-debounce, then open
++	poll_for(RADIO_TONE_ON_POLLS * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX && hw.audio);
++	rx_signal(54, false);	// fade: noise at/over the threshold, debounce holds
++	poll_for(3 * RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX && hw.audio);
++	setup_codeplug();
++}
+ static void test_tx(void)
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -12990,2 +12990,3 @@
+ 	test_dm32_fm_squelch();
++	test_fm_tsql_tail();
+ 	test_channel_squelch();
