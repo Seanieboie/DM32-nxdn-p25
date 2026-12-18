@@ -386,6 +386,10 @@ def prepare(tree, dstar=False):
 	# After dm32-fm-noise-scale, which removed the earlier calibration; after issue82 alone it would
 	# be undone by that patch. No gain/RF change, so VHF/UHF digital cannot suffer.
 	run('git', 'apply', '--binary', PATCH_DIR / 'fm-weak-squelch-calibration.patch', cwd=tree)
+	# FM TSQL squelch tail elimination (Sean): RX-tone channels mute fast on raw tone loss / reverse burst
+	# while the carrier is still strong; fades keep the 8-poll tone debounce. No codeplug/CPS change:
+	# TSQL is the RX CTCSS tone, Tone is TX-only, DCS is the RX DCS code, already per-channel.
+	run('git', 'apply', '--binary', PATCH_DIR / 'fm-tsql.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dual-am-ysf-dgid.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'p25-grant-diagnostics.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-trunk-scrambler-rx.patch', cwd=tree)
