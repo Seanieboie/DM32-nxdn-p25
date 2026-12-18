@@ -1,7 +1,7 @@
 diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
 --- a/core/radio/radio_sm.h
 +++ b/core/radio/radio_sm.h
-@@ -274,4 +274,5 @@
+@@ -349,4 +349,5 @@
  #endif
 +	uint8_t tone_loss_polls;	// FM TSQL tail: raw RX-tone loss polls on a strong carrier (radio_sm_poll)
  	uint32_t serial;		// bumped on every visible change
@@ -10,11 +10,7 @@ diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -11990,10 +11990,30 @@
- 	// Open on carrier (noise below the level's threshold) and the RX tone, both; the monitor overrides (outputs())
- 	follow_tone(sm, st.tone_ok);
- 	uint8_t sq = sm->view.squelch;
- 	uint8_t threshold = radio_sm_squelch_open_below(sq);
+@@ -12498,9 +12498,29 @@
  	unsigned open_below = threshold + fm_squelch_open_margin(sm, sq);
  	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
  	bool listening = bcast_listening(sm);
@@ -39,14 +35,17 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +		sm->view.tone_ok = false;
  	bool opens = (listening || (sm->view.tone_ok && (sq == 0 || st.noise < open_below))) && !dual_peeking(sm) &&
 -		     !parked(&sm->view.ch) && !sm->view.am_unavailable;
-+		     !parked(&sm->view.ch) && !sm->view.am_unavailable && sm->tone_loss_polls < 2;
 -	bool holds = !sm->view.am_unavailable && (listening || (sm->view.tone_ok && (sq == 0 || st.noise < close_below)));
++		     !parked(&sm->view.ch) && !sm->view.am_unavailable && sm->tone_loss_polls < 2;
 +	bool holds = !sm->view.am_unavailable && sm->tone_loss_polls < 2 &&
 +		     (listening || (sm->view.tone_ok && (sq == 0 || st.noise < close_below)));
+ 
+ 	if (sm->view.state == RS_IDLE) {
+ 		if (opens) {
 diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
 --- a/docs/spec/radio-features.md
 +++ b/docs/spec/radio-features.md
-@@ -290,4 +290,10 @@
+@@ -375,4 +375,10 @@
 -No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
 -with the tone debounce (8 polls) that keeps fades from chopping audio.
 +An RX CTCSS tone is TSQL decode and an RX DCS code is DCS decode; a TX tone alone is Tone (encode only), so the
@@ -62,7 +61,7 @@ diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -1360,4 +1360,37 @@
+@@ -1491,4 +1491,37 @@
  	setup_codeplug();
  }
  
@@ -103,7 +102,7 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -12990,2 +12990,3 @@
+@@ -14344,2 +14344,3 @@
  	test_dm32_fm_squelch();
 +	test_fm_tsql_tail();
  	test_channel_squelch();
