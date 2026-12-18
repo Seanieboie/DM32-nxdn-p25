@@ -10,7 +10,14 @@ diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -12498,9 +12498,29 @@
+@@ -661,5 +661,6 @@
+ static void reset_tone(radio_sm_t *sm)
+ {
+ 	sm->view.tone_ok = !tone_needed(sm);
+ 	sm->tone_count = 0;
++	sm->tone_loss_polls = 0;	// a retune (dual/scan hop) starts acquisition clean
+ }
+@@ -12498,9 +12499,33 @@
  	unsigned open_below = threshold + fm_squelch_open_margin(sm, sq);
  	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
  	bool listening = bcast_listening(sm);
@@ -25,7 +32,11 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +	// Two raw-loss polls drop holds, the close timing mutes on the third;
 +	// the count persists on the hang carrier so it cannot reopen, and the
 +	// debounced tone_ok is cleared so a returning tone re-debounces first.
++	// Only after acquisition (RS_RX, or already tail-muted): counting raw
++	// loss before the tone first decodes would block dual/scan hops onto
++	// a toned channel whose CTCSS has not decoded yet within the dwell.
 +	bool tone_lost = !listening && !sm->view.monitor && !dual_peeking(sm) && sq != 0 &&
++			 (sm->view.state == RS_RX || sm->tone_loss_polls >= 2) &&
 +			 sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am &&
 +			 sm->view.ch.rx_tone.type != TONE_NONE && !st.tone_ok &&
 +			 st.noise < threshold && close_polls() == RADIO_SQL_CLOSE_POLLS;
