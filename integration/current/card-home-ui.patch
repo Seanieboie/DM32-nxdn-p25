@@ -11105,7 +11105,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3218,6 +3218,10 @@ static void trunk_card_checks(void)
+@@ -3214,6 +3214,10 @@ static void trunk_card_checks(void)
  	// S-meter at the same lower height in Bubble as in Mr (Sean, Dec 18,
  	// 2026): scan the framebuffer for the idle off-segment color row. The
  	// meter sits at y 243 (large text 251) in both variants; its rounded
@@ -11116,10 +11116,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	// segments' top row is only ~48px wide, so the first row over the 80px
  	// threshold is one below the meter top: 244, large text 252.
  	{
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
---- a/tests/host/uiFlowTest.c
-+++ b/tests/host/uiFlowTest.c
-@@ -3260,6 +3264,7 @@ static void trunk_card_checks(void)
+@@ -3256,6 +3260,7 @@ static void trunk_card_checks(void)
  			}
  		}
  	}
@@ -11127,10 +11124,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	// All-mode caller in the main card + history list (Sean, Dec 18, 2026):
  	// every Mr style, every digital mode, dual pane main line, Mr history
  	// rows with the meter still at its lower height.
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
---- a/tests/host/uiFlowTest.c
-+++ b/tests/host/uiFlowTest.c
-@@ -3315,7 +3320,8 @@ static void trunk_card_checks(void)
+@@ -3308,7 +3313,8 @@ static void trunk_card_checks(void)
  			fails++;
  		}
 +#if CONFIG_UI_BUBBLE_FONT
@@ -11139,10 +11133,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
  		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
  		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
---- a/tests/host/uiFlowTest.c
-+++ b/tests/host/uiFlowTest.c
-@@ -3345,6 +3351,7 @@ static void trunk_card_checks(void)
+@@ -3341,6 +3347,7 @@ static void trunk_card_checks(void)
  			printf("FAIL Mr533 p25 history rows: %s\n", err);
  			fails++;
  		}
