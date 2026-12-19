@@ -10,6 +10,7 @@ fetches the AMBE codec.
 The image is TREE/build/dm32/rfoundry_dm32.bin; package it with TREE/tools/release.py.
 """
 import argparse
+import hashlib
 import os
 import shutil
 from pathlib import Path
@@ -165,6 +166,36 @@ PATCHES = (
 )
 
 
+# The color/UI patches applied after prepare(), in order. They are not part
+# of prepare(): card-home-ui.patch expects ui-bubble-palettes and
+# my-radio-multimode-ids already applied, and mic/morse/settings expect
+# card-home. Applying this list to a tree that already has it (for example
+# build/current, which the Factory Classic check then runs in) fails at the
+# first card-home hunk, so apply_color_patches() guards it with a marker.
+COLOR_MARKER = '.color-patches-applied'
+COLOR_PATCHES = (
+	'ui-bubble-palettes.patch',
+	# Scan flash + fast TX (Sean, Dec 14, 2026): searching scan keeps the UI waking fast with
+	# redraws capped at 20/s by FRAME_MIN_MS; TX, denied TX and scan phase changes bypass the
+	# frame gate. ui.c only; neither Bubble nor Card Home touches ui.c, so order is safe.
+	'ui-scan-tx-fast.patch',
+	# My Radio multimode IDs (Sean, Dec 14, 2026, recommended design): per-mode P25/NXDN unit ID
+	# and YSF/M17 callsign editor rows, blank/0 = Auto; trunk system ID never written. Before
+	# card-home so its ui_menus hunks apply after; validated that order.
+	'my-radio-multimode-ids.patch',
+	'card-home-ui.patch',
+	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
+	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
+	# card-home left reserved), before i18n sync so new strings are picked up.
+	'mic-gain-1-20.patch',
+	'morse-tx-channel.patch',
+	# Named radio-menu settings over the debug link (Sean, Dec 16, 2026): DL_CMD_SETTINGS get/set for the
+	# CPS (style/theme/clock/miles/mic/squelch/dual/card/beeps/lock/Morse), applied in the UI task. After
+	# morse (its field is in the table), before i18n sync. Cards/display rendering untouched.
+	'radio-settings-debuglink.patch',
+)
+
+
 def run(*args, cwd=None):
 	command = [str(a) for a in args]
 	if args[:2] == ('git', 'apply'):
@@ -194,6 +225,9 @@ def prepare(tree, dstar=False):
 		raise SystemExit('%s is not at %s: remove it and build again' % (tree, PIN))
 	run('git', 'reset', '-q', '--hard', PIN, cwd=tree)
 	run('git', 'clean', '-q', '-fdx', '-e', 'build/', cwd=tree)
+	# A fresh prepare invalidates the color-patch marker: the reset above
+	# removed those patches, so they must be applied again below.
+	(tree / COLOR_MARKER).unlink(missing_ok=True)
 	for patch in PATCHES:
 		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
 	if dstar:
@@ -438,6 +472,41 @@ def prepare(tree, dstar=False):
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 
 
+def apply_color_patches(tree, phase2=False, calibration=None, error=None):
+	"""Apply the post-prepare color/UI patch list once, to the right tree.
+
+	prepare() resets the tree to PIN and removes the marker, so the normal
+	full/multimode/dmr-fm and Phase 2 flows always apply the list. A second
+	call on the same prepared tree (the double-apply that failed #146 at
+	card-home-ui.patch's first hunk) is a no-op when the marker hashes match,
+	and a tree that is not the pinned checkout is refused instead of being
+	patched by mistake.
+	"""
+	if out('git', 'rev-parse', 'HEAD', cwd=tree) != PIN:
+		raise SystemExit('%s is not at %s: refusing to apply color patches to the wrong tree' % (tree, PIN))
+	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES
+	stamp = '\n'.join(
+		'%s %s' % (name, hashlib.sha256((PATCH_DIR / name).read_bytes()).hexdigest())
+		for name in names) + '\n'
+	marker = tree / COLOR_MARKER
+	if marker.exists():
+		if marker.read_text() == stamp:
+			return False
+		raise SystemExit('%s already has color patches from a different patch set: re-run prepare() on it first' % tree)
+	for name in names:
+		run('git', 'apply', '--binary', PATCH_DIR / name, cwd=tree)
+		if name == 'p25-phase2.patch' and calibration:
+			from p25_phase2_profiles import write_profiles
+			try:
+				write_profiles(tree, 'dm32', calibration)
+			except (KeyError, OSError, TypeError, ValueError) as exc:
+				if error is not None:
+					error(str(exc))
+				raise
+	marker.write_text(stamp)
+	return True
+
+
 def check_monitor_cw():
 	"""Run portable RX scan and Morse tests using a native compiler, not C-SKY."""
 	root = ROOT / 'experimental/monitor-cw'
@@ -510,33 +579,7 @@ def main():
 	# stay Phase 1.
 	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
 	prepare(tree, dstar)
-	if phase2:
-		run('git', 'apply', '--binary', PATCH_DIR / 'p25-phase2.patch', cwd=tree)
-		if args.p25_phase2_calibration:
-			from p25_phase2_profiles import write_profiles
-			try:
-				write_profiles(tree, 'dm32', args.p25_phase2_calibration)
-			except (KeyError, OSError, TypeError, ValueError) as error:
-				ap.error(str(error))
-	run('git', 'apply', '--binary', PATCH_DIR / 'ui-bubble-palettes.patch', cwd=tree)
-	# Scan flash + fast TX (Sean, Dec 14, 2026): searching scan keeps the UI waking fast with
-	# redraws capped at 20/s by FRAME_MIN_MS; TX, denied TX and scan phase changes bypass the
-	# frame gate. ui.c only; neither Bubble nor Card Home touches ui.c, so order is safe.
-	run('git', 'apply', '--binary', PATCH_DIR / 'ui-scan-tx-fast.patch', cwd=tree)
-	# My Radio multimode IDs (Sean, Dec 14, 2026, recommended design): per-mode P25/NXDN unit ID
-	# and YSF/M17 callsign editor rows, blank/0 = Auto; trunk system ID never written. Before
-	# card-home so its ui_menus hunks apply after; validated that order.
-	run('git', 'apply', '--binary', PATCH_DIR / 'my-radio-multimode-ids.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'card-home-ui.patch', cwd=tree)
-	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
-	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
-	# card-home left reserved), before i18n sync so new strings are picked up.
-	run('git', 'apply', '--binary', PATCH_DIR / 'mic-gain-1-20.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'morse-tx-channel.patch', cwd=tree)
-	# Named radio-menu settings over the debug link (Sean, Dec 16, 2026): DL_CMD_SETTINGS get/set for the
-	# CPS (style/theme/clock/miles/mic/squelch/dual/card/beeps/lock/Morse), applied in the UI task. After
-	# morse (its field is in the table), before i18n sync. Cards/display rendering untouched.
-	run('git', 'apply', '--binary', PATCH_DIR / 'radio-settings-debuglink.patch', cwd=tree)
+	apply_color_patches(tree, phase2, args.p25_phase2_calibration, ap.error)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
