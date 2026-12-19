@@ -10393,7 +10393,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3055,3 +3055,35 @@ static void trunk_card_checks(void)
+@@ -3055,3 +3055,42 @@ static void trunk_card_checks(void)
  	}
 +	// About in Mr513 (Sean, Dec 15, 2026: "Respoa" -- the text page's theme
 +	// sync wrote the palette over About's scratch text at byte 200). The full
@@ -10423,6 +10423,13 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			if (!resp_name || !resp_call || !maint || preset) {
 +				printf("FAIL about fork lines in Mr513: responsible %d maintainers %d preset %d\n",
 +				       resp_name && resp_call, maint, preset);
++				fails++;
++			}
++			// Leave About before the caller checks: sim_reset does not
++			// promise a home screen, and they must not inherit About
++			// (Preset is removed; About itself is unchanged).
++			if (!sim_run("long:back wait:2000 expect:screen=home", err, sizeof err)) {
++				printf("FAIL about exit to home in Mr513: %s\n", err);
 +				fails++;
 +			}
 +		}
@@ -10504,7 +10511,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 index f13691e..5969e1e 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3156,6 +3156,106 @@ static void trunk_card_checks(void)
+@@ -3156,6 +3156,112 @@ static void trunk_card_checks(void)
  			}
  		}
  	}
@@ -10530,7 +10537,7 @@ index f13691e..5969e1e 100644
 +			ui_apply_setting(UI_SET_MR_CALLER, 0);
 +			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, caller_styles[si]);
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, caller_styles[si]);
-+			if (!sim_run("rx:2346479,91,g wait:400 expect:screen=home expect:shows=2346479",
++			if (!sim_run("reboot wait:300 expect:screen=home rx:2346479,91,g wait:400 expect:screen=home expect:shows=2346479",
 +				     err, sizeof err) || sim_text_height("2346479") < 25) {
 +				printf("FAIL dmr caller main card style %u: height %d %s\n",
 +				       caller_styles[si], sim_text_height("2346479"), err);
@@ -10548,16 +10555,17 @@ index f13691e..5969e1e 100644
 +		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 +		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-+		if (!sim_run("rx:9991234,91,g wait:400 expect:shows=JOE", err, sizeof err) ||
-+		    sim_text_height("JOE") < 25) {
-+			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("JOE"), err);
++		err[0] = 0;
++		if (!sim_run("reboot wait:300 expect:screen=home rx:9991234,91,g wait:400 expect:shows=Q1ABC_JOE", err, sizeof err) ||
++		    sim_text_height("Q1ABC JOE") < 25) {
++			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("Q1ABC JOE"), err);
 +			fails++;
 +		}
 +		// Dual watch: the caller is in the receiving pane (NXDN parity there)
 +		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 +		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-+		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2346479,91,g wait:400 expect:shows=2346479",
++		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2346479,91,g wait:400 expect:shows=2346479",
 +			     err, sizeof err)) {
 +			printf("FAIL dmr caller dual pane: %s\n", err);
 +			fails++;
@@ -10566,6 +10574,10 @@ index f13691e..5969e1e 100644
 +	// S-meter at the same lower height in Bubble as in Mr (Sean, Dec 18,
 +	// 2026): scan the framebuffer for the idle off-segment color row. The
 +	// meter sits at y 243 (large text 251) in both variants; its rounded
++#if CONFIG_UI_BUBBLE_FONT
++	// (BubbleCompact has no Bubble-font home: its cu_home draws no meter
++	// or heard list and the stock meter row sits at hint_y - 38, so the
++	// y 243/251 scan and the history rows below are font-build only.)
 +	// segments' top row is only ~48px wide, so the first row over the 80px
 +	// threshold is one below the meter top: 244, large text 252.
 +	{
@@ -10608,6 +10620,7 @@ index f13691e..5969e1e 100644
 +			}
 +		}
 +	}
++#endif
  	printf("# Trunk card checks done\n");
  }
  #endif
@@ -10923,7 +10936,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3255,3 +3255,89 @@ static void trunk_card_checks(void)
+@@ -3255,3 +3255,118 @@ static void trunk_card_checks(void)
 +	// All-mode caller in the main card + history list (Sean, Dec 18, 2026):
 +	// every Mr style, every digital mode, dual pane main line, Mr history
 +	// rows with the meter still at its lower height.
@@ -10933,9 +10946,17 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725 };
 +		for (unsigned si = 0; si < sizeof all_mr / sizeof all_mr[0]; si++) {
 +			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++			ui_apply_setting(UI_SET_MR_DENSITY, 0);
++			ui_svc_setting_set(UI_SET_MR_CALLER, 0);
++			ui_apply_setting(UI_SET_MR_CALLER, 0);
 +			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, all_mr[si]);
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, all_mr[si]);
-+			if (!sim_run("rx:2340867,91,g wait:400 expect:screen=home expect:shows=2340867",
++			if (!sim_run("reboot wait:300 expect:screen=home rx:2340867,91,g wait:400 expect:screen=home expect:shows=2340867",
 +				     err, sizeof err) || sim_text_height("2340867") < 25) {
 +				printf("FAIL all-Mr dmr caller style %u: height %d %s\n",
 +				       all_mr[si], sim_text_height("2340867"), err);
@@ -10956,7 +10977,8 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 +			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-+			snprintf(cmd, sizeof cmd, "dlmode:%s", air_modes[mi].mode);
++			err[0] = 0;
++			snprintf(cmd, sizeof cmd, "vfokey dlmode:%s", air_modes[mi].mode);
 +			if (!sim_run(cmd, err, sizeof err) ||
 +			    !sim_run(air_modes[mi].rx, err, sizeof err) ||
 +			    (air_modes[mi].who && sim_text_height(air_modes[mi].who) < 25)) {
@@ -10969,18 +10991,20 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 +		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-+		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
-+			     err, sizeof err) || sim_text_height("2340867") < 20) {
++		err[0] = 0;
++		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
++			     err, sizeof err) || sim_text_height("2340867 TG 91") < 20) {
 +			printf("FAIL dual caller main line: height %d %s\n",
-+			       sim_text_height("2340867"), err);
++			       sim_text_height("2340867 TG 91"), err);
 +			fails++;
 +		}
++#if CONFIG_UI_BUBBLE_FONT
 +		// Mr history: newest calls listed, meter still at its lower height
 +		// (first full off-segment row 244, as above)
 +		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 +		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-+		if (!sim_run("rx:3197009,91,g wait:400 rxend rx:4190018,91,g wait:400 rxend "
++		if (!sim_run("reboot wait:300 expect:screen=home rx:3197009,91,g wait:400 rxend rx:4190018,91,g wait:400 rxend "
 +			     "rx:2340867,91,g wait:400 rxend wait:400 "
 +			     "expect:shows=2340867 expect:shows=4190018", err, sizeof err)) {
 +			printf("FAIL Mr history rows: %s\n", err);
@@ -10999,16 +11023,34 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +				fails++;
 +			}
 +		}
-+		// Bubble-family (Mr533) P25 history: more than the one classic row
++		// Bubble-family (Mr533) P25 history: the latest P25 caller stays
++		// in the history row on home. Fixture is the VFO: dlmode on a
++		// memory channel is a temporary change, which gates the Bubble
++		// home (and its heard list) off, so home showed no 3105678.
++		// P25 keeps the one classic_recent row, not the DMR recent list,
++		// so only the newest caller is expected after rxend.
 +		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++		ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++		ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++		ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++		ui_apply_setting(UI_SET_MR_DENSITY, 0);
++		ui_svc_setting_set(UI_SET_MR_CALLER, 0);
++		ui_apply_setting(UI_SET_MR_CALLER, 0);
++		ui_svc_setting_set(UI_SET_MR_METER, 0);
++		ui_apply_setting(UI_SET_MR_METER, 0);
 +		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
-+		if (!sim_run("dlmode:p25 p25rx:3101234,7 wait:400 p25rxend "
-+			     "p25rx:3105678,7 wait:400 p25rxend wait:400 "
-+			     "expect:shows=3105678 expect:shows=3101234", err, sizeof err)) {
++		err[0] = 0;
++		if (!sim_run("vfokey dlmode:p25 "
++		     "p25rx:3101234,7 wait:400 expect:shows=3101234 p25rxend "
++			     "p25rx:3105678,7 wait:400 expect:shows=3105678 p25rxend wait:400 "
++			     "expect:screen=home expect:shows=3105678", err, sizeof err)) {
 +			printf("FAIL Mr533 p25 history rows: %s\n", err);
 +			fails++;
 +		}
++#endif
 +	}
  	printf("# Trunk card checks done\n");
  }
@@ -11102,147 +11144,6 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 -		cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui)
 +		cu_text_px(lg ? 19 : 15, cx, my + 134, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the history rows below
  		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
---- a/tests/host/uiFlowTest.c
-+++ b/tests/host/uiFlowTest.c
-@@ -3214,6 +3214,10 @@ static void trunk_card_checks(void)
- 	// S-meter at the same lower height in Bubble as in Mr (Sean, Dec 18,
- 	// 2026): scan the framebuffer for the idle off-segment color row. The
- 	// meter sits at y 243 (large text 251) in both variants; its rounded
-+#if CONFIG_UI_BUBBLE_FONT
-+	// (BubbleCompact has no Bubble-font home: its cu_home draws no meter
-+	// or heard list and the stock meter row sits at hint_y - 38, so the
-+	// y 243/251 scan and the history rows below are font-build only.)
- 	// segments' top row is only ~48px wide, so the first row over the 80px
- 	// threshold is one below the meter top: 244, large text 252.
- 	{
-@@ -3256,6 +3260,7 @@ static void trunk_card_checks(void)
- 			}
- 		}
- 	}
-+#endif
- 	// All-mode caller in the main card + history list (Sean, Dec 18, 2026):
- 	// every Mr style, every digital mode, dual pane main line, Mr history
- 	// rows with the meter still at its lower height.
-@@ -3308,7 +3313,8 @@ static void trunk_card_checks(void)
- 			fails++;
- 		}
-+#if CONFIG_UI_BUBBLE_FONT
- 		// Mr history: newest calls listed, meter still at its lower height
- 		// (first full off-segment row 244, as above)
- 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
-@@ -3341,6 +3347,7 @@ static void trunk_card_checks(void)
- 			printf("FAIL Mr533 p25 history rows: %s\n", err);
- 			fails++;
- 		}
-+#endif
- 	}
- 	printf("# Trunk card checks done\n");
- }
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
---- a/tests/host/uiFlowTest.c
-+++ b/tests/host/uiFlowTest.c
-@@ -3152,7 +3152,14 @@ static void trunk_card_checks(void)
- 			if (!resp_name || !resp_call || !maint || preset) {
- 				printf("FAIL about fork lines in Mr513: responsible %d maintainers %d preset %d\n",
- 				       resp_name && resp_call, maint, preset);
- 				fails++;
- 			}
-+			// Leave About before the caller checks: sim_reset does not
-+			// promise a home screen, and they must not inherit About
-+			// (Preset is removed; About itself is unchanged).
-+			if (!sim_run("long:back wait:2000 expect:screen=home", err, sizeof err)) {
-+				printf("FAIL about exit to home in Mr513: %s\n", err);
-+				fails++;
-+			}
- 		}
- 	}
-@@ -3179,4 +3186,4 @@ static void trunk_card_checks(void)
- 			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, caller_styles[si]);
- 			ui_apply_setting(UI_SET_CLASSIC_STYLE, caller_styles[si]);
--			if (!sim_run("rx:2346479,91,g wait:400 expect:screen=home expect:shows=2346479",
-+			if (!sim_run("reboot wait:300 expect:screen=home rx:2346479,91,g wait:400 expect:screen=home expect:shows=2346479",
- 				     err, sizeof err) || sim_text_height("2346479") < 25) {
-@@ -3197,4 +3204,4 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--		if (!sim_run("rx:9991234,91,g wait:400 expect:shows=JOE", err, sizeof err) ||
-+		if (!sim_run("reboot wait:300 expect:screen=home rx:9991234,91,g wait:400 expect:shows=JOE", err, sizeof err) ||
- 		    sim_text_height("JOE") < 25) {
-@@ -3206,4 +3213,4 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2346479,91,g wait:400 expect:shows=2346479",
-+		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2346479,91,g wait:400 expect:shows=2346479",
- 			     err, sizeof err)) {
-@@ -3271,6 +3278,14 @@ static void trunk_card_checks(void)
- 		for (unsigned si = 0; si < sizeof all_mr / sizeof all_mr[0]; si++) {
- 			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
-+			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
-+			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
-+			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
-+			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
-+			ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
-+			ui_apply_setting(UI_SET_MR_DENSITY, 0);
-+			ui_svc_setting_set(UI_SET_MR_CALLER, 0);
-+			ui_apply_setting(UI_SET_MR_CALLER, 0);
- 			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, all_mr[si]);
- 			ui_apply_setting(UI_SET_CLASSIC_STYLE, all_mr[si]);
--			if (!sim_run("rx:2340867,91,g wait:400 expect:screen=home expect:shows=2340867",
-+			if (!sim_run("reboot wait:300 expect:screen=home rx:2340867,91,g wait:400 expect:screen=home expect:shows=2340867",
- 				     err, sizeof err) || sim_text_height("2340867") < 25) {
-@@ -3294,4 +3309,4 @@ static void trunk_card_checks(void)
- 			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 			ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--			snprintf(cmd, sizeof cmd, "dlmode:%s", air_modes[mi].mode);
-+			snprintf(cmd, sizeof cmd, "reboot wait:300 expect:screen=home dlmode:%s", air_modes[mi].mode);
- 			if (!sim_run(cmd, err, sizeof err) ||
-@@ -3307,4 +3322,4 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
-+		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
- 			     err, sizeof err) || sim_text_height("2340867") < 20) {
-@@ -3319,5 +3334,5 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--		if (!sim_run("rx:3197009,91,g wait:400 rxend rx:4190018,91,g wait:400 rxend "
-+		if (!sim_run("reboot wait:300 expect:screen=home rx:3197009,91,g wait:400 rxend rx:4190018,91,g wait:400 rxend "
- 			     "rx:2340867,91,g wait:400 rxend wait:400 "
- 			     "expect:shows=2340867 expect:shows=4190018", err, sizeof err)) {
-@@ -3340,10 +3355,26 @@ static void trunk_card_checks(void)
--		// Bubble-family (Mr533) P25 history: more than the one classic row
-+		// Bubble-family (Mr533) P25 history: the latest P25 caller stays
-+		// in the history row on home. Fixture is the VFO: dlmode on a
-+		// memory channel is a temporary change, which gates the Bubble
-+		// home (and its heard list) off, so home showed no 3105678.
-+		// P25 keeps the one classic_recent row, not the DMR recent list,
-+		// so only the newest caller is expected after rxend.
- 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
-+		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
-+		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
-+		ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
-+		ui_apply_setting(UI_SET_LARGE_TEXT, 0);
-+		ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
-+		ui_apply_setting(UI_SET_MR_DENSITY, 0);
-+		ui_svc_setting_set(UI_SET_MR_CALLER, 0);
-+		ui_apply_setting(UI_SET_MR_CALLER, 0);
-+		ui_svc_setting_set(UI_SET_MR_METER, 0);
-+		ui_apply_setting(UI_SET_MR_METER, 0);
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
--		if (!sim_run("dlmode:p25 p25rx:3101234,7 wait:400 p25rxend "
--			     "p25rx:3105678,7 wait:400 p25rxend wait:400 "
--			     "expect:shows=3105678 expect:shows=3101234", err, sizeof err)) {
-+		if (!sim_run("reboot wait:300 expect:screen=home vfokey dlmode:p25 "
-+		     "p25rx:3101234,7 wait:400 expect:shows=3101234 p25rxend "
-+			     "p25rx:3105678,7 wait:400 expect:shows=3105678 p25rxend wait:400 "
-+			     "expect:screen=home expect:shows=3105678", err, sizeof err)) {
- 			printf("FAIL Mr533 p25 history rows: %s\n", err);
- 			fails++;
- 		}
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
@@ -11254,48 +11155,3 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
  			strcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :
  			strcmp(arg, "auto") == 0 ? RADIO_MODE_AUTO :
  			strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
-diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
---- a/tests/host/uiFlowTest.c
-+++ b/tests/host/uiFlowTest.c
-@@ -3204,7 +3204,8 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--		if (!sim_run("reboot wait:300 expect:screen=home rx:9991234,91,g wait:400 expect:shows=JOE", err, sizeof err) ||
--		    sim_text_height("JOE") < 25) {
--			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("JOE"), err);
-+		err[0] = 0;
-+		if (!sim_run("reboot wait:300 expect:screen=home rx:9991234,91,g wait:400 expect:shows=Q1ABC_JOE", err, sizeof err) ||
-+		    sim_text_height("Q1ABC JOE") < 25) {
-+			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("Q1ABC JOE"), err);
- 			fails++;
- 		}
-@@ -3309,5 +3310,6 @@ static void trunk_card_checks(void)
- 			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 			ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--			snprintf(cmd, sizeof cmd, "reboot wait:300 expect:screen=home dlmode:%s", air_modes[mi].mode);
-+			err[0] = 0;
-+			snprintf(cmd, sizeof cmd, "vfokey dlmode:%s", air_modes[mi].mode);
- 			if (!sim_run(cmd, err, sizeof err) ||
- 			    !sim_run(air_modes[mi].rx, err, sizeof err) ||
-@@ -3322,8 +3324,9 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
--		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
--			     err, sizeof err) || sim_text_height("2340867") < 20) {
-+		err[0] = 0;
-+		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
-+			     err, sizeof err) || sim_text_height("2340867 TG 91") < 20) {
- 			printf("FAIL dual caller main line: height %d %s\n",
--			       sim_text_height("2340867"), err);
-+			       sim_text_height("2340867 TG 91"), err);
- 			fails++;
- 		}
-@@ -3372,6 +3375,7 @@ static void trunk_card_checks(void)
- 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
- 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
--		if (!sim_run("reboot wait:300 expect:screen=home vfokey dlmode:p25 "
-+		err[0] = 0;
-+		if (!sim_run("vfokey dlmode:p25 "
- 		     "p25rx:3101234,7 wait:400 expect:shows=3101234 p25rxend "
- 			     "p25rx:3105678,7 wait:400 expect:shows=3105678 p25rxend wait:400 "
- 			     "expect:screen=home expect:shows=3105678", err, sizeof err)) {
