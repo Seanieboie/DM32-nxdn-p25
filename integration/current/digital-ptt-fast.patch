@@ -1,0 +1,63 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -243,16 +243,17 @@ static void activity(radio_sm_t *sm, uint32_t now_ms)
+ #if CONFIG_DMR || (CONFIG_FM && CONFIG_BEEP)
+ // The talk permit before keying (CAP_BEEP_NOT_ON_AIR): the hold's minimum covers the beep's start (beep_busy is true
+-// from beep_play on); the hold lasts while the beep plays or its audio is still in the board's buffers, so none of it
+-// is left to reach the modulator
++// from beep_play on); the hold lasts while the beep pattern plays. It no longer waits for the speaker buffers or the
++// route-hold tail to drain (Sean, Dec 19, 2026: digital PTT-to-TX ~1 s clipped speech; FM was fine): that silent
++// tail added hundreds of ms after the 160-200 ms permit, and the TX speaker gate keeps it off the modulator.
++// The cap covers the longest permit pattern plus its lead block and a poll.
+ #define PERMIT_HOLD_MIN_MS	40u
+-#define PERMIT_HOLD_MAX_MS	600u
++#define PERMIT_HOLD_MAX_MS	300u
+ 
+ static bool permit_busy(void)
+ {
+ #if CONFIG_BEEP
+-	const hal_audio_t *a = board.audio;
+-	return beep_busy() || (a != NULL && a->spk_pending != NULL && a->spk_pending());
++	return beep_busy();
+ #else
+ 	return false;
+ #endif
+ }
+@@ -6483,7 +6485,7 @@ static void air_permit_poll(radio_sm_t *sm, uint32_t now_ms)
+ 		return;
+ 	}
+ #if CONFIG_BEEP
+-	if ((permit_busy() || beep_streaming()) && now_ms - sm->air_permit_ms < PERMIT_HOLD_MAX_MS) {
++	if (permit_busy() && now_ms - sm->air_permit_ms < PERMIT_HOLD_MAX_MS) {
+ 		return;
+ 	}
+ #endif
+diff --git a/core/dmr/call/dmr_call.h b/core/dmr/call/dmr_call.h
+--- a/core/dmr/call/dmr_call.h
++++ b/core/dmr/call/dmr_call.h
+@@ -51,5 +51,5 @@
+ #define DMR_CALL_LBT_RMO_MS		180
+ #define DMR_CALL_RMO_HANG_MS		3000	// machine traffic waits this long after a call through a repeater
+-#define DMR_CALL_PERMIT_MAX_MS		400u	// the talk permit hold keys after this long whatever permit_busy says
++#define DMR_CALL_PERMIT_MAX_MS		300u	// the talk permit hold keys after this long whatever permit_busy says
+ // SFR user: which copies of a call are heard (dmr_call_config_t.sfr_rx)
+ typedef enum {
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -16374,13 +16374,13 @@ static void test_air_permit(void)
+ 	setup_codeplug_p25();
+ 	start();
+ 	sm.set.talk_permit = true;
+ 	p25_defaults();
+ 	req(RREQ_ZONE_POS, 2);
+ 	run(100);
+ 	req(RREQ_PTT, 1);
+ 	CHECK(sm.view.state != RS_TX && !hw.keyed && hw.tx_calls == 0 && sm.air_permit_ms != 0 && !hw.led[LED_RED]);
+-	run(700);
++	run(325);	// keyed by the 300 ms permit cap, not the old 600 ms buffer drain
+ 	CHECK(sm.view.state == RS_TX && hw.keyed && hw.tx_calls == 1 && sm.air_permit_ms == 0);
+ 	req(RREQ_PTT, 0);
+ 	run(600);
+ 	CHECK(sm.view.state == RS_IDLE && !hw.keyed);
