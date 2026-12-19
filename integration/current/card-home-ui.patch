@@ -11243,3 +11243,59 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  			printf("FAIL Mr533 p25 history rows: %s\n", err);
  			fails++;
  		}
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4015,6 +4015,7 @@
+ 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {// set the channel or VFO's radio mode
+ 		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
+ 			strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
++			strcmp(arg, "m17") == 0 ? RADIO_MODE_M17 :
+ 			strcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :
+ 			strcmp(arg, "auto") == 0 ? RADIO_MODE_AUTO :
+ 			strcmp(arg, "dmr") == 0 ? RADIO_MODE_DMR : RADIO_MODE_FM);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3204,7 +3204,8 @@ static void trunk_card_checks(void)
+ 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+ 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+-		if (!sim_run("reboot wait:300 expect:screen=home rx:9991234,91,g wait:400 expect:shows=JOE", err, sizeof err) ||
+-		    sim_text_height("JOE") < 25) {
+-			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("JOE"), err);
++		err[0] = 0;
++		if (!sim_run("reboot wait:300 expect:screen=home rx:9991234,91,g wait:400 expect:shows=Q1ABC_JOE", err, sizeof err) ||
++		    sim_text_height("Q1ABC JOE") < 25) {
++			printf("FAIL dmr named caller main card: height %d %s\n", sim_text_height("Q1ABC JOE"), err);
+ 			fails++;
+ 		}
+@@ -3309,5 +3310,6 @@ static void trunk_card_checks(void)
+ 			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+ 			ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+-			snprintf(cmd, sizeof cmd, "reboot wait:300 expect:screen=home dlmode:%s", air_modes[mi].mode);
++			err[0] = 0;
++			snprintf(cmd, sizeof cmd, "vfokey dlmode:%s", air_modes[mi].mode);
+ 			if (!sim_run(cmd, err, sizeof err) ||
+ 			    !sim_run(air_modes[mi].rx, err, sizeof err) ||
+@@ -3322,8 +3324,9 @@ static void trunk_card_checks(void)
+ 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+ 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+-		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
+-			     err, sizeof err) || sim_text_height("2340867") < 20) {
++		err[0] = 0;
++		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
++			     err, sizeof err) || sim_text_height("2340867 TG 91") < 20) {
+ 			printf("FAIL dual caller main line: height %d %s\n",
+-			       sim_text_height("2340867"), err);
++			       sim_text_height("2340867 TG 91"), err);
+ 			fails++;
+ 		}
+@@ -3372,6 +3375,7 @@ static void trunk_card_checks(void)
+ 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
+ 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_BUBBLE_TAN);
+-		if (!sim_run("reboot wait:300 expect:screen=home vfokey dlmode:p25 "
++		err[0] = 0;
++		if (!sim_run("vfokey dlmode:p25 "
+ 		     "p25rx:3101234,7 wait:400 expect:shows=3101234 p25rxend "
+ 			     "p25rx:3105678,7 wait:400 expect:shows=3105678 p25rxend wait:400 "
+ 			     "expect:screen=home expect:shows=3105678", err, sizeof err)) {
