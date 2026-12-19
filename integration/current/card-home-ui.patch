@@ -11034,7 +11034,7 @@ index 8838ea5..c249cb8 100644
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -1373,8 +1373,11 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+@@ -1418,16 +1418,19 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  	cu_strip(v, s, v->state, NULL);
 -	int heard_rows = lg ? 2 : 3, heard_h = heard_rows * (L->small->h + 2);	// one row to the S-meter scale
 +	// Spread into the taller bubble (Sean, Dec 18, 2026: lower meter, do
@@ -11057,18 +11057,15 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +		heard_y = sq_y - heard_h - 13;
  	}
  	int my = CU_BODY_Y, mh = bar_y - CU_GAP - my, mw = w - 2 * CU_STRIP_X_PAD;
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -1411,3 +1414,3 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 	int mx = CU_STRIP_X_PAD, cx = w / 2, inner = mw - 24;
+@@ -1459,5 +1462,5 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  	if (rx && frame->call[0]) {
  		// A call: the caller large, then who, then the talkgroup
 -		cu_text_px(40, cx, my + 50, frame->call, CU_RXC, CU_CENTER, inner);
 +		cu_text_px(40, cx, my + 66, frame->call, CU_RXC, CU_CENTER, inner);
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -1420,9 +1423,9 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 		sbuf_t wb;
+ 		sb_init(&wb, frame->up, sizeof frame->up);
+@@ -1471,17 +1474,17 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  		if (frame->up[0]) {
 -			cu_text_px(lg ? 19 : 15, cx, my + 92, frame->up, CU_TAN, CU_CENTER, inner);
 +			cu_text_px(lg ? 19 : 15, cx, my + 110, frame->up, CU_TAN, CU_CENTER, inner);
@@ -11092,27 +11089,18 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +			cu_text_px(lg ? 19 : 15, cx, my + 110, frame->l1, CU_TAN, CU_CENTER, inner);
 +			cu_text_px(lg ? 19 : 15, cx, my + 134, frame->l2, CU_TAN, CU_CENTER, inner);
  		}
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -1448,3 +1451,3 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+@@ -1499,4 +1502,4 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  		bool denied = v->state == RS_TX_DENIED;
  		int tx_style = mr_disp(UI_SET_MR_TX_STYLE);
 -		cu_text_px(40, cx, my + 54, frame->up,
 +		cu_text_px(40, cx, my + 66, frame->up,
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -1452,3 +1455,3 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
- 		   CU_CENTER, inner);
+ 			   s->entry ? CU_AMBER : tx ? cu_tx_main(CU_RED, CU_SEL) :
+@@ -1504,6 +1507,6 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 			   CU_CENTER, inner);
 -		cu_text_px(lg ? 19 : 15, cx, my + 100,
 +		cu_text_px(lg ? 19 : 15, cx, my + 110,
- 		   denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
-diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
---- a/core/ui/custom_ui.inc
-+++ b/core/ui/custom_ui.inc
-@@ -1455,3 +1458,3 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
- 		   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
+ 			   denied ? deny_reason(v, frame->rest, sizeof frame->rest) : frame->l1,
+ 			   denied ? CU_AMBER : CU_TAN, CU_CENTER, inner);
 -		cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the S-meter boxes below (check-bubble-ui)
 +		cu_text_px(lg ? 19 : 15, cx, my + 134, frame->buf, CU_TAN, CU_CENTER, inner);	// clear of the history rows below
  		ch_slabel(frame->buf, sizeof frame->buf, receiving, tx, v->rssi_dbm, v->tx_elapsed_ms);
