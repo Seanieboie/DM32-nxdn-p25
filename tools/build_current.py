@@ -210,7 +210,7 @@ def out(*args, cwd=None):
 	return subprocess.check_output([str(a) for a in args], cwd=cwd, text=True).strip()
 
 
-def prepare(tree, dstar=False):
+def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	if not (tree / '.git').exists():
 		tree.mkdir(parents=True, exist_ok=True)
 		if any(tree.iterdir()):
@@ -470,6 +470,12 @@ def prepare(tree, dstar=False):
 	# The graphics tests link radio_am.c, which now calls radio_bcast_band
 	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-am-rx-gfx-link.patch', cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
+	# Color/UI patches last, inside prepare(): card-home expects ui-bubble-palettes +
+	# my-radio-multimode-ids (COLOR_PATCHES order), and fm-tsql in prepare above touches
+	# only radio_sm/docs/radioCoreTest, no card-home file, so it cannot break card anchors.
+	# Inside prepare so callers/tests that mock prepare do not really apply card-home to a
+	# nonexistent tree (the #147 first-step failure); marker guard stops any double-apply.
+	apply_color_patches(tree, phase2, calibration, error)
 
 
 def apply_color_patches(tree, phase2=False, calibration=None, error=None):
@@ -578,8 +584,7 @@ def main():
 	# the patch is applied once either way. Reduced variants and --without p25
 	# stay Phase 1.
 	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
-	prepare(tree, dstar)
-	apply_color_patches(tree, phase2, args.p25_phase2_calibration, ap.error)
+	prepare(tree, dstar, phase2, args.p25_phase2_calibration, ap.error)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
