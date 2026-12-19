@@ -10393,7 +10393,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3055,4 +3055,264 @@ static void trunk_card_checks(void)
+@@ -3156,4 +3156,264 @@ static void trunk_card_checks(void)
  	}
 +	// About in Mr513 (Sean, Dec 15, 2026: "Respoa" -- the text page's theme
 +	// sync wrote the palette over About's scratch text at byte 200). The full
