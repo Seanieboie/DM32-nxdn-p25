@@ -11065,25 +11065,23 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +		cu_text_px(40, cx, my + 66, frame->call, CU_RXC, CU_CENTER, inner);
  		sbuf_t wb;
  		sb_init(&wb, frame->up, sizeof frame->up);
-@@ -1471,17 +1474,17 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+@@ -1471,3 +1474,3 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  		if (frame->up[0]) {
 -			cu_text_px(lg ? 19 : 15, cx, my + 92, frame->up, CU_TAN, CU_CENTER, inner);
 +			cu_text_px(lg ? 19 : 15, cx, my + 110, frame->up, CU_TAN, CU_CENTER, inner);
  			sb_init(&b, frame->buf, sizeof frame->buf);
- 			sb_str(&b, frame->l1);
- 			if (frame->l2[0]) {
- 				sb_str(&b, "  ");
- 				sb_str(&b, frame->l2);
- 			}
+@@ -1479,4 +1482,4 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  			if (frame->loc[0]) {
 -				cu_text_px(lg ? 19 : 15, cx, my + 108, frame->loc, CU_TAN, CU_CENTER, inner);
 -				cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);
 +				cu_text_px(lg ? 19 : 15, cx, my + 126, frame->loc, CU_TAN, CU_CENTER, inner);
 +				cu_text_px(lg ? 19 : 15, cx, my + 142, frame->buf, CU_TAN, CU_CENTER, inner);
  			} else
+@@ -1483,2 +1486,2 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
 -				cu_text_px(lg ? 19 : 15, cx, my + 124, frame->buf, CU_TAN, CU_CENTER, inner);
 +				cu_text_px(lg ? 19 : 15, cx, my + 134, frame->buf, CU_TAN, CU_CENTER, inner);
  		} else {
+@@ -1485,3 +1488,3 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
 -			cu_text_px(lg ? 19 : 15, cx, my + 102, frame->l1, CU_TAN, CU_CENTER, inner);
 -			cu_text_px(lg ? 19 : 15, cx, my + 124, frame->l2, CU_TAN, CU_CENTER, inner);
 +			cu_text_px(lg ? 19 : 15, cx, my + 110, frame->l1, CU_TAN, CU_CENTER, inner);
