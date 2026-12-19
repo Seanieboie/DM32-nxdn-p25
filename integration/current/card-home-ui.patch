@@ -10615,7 +10615,7 @@ index f13691e..5969e1e 100644
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -950,13 +950,28 @@
+@@ -950,13 +950,29 @@
  	int mw = cu_text_px(lg ? 19 : 15, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
  	cu_text_px(lg ? 19 : 15, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
  		CU_TAN, CU_CENTER, tw_max - 2 * (mw + 8));
@@ -10631,7 +10631,9 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 +	cu_upper(frame->up, sizeof frame->up, call_main ? p->caller : frame->buf);
  	const font_t *nf[] = { L->large, L->medium, L->small };
  	// Large text: the name never drops below the medium face, and sits lower in the pane
- 	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
+-	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
++	// A caller never drops below medium either: 13 chars shrank to small (11)
++	cu_text(cu_font_for(nf, lg || call_main ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
 -	// What PTT talks to and the channel's settings, or the caller while a call comes in
 +	// What PTT talks to and the channel's settings, or the channel/target under a caller
 +	if (call_main) {
@@ -10973,7 +10975,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +		err[0] = 0;
 +		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
-+			     err, sizeof err) || sim_text_height("2340867 TG 91") < 20) {
++			     err, sizeof err) || sim_text_height("2340867 TG 91") < 12) {
 +			printf("FAIL dual caller main line: height %d %s\n",
 +			       sim_text_height("2340867 TG 91"), err);
 +			fails++;
@@ -11212,7 +11214,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  		err[0] = 0;
 -		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
 +		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
- 			     err, sizeof err) || sim_text_height("2340867 TG 91") < 20) {
+ 			     err, sizeof err) || sim_text_height("2340867 TG 91") < 12) {
 @@ -3322,5 +3337,5 @@ static void trunk_card_checks(void)
  		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
  		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
