@@ -22,18 +22,7 @@ index 504f7bf..c9f6199 100644
  }
  
  // The APRS job's phases (aprs_phase)
-@@ -5850,6 +5851,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
- 			sc->peeking = true;
- 		return;
- 	}
-+	// TSQL tail-mute: the hang carrier is an ended signal for scan/dual
-+	// (audio stays shut via opens/holds; HOLD exits, peek/hop proceed)
-+	if (!dmr && !air && sm->tone_loss_polls >= 4)
-+		carrier = false;
- 	uint8_t was = sc->phase;
- 	bool returning = sc->returning_from_peek;
- 	uint8_t resume = sc->cfg.resume;
-@@ -12498,9 +12503,34 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+@@ -12498,9 +12499,34 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
  	unsigned open_below = threshold + fm_squelch_open_margin(sm, sq);
  	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
  	bool listening = bcast_listening(sm);
