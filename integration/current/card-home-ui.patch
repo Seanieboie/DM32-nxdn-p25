@@ -10615,7 +10615,7 @@ index f13691e..5969e1e 100644
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -950,13 +950,49 @@
+@@ -950,13 +950,42 @@
  	int mw = cu_text_px(lg ? 19 : 15, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
  	cu_text_px(lg ? 19 : 15, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
  		CU_TAN, CU_CENTER, tw_max - 2 * (mw + 8));
@@ -10628,25 +10628,18 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  	dual_name(s, i, frame->buf, sizeof frame->buf);
 -	cu_upper(frame->up, sizeof frame->up, frame->buf);
 +	bool call_main = rx && !p->rx_privacy_blocked && p->caller[0];
-+	cu_upper(frame->up, sizeof frame->up, call_main ? p->caller : frame->buf);
 +	if (call_main) {
-+		// Main line is the caller alone, like the single card: drop the
-+		// trailing " TG n"/" ID n" (the target is on the second line).
-+		// "2340867 TG 91" at the medium floor truncated in the pane width,
-+		// losing the TG tail; the ID alone fits medium with room to spare.
-+		for (char *t = frame->up + 1; t[0] && t[1] && t[2] && t[3]; t++) {
-+			if (t[0] != ' ' || t[3] != ' ' ||
-+			    !((t[1] == 'T' && t[2] == 'G') || (t[1] == 'I' && t[2] == 'D')))
-+				continue;
-+			const char *d = t + 4;
-+			while (*d >= '0' && *d <= '9')
-+				d++;
-+			if (d > t + 4 && !*d) {
-+				*t = '\0';
-+				break;
-+			}
-+		}
-+	}
++		// Main line is the caller alone, like the single card: p->caller
++		// carries TEXT_ALT alternates ("2340867 TG 91" / "2340867", font.h),
++		// so take the short alternate (the target is on the second line).
++		// The raw string's alt markers defeat any trailing-TG strip, and
++		// cu_text would draw the long form, truncating at the medium floor.
++		char alt[48];
++		bool more;
++		gfx_text_alt(p->caller, 1, alt, sizeof alt, &more);
++		cu_upper(frame->up, sizeof frame->up, alt);
++	} else
++		cu_upper(frame->up, sizeof frame->up, frame->buf);
  	const font_t *nf[] = { L->large, L->medium, L->small };
  	// Large text: the name never drops below the medium face, and sits lower in the pane
 -	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
@@ -10669,7 +10662,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  	sb_init(&b, frame->buf, sizeof frame->buf);
  	if (rx) {
  		if (p->rx_privacy_blocked)
-@@ -970,6 +1005,7 @@
+@@ -970,6 +998,7 @@
  		sb_str(&b, p->detail);
  	}
  	cu_upper(frame->up, sizeof frame->up, frame->buf);
@@ -10677,14 +10670,20 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
  		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - 124);
  	else
-@@ -1013,7 +1049,9 @@
+@@ -1013,7 +1042,15 @@
  	cu_text(ui_layout.medium, x0 + 18, sy + slim_h / 2, oth ? "B" : "A", q->rx ? CU_RXC : CU_DIM,
  		CU_CENTER, 24);
  	dual_name(s, oth, frame->buf, sizeof frame->buf);
 -	cu_upper(frame->up, sizeof frame->up, frame->buf);
-+	// The slim card's one line is the caller on RX, else the channel name
-+	cu_upper(frame->up, sizeof frame->up,
-+		 q->rx && !q->rx_privacy_blocked && q->caller[0] ? q->caller : frame->buf);
++	// The slim card's one line is the caller on RX (short alternate, as
++	// above), else the channel name
++	if (q->rx && !q->rx_privacy_blocked && q->caller[0]) {
++		char alt[48];
++		bool more;
++		gfx_text_alt(q->caller, 1, alt, sizeof alt, &more);
++		cu_upper(frame->up, sizeof frame->up, alt);
++	} else
++		cu_upper(frame->up, sizeof frame->up, frame->buf);
  	cu_text(ui_layout.small, x0 + 36, sy + slim_h / 2, frame->up, q->rx ? CU_RXC : CU_TAN, CU_LEFT,
  		bw - 130);
  	sb_init(&b, frame->buf, sizeof frame->buf);
