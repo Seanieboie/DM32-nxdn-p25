@@ -1,23 +1,41 @@
 diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index c14981c..de77a3e 100644
 --- a/core/radio/radio_sm.h
 +++ b/core/radio/radio_sm.h
-@@ -349,4 +349,5 @@
+@@ -347,6 +347,7 @@ typedef struct {
+ 	uint8_t tone_matches;
+ 	bool tone_scan_dcs;
  #endif
 +	uint8_t tone_loss_polls;	// FM TSQL tail: raw RX-tone loss polls on a strong carrier (radio_sm_poll)
  	uint32_t serial;		// bumped on every visible change
  
  	zone_t zone;			// the current zone's channel list
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 504f7bf..c9f6199 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -661,5 +661,6 @@
- static void reset_tone(radio_sm_t *sm)
+@@ -651,6 +651,7 @@ static void reset_tone(radio_sm_t *sm)
  {
  	sm->view.tone_ok = !tone_needed(sm);
  	sm->tone_count = 0;
 +	sm->tone_loss_polls = 0;	// a retune (dual/scan hop) starts acquisition clean
  }
-@@ -12500,7 +12501,32 @@
+ 
+ // The APRS job's phases (aprs_phase)
+@@ -5850,6 +5851,10 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_
+ 			sc->peeking = true;
+ 		return;
+ 	}
++	// TSQL tail-mute: the hang carrier is an ended signal for scan/dual
++	// (audio stays shut via opens/holds; HOLD exits, peek/hop proceed)
++	if (!dmr && !air && sm->tone_loss_polls >= 4)
++		carrier = false;
+ 	uint8_t was = sc->phase;
+ 	bool returning = sc->returning_from_peek;
+ 	uint8_t resume = sc->cfg.resume;
+@@ -12498,9 +12503,34 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ 	unsigned open_below = threshold + fm_squelch_open_margin(sm, sq);
+ 	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
  	bool listening = bcast_listening(sm);
 +	// TSQL squelch tail elimination (Sean, Dec 18, 2026: repeater drop tail
 +	// heard): a channel with an RX tone (CTCSS TSQL or DCS decode; TX tone
@@ -52,19 +70,14 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  
  	if (sm->view.state == RS_IDLE) {
  		if (opens) {
-diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
---- a/core/radio/radio_sm.c
-+++ b/core/radio/radio_sm.c
-@@ -5851,1 +5851,5 @@
-+	// TSQL tail-mute: the hang carrier is an ended signal for scan/dual
-+	// (audio stays shut via opens/holds; HOLD exits, peek/hop proceed)
-+	if (!dmr && !air && sm->tone_loss_polls >= 4)
-+		carrier = false;
- 	uint8_t was = sc->phase;
 diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
+index 111ba0b..6c3d2f9 100644
 --- a/docs/spec/radio-features.md
 +++ b/docs/spec/radio-features.md
-@@ -375,4 +375,10 @@
+@@ -372,8 +372,14 @@ An FM channel's byte 0x37 selects its squelch: 0 follows the radio default, 1-21
+ that returns to it clears the temporary flag. Digital channels and the VFO continue to use the radio default. An
+ always-open channel does not make a scan stop on noise alone: the scan still needs a carrier.
+ 
 -No reverse burst or tone-loss signal from the other station is acted on yet; closing early on CTCSS loss conflicts
 -with the tone debounce (8 polls) that keeps fades from chopping audio.
 +An RX CTCSS tone is TSQL decode and an RX DCS code is DCS decode; a TX tone alone is Tone (encode only), so the
@@ -77,26 +90,12 @@ diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
 +are exempt.
  
  The noise squelch shortens the tail itself. It closes after `RADIO_SQL_CLOSE_POLLS` (2) polls over the close line
+ (base level threshold + `RADIO_SQL_HYST_DB`), 50 ms, but after one poll when the noise is `RADIO_SQL_FAST_CLOSE_DB` (12 dB)
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 1f6457d..03be2e4 100644
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -1337,8 +1337,8 @@
- 	rx_signal(thr - 20, true);
- 	poll_for(RADIO_POLL_MS);
--	// The tone goes away for good, carrier stays: closes after the debounce and the close count
-+	// The tone goes away for good, carrier stays: TSQL tail elimination closes fast
- 	rx_signal(thr - 20, false);
--	poll_for(RADIO_POLL_MS * (RADIO_TONE_OFF_POLLS - 1));
--	CHECK(sm.view.state == RS_RX);
--	poll_for(RADIO_POLL_MS * (1 + RADIO_SQL_CLOSE_POLLS));
-+	poll_for(RADIO_POLL_MS * 3);
-+	CHECK(sm.view.state == RS_RX);	// chatter-length loss still held
-+	poll_for(RADIO_POLL_MS * 2);
- 	CHECK(sm.view.state == RS_IDLE && !hw.audio && !sm.view.tone_ok);
-diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
---- a/tests/host/radioCoreTest.c
-+++ b/tests/host/radioCoreTest.c
-@@ -1491,4 +1491,37 @@
+@@ -1491,6 +1491,39 @@ static void test_dm32_fm_squelch(void)
  	setup_codeplug();
  }
  
@@ -134,10 +133,29 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	setup_codeplug();
 +}
  static void test_tx(void)
-diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
---- a/tests/host/radioCoreTest.c
-+++ b/tests/host/radioCoreTest.c
-@@ -14344,2 +14344,3 @@
+ {
+ 	setup_codeplug();
+@@ -1746,11 +1779,11 @@ static void test_tone_squelch(void)
+ 	}
+ 	rx_signal(thr - 20, true);
+ 	poll_for(RADIO_POLL_MS);
+-	// The tone goes away for good, carrier stays: closes after the debounce and the close count
++	// The tone goes away for good, carrier stays: TSQL tail elimination closes fast
+ 	rx_signal(thr - 20, false);
+-	poll_for(RADIO_POLL_MS * (RADIO_TONE_OFF_POLLS - 1));
+-	CHECK(sm.view.state == RS_RX);
+-	poll_for(RADIO_POLL_MS * (1 + RADIO_SQL_CLOSE_POLLS));
++	poll_for(RADIO_POLL_MS * 3);
++	CHECK(sm.view.state == RS_RX);	// chatter-length loss still held
++	poll_for(RADIO_POLL_MS * 2);
+ 	CHECK(sm.view.state == RS_IDLE && !hw.audio && !sm.view.tone_ok);
+ 
+ 	// Tone without a carrier (noise above the threshold): closed
+@@ -14309,6 +14342,7 @@ int main(int argc, char **argv)
+ 	test_monitor_toggle();
+ 	test_fm_squelch_level_one_margin();
  	test_dm32_fm_squelch();
 +	test_fm_tsql_tail();
  	test_channel_squelch();
+ 	test_parked_kind();
+ 	test_tx();
