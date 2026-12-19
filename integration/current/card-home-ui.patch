@@ -10615,7 +10615,7 @@ index f13691e..5969e1e 100644
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -950,13 +950,29 @@
+@@ -950,13 +950,49 @@
  	int mw = cu_text_px(lg ? 19 : 15, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
  	cu_text_px(lg ? 19 : 15, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
  		CU_TAN, CU_CENTER, tw_max - 2 * (mw + 8));
@@ -10629,11 +10629,31 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
 -	cu_upper(frame->up, sizeof frame->up, frame->buf);
 +	bool call_main = rx && !p->rx_privacy_blocked && p->caller[0];
 +	cu_upper(frame->up, sizeof frame->up, call_main ? p->caller : frame->buf);
++	if (call_main) {
++		// Main line is the caller alone, like the single card: drop the
++		// trailing " TG n"/" ID n" (the target is on the second line).
++		// "2340867 TG 91" at the medium floor truncated in the pane width,
++		// losing the TG tail; the ID alone fits medium with room to spare.
++		for (char *t = frame->up + 1; t[0] && t[1] && t[2] && t[3]; t++) {
++			if (t[0] != ' ' || t[3] != ' ' ||
++			    !((t[1] == 'T' && t[2] == 'G') || (t[1] == 'I' && t[2] == 'D')))
++				continue;
++			const char *d = t + 4;
++			while (*d >= '0' && *d <= '9')
++				d++;
++			if (d > t + 4 && !*d) {
++				*t = '\0';
++				break;
++			}
++		}
++	}
  	const font_t *nf[] = { L->large, L->medium, L->small };
  	// Large text: the name never drops below the medium face, and sits lower in the pane
 -	cu_text(cu_font_for(nf, lg ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
-+	// A caller never drops below medium either: 13 chars shrank to small (11)
-+	cu_text(cu_font_for(nf, lg || call_main ? 2 : 3, frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
++	// A caller never drops below medium either when it fits there; a long
++	// name drops to small whole rather than truncating at medium
++	cu_text(cu_font_for(nf, lg || call_main && cu_tw(L->medium, frame->up) <= tw_max ? 2 : 3,
++			    frame->up, tw_max), tx0, y + (lg ? 44 : 42), frame->up, main, CU_LEFT, tw_max);
 -	// What PTT talks to and the channel's settings, or the caller while a call comes in
 +	// What PTT talks to and the channel's settings, or the channel/target under a caller
 +	if (call_main) {
@@ -10649,7 +10669,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  	sb_init(&b, frame->buf, sizeof frame->buf);
  	if (rx) {
  		if (p->rx_privacy_blocked)
-@@ -970,6 +985,7 @@
+@@ -970,6 +1005,7 @@
  		sb_str(&b, p->detail);
  	}
  	cu_upper(frame->up, sizeof frame->up, frame->buf);
@@ -10657,7 +10677,7 @@ diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
  	if (lg)	// target/caller steps up two faces (shrinking to fit); the frequency row is dropped
  		cu_text_px(31, tx0, y + 86, frame->up, main, CU_LEFT, tw_max - 124);
  	else
-@@ -1013,7 +1029,9 @@
+@@ -1013,7 +1049,9 @@
  	cu_text(ui_layout.medium, x0 + 18, sy + slim_h / 2, oth ? "B" : "A", q->rx ? CU_RXC : CU_DIM,
  		CU_CENTER, 24);
  	dual_name(s, oth, frame->buf, sizeof frame->buf);
@@ -10975,9 +10995,9 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
 +		err[0] = 0;
 +		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
-+			     err, sizeof err) || sim_text_height("2340867 TG 91") < 12) {
++			     err, sizeof err) || sim_text_height("2340867") < 12) {
 +			printf("FAIL dual caller main line: height %d %s\n",
-+			       sim_text_height("2340867 TG 91"), err);
++			       sim_text_height("2340867"), err);
 +			fails++;
 +		}
 +		// Mr history: newest calls listed, meter still at its lower height
@@ -11214,7 +11234,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  		err[0] = 0;
 -		if (!sim_run("quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
 +		if (!sim_run("reboot wait:300 expect:screen=home quick 7 wait:1400 expect:dual=1 rx:2340867,91,g wait:400 expect:shows=2340867",
- 			     err, sizeof err) || sim_text_height("2340867 TG 91") < 12) {
+ 			     err, sizeof err) || sim_text_height("2340867") < 12) {
 @@ -3322,5 +3337,5 @@ static void trunk_card_checks(void)
  		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
  		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
