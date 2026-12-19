@@ -424,6 +424,9 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	# while the carrier is still strong; fades keep the 8-poll tone debounce. No codeplug/CPS change:
 	# TSQL is the RX CTCSS tone, Tone is TX-only, DCS is the RX DCS code, already per-channel.
 	run('git', 'apply', '--binary', PATCH_DIR / 'fm-tsql.patch', cwd=tree)
+	# Digital PTT fast (Sean, Dec 19, 2026): talk-permit hold keys when the beep pattern ends,
+	# not after speaker-buffer/route-hold drain; permit caps 600/400 -> 300 ms. FM untouched.
+	run('git', 'apply', '--binary', PATCH_DIR / 'digital-ptt-fast.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dual-am-ysf-dgid.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'p25-grant-diagnostics.patch', cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'nxdn-trunk-scrambler-rx.patch', cwd=tree)
