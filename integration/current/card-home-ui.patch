@@ -11008,3 +11008,21 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  	printf("# Trunk card checks done\n");
  }
  #endif
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 8838ea5..c249cb8 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -658,11 +658,11 @@ static __attribute__((noinline)) bool ch_hotspot(const radio_view_t *v, const ho
+ 	if (call_main) {
+ 		sbuf_t cb;
+ 		sb_init(&cb, buf, sizeof buf);
+-		if (m17)
+ #if CONFIG_HOTSPOT_M17
++		if (m17)
+ 			sb_str(&cb, h->m17_src);
+-#endif
+ 		else
++#endif
+ 			sb_u32(&cb, h->src, 1);
+ 	}
+ 	cu_text_px(40, cx, y + card_h / 2, call_main ? buf : word,
