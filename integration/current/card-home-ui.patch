@@ -11253,7 +11253,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
 @@ -4015,6 +4015,7 @@
- 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {// set the channel or VFO's radio mode
+ 	if (strcmp(t, "dlmode") == 0 && arg != NULL) {	// set the channel or VFO's radio mode
  		ui_svc_mode(strcmp(arg, "p25") == 0 ? RADIO_MODE_P25 : strcmp(arg, "nxdn") == 0 ? RADIO_MODE_NXDN :
  			strcmp(arg, "ysf") == 0 ? RADIO_MODE_YSF :
 +			strcmp(arg, "m17") == 0 ? RADIO_MODE_M17 :
