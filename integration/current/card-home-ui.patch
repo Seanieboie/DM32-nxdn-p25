@@ -10511,7 +10511,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 index f13691e..5969e1e 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3156,6 +3156,112 @@ static void trunk_card_checks(void)
+@@ -3163,6 +3163,112 @@ static void trunk_card_checks(void)
  			}
  		}
  	}
@@ -10936,7 +10936,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3255,3 +3255,118 @@ static void trunk_card_checks(void)
+@@ -3268,3 +3268,118 @@ static void trunk_card_checks(void)
 +	// All-mode caller in the main card + history list (Sean, Dec 18, 2026):
 +	// every Mr style, every digital mode, dual pane main line, Mr history
 +	// rows with the meter still at its lower height.
