@@ -1,0 +1,91 @@
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -851,7 +851,11 @@ static __attribute__((noinline)) bool ch_trunk(const radio_view_t *v, const ui_s
+ 	if (!ch_is_trunk(v) || (!custom_ui_enabled() && !card_home_enabled()))
+ 		return false;
+-	if (s->dual.on || s->scanning || s->entry || v->hotspot || v->am_unavailable || v->bcast ||
+-	    v->monitor || s->dmr_off || board_hwopt_pending() ||
++	// Scanning, entry and monitor keep the trunk card, like the single
++	// homes: the strip carries the SCAN pill, entry digits replace the
++	// name below, and the state word carries HUNT/LOCK/VOICE. Dual watch
++	// keeps its panes plus the trunk chip, so it still returns false here.
++	if (s->dual.on || v->hotspot || v->am_unavailable || v->bcast ||
++	    s->dmr_off || board_hwopt_pending() ||
+ 	    (v->state > RS_TX && v->state != RS_TX_DENIED) ||
+ 	    gfx_width() < 200 || gfx_height() < 300)
+ 		return false;
+@@ -1070,6 +1073,8 @@ static __attribute__((noinline)) bool ch_trunk(const radio_view_t *v, const ui_s
+ 	cu_upper(frame->buf, sizeof frame->buf, frame->up);
+ 	str_copy(frame->up, sizeof frame->up, frame->buf);
+ 	cu_temp_dot(frame->up, sizeof frame->up, v->temporary);
++	if (s->entry)
++		home_entry_text(s, frame->up, sizeof frame->up);
+ 
+ 	int w = gfx_width(), h = gfx_height();
+ 	int x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD, cx = w / 2, inner = bw - 24;
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3395,7 +3395,13 @@
+ 		changed();
+ 		advance(200);
+ 		return true;
+ 	}
++	if (strcmp(t, "monitor") == 0 && arg != NULL) {	// monitor:on|off: open-squelch monitor view flag
++		view.monitor = strcmp(arg, "on") == 0;
++		changed();
++		advance(200);
++		return true;
++	}
+ 	if (strcmp(t, "expect") == 0 && arg != NULL)
+ 		return check(arg, err, len);
+ 	return press(t, false, err, len);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3464,10 +3464,44 @@ static void trunk_card_checks(void)
+ 		if (!sim_run("dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
+ 			     "expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER",
+ 			     err, sizeof err)) {
+ 			printf("FAIL temporary power trunk card: %s\n", err);
+ 			fails++;
+ 		}
+ 	}
++	// Trunk card survives scan, entry and monitor (Sean, Dec 21, 2026:
++	// cards must not change where they shouldn't, anywhere). One Mr and
++	// one Bubble style; Finding_system/HUNT/LOCK are the trunk card's
++	// own words, and the upper-case name clears 25px only in cards.
++	{
++		static const unsigned gate_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_BUBBLE_TAN };
++		static const struct { const char *name, *script; } gate_steps[] = {
++			{ "trunk scan", "dlmode:p25 p25t:1,201,851100000 wait:300 scankey wait:400 "
++				"expect:scanning=1 expect:screen=home expect:shows=Finding_system "
++				"expect:shows=HUNT" },
++			{ "trunk entry", "dlmode:p25 p25t:1,201,851100000 wait:300 1 wait:400 "
++				"expect:screen=home expect:shows=Finding_system expect:shows=HUNT" },
++			{ "trunk monitor", "dlmode:p25 p25t:2,201,851100000 monitor:on wait:400 "
++				"expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER" },
++		};
++		for (unsigned si = 0; si < sizeof gate_styles / sizeof gate_styles[0]; si++) {
++			for (unsigned i = 0; i < sizeof gate_steps / sizeof gate_steps[0]; i++) {
++				sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++				ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++				ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++				ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++				ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++				ui_svc_setting_set(UI_SET_CLASSIC_STYLE, gate_styles[si]);
++				ui_apply_setting(UI_SET_CLASSIC_STYLE, gate_styles[si]);
++				err[0] = 0;
++				if (!sim_run(gate_steps[i].script, err, sizeof err) ||
++				    (i == 2 && sim_text_height("BASE REPEATER") < 25)) {
++					printf("FAIL %s cards style %u: %s\n",
++					       gate_steps[i].name, gate_styles[si], err);
++					fails++;
++				}
++			}
++		}
++	}
+ 	printf("# Trunk card checks done\n");
+ }
+ #endif
