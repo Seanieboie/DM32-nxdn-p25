@@ -184,6 +184,10 @@ COLOR_PATCHES = (
 	# card-home so its ui_menus hunks apply after; validated that order.
 	'my-radio-multimode-ids.patch',
 	'card-home-ui.patch',
+	# Temporary power change keeps the cards (Sean, Dec 21, 2026): v->temporary no longer
+	# gates single/dual/trunk card homes in any Mr/Bubble style; dotted name, power in the
+	# detail/bottom line. After card-home (anchors are its final gates), before mic/morse.
+	'card-temporary-power.patch',
 	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
 	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
 	# card-home left reserved), before i18n sync so new strings are picked up.

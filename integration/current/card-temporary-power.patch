@@ -1,0 +1,325 @@
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index c249cb8..f0cca67 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -108,7 +108,7 @@ static bool ch_ok(const radio_view_t *v, const ui_state_t *s)
+ 	// gate this home. Trunk following has its own card screen (ch_trunk).
+ 	if (v->hotspot || v->am_unavailable || v->bcast ||
+ 	    (v->state > RS_TX && v->state != RS_TX_DENIED) || s->dmr_off ||
+-	    v->temporary || board_hwopt_pending())
++	    board_hwopt_pending())
+ 		return false;
+ #if CONFIG_DMR
+ 	if (v->ch.mode == RADIO_MODE_DMR &&
+@@ -422,6 +422,8 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 		sb_freq(&b, v->ch.rx_hz);
+ 	} else
+ 		str_copy(frame->buf, sizeof frame->buf, v->ch.name);
++	if (!s->entry)
++		cu_temp_dot(frame->buf, sizeof frame->buf, v->temporary);
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 	cu_text_px(40, cx, y + (lg ? 30 : 29), rx && frame->call[0] ? frame->call : frame->up,
+ 		   s->entry ? CH_AMBER : transmitting ? tx_col : v->state == RS_TX_DENIED ? CH_AMBER :
+@@ -556,7 +558,7 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+ 	if ((v->state > RS_TX && v->state != RS_TX_DENIED) ||
+-	    v->temporary || board_hwopt_pending() ||
++	    board_hwopt_pending() ||
+ 	    gfx_width() < 200 || gfx_height() < 300)
+ 		return false;
+ 	ch_palette();
+@@ -569,8 +571,8 @@ static __attribute__((noinline)) bool card_home_dual(const radio_view_t *v, cons
+ 	if (s->home_compact_dual)
+ 		cu_compact_dual(v, s, top, bot);
+ 	else {
+-		cu_dual_pane(s, 0, top, ph);
+-		cu_dual_pane(s, 1, top + ph + CU_GAP, ph);
++		cu_dual_pane(s, 0, top, ph, s->dual.sel == 0 && v->temporary);
++		cu_dual_pane(s, 1, top + ph + CU_GAP, ph, s->dual.sel == 1 && v->temporary);
+ 	}
+ 	ch_dual_trunk_chip(v, s, top, ph);
+ 	if (v->state == RS_TX || v->state == RS_TX_DENIED) {
+@@ -749,7 +751,8 @@ static __attribute__((noinline)) bool ch_hotspot(const radio_view_t *v, const ho
+ // Bubble and Default all get it; Night/inset keep the stock screen because
+ // neither style is enabled there. Modeled on ch_hotspot. Operational warnings
+ // the stock screen carries better (emergency, encrypted-withheld, hardware
+-// options, temporary state) still fall back to stock, emergency staying red.
++// options) still fall back to stock, emergency staying red. A temporary
++// change keeps the trunk card, dotted like the other homes.
+ static bool ch_is_trunk(const radio_view_t *v)
+ {
+ #if CONFIG_DMR_TRUNK
+@@ -851,7 +854,7 @@ static __attribute__((noinline)) bool ch_trunk(const radio_view_t *v, const ui_s
+ 	if (!ch_is_trunk(v) || (!custom_ui_enabled() && !card_home_enabled()))
+ 		return false;
+ 	if (s->dual.on || s->scanning || s->entry || v->hotspot || v->am_unavailable || v->bcast ||
+-	    v->monitor || s->dmr_off || v->temporary || board_hwopt_pending() ||
++	    v->monitor || s->dmr_off || board_hwopt_pending() ||
+ 	    (v->state > RS_TX && v->state != RS_TX_DENIED) ||
+ 	    gfx_width() < 200 || gfx_height() < 300)
+ 		return false;
+@@ -1070,6 +1073,7 @@ static __attribute__((noinline)) bool ch_trunk(const radio_view_t *v, const ui_s
+ 		warn = true;
+ 	cu_upper(frame->buf, sizeof frame->buf, frame->up);
+ 	str_copy(frame->up, sizeof frame->up, frame->buf);
++	cu_temp_dot(frame->up, sizeof frame->up, v->temporary);
+ 
+ 	int w = gfx_width(), h = gfx_height();
+ 	int x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD, cx = w / 2, inner = bw - 24;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 516dd9e..8d16c98 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -481,6 +481,25 @@ static void cu_upper(char *out, size_t cap, const char *s)
+ 	out[i] = 0;
+ }
+ 
++// Append s to buf where it fits whole (never a cut glyph or word)
++static void cu_append(char *buf, size_t cap, const char *s)
++{
++	size_t n = strlen(buf), m = strlen(s);
++	if (n + m < cap)
++		memcpy(buf + n, s, m + 1);
++}
++
++// A temporary channel change (power held to a new level, a mode/tone change
++// on a memory channel) keeps the cards (Sean, Dec 21, 2026: dual watch lost
++// its cards on a power hold). The stock home marks it with a dot after the
++// channel name; the cards carry the same dot, and the power stays in the
++// detail/bottom line, so nothing the stock screen said is lost.
++static void cu_temp_dot(char *buf, size_t cap, bool temporary)
++{
++	if (temporary)
++		cu_append(buf, cap, GLYPH_DOT);
++}
++
+ // An anti-aliased edge between fg and bg, a of 3
+ enum { CU_LEFT, CU_CENTER, CU_RIGHT };
+ 
+@@ -917,7 +936,7 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t s
+ // ---- Home -----------------------------------------------------------------------------------------------------
+ 
+ #if CONFIG_DUAL_WATCH
+-static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
++static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph, bool temporary)
+ {
+ 	const ui_dual_pane_t *p = &s->dual.pane[i];
+ 	const ui_layout_t *L = &ui_layout;
+@@ -956,6 +975,7 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph)
+ 	// name moves to the second line with the target. A withheld encrypted
+ 	// call keeps the channel main and its warning second, as before.
+ 	dual_name(s, i, frame->buf, sizeof frame->buf);
++	cu_temp_dot(frame->buf, sizeof frame->buf, temporary);
+ 	bool call_main = rx && !p->rx_privacy_blocked && p->caller[0];
+ 	if (call_main) {
+ 		// Main line is the caller alone, like the single card: p->caller
+@@ -1024,7 +1044,7 @@ static void cu_compact_dual(const radio_view_t *v, const ui_state_t *s, int top,
+ 	int w = gfx_width(), x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD;
+ 	int sel = s->dual.sel, oth = sel ^ 1;
+ 	int slim_h = 40, ph = bot - top - CU_GAP - slim_h;
+-	cu_dual_pane(s, sel, top, ph);
++	cu_dual_pane(s, sel, top, ph, v->temporary);
+ 	const ui_dual_pane_t *p = &s->dual.pane[sel];
+ 	cu_dual_buf_t *frame = &cu_buf.page.dual;
+ 	sbuf_t b;
+@@ -1062,7 +1082,7 @@ static void cu_compact_dual(const radio_view_t *v, const ui_state_t *s, int top,
+ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const ui_state_t *s)
+ {
+ 	if ((v->state > RS_TX && v->state != RS_TX_DENIED) ||
+-	    v->temporary || board_hwopt_pending() || gfx_width() < 200 || gfx_height() < 300)
++	    board_hwopt_pending() || gfx_width() < 200 || gfx_height() < 300)
+ 		return false;
+ 	cu_pal();
+ 	int h = gfx_height();
+@@ -1073,8 +1093,8 @@ static __attribute__((noinline)) bool cu_home_dual(const radio_view_t *v, const
+ 	if (s->home_compact_dual)
+ 		cu_compact_dual(v, s, top, bot);
+ 	else {
+-		cu_dual_pane(s, 0, top, ph);
+-		cu_dual_pane(s, 1, top + ph + CU_GAP, ph);
++		cu_dual_pane(s, 0, top, ph, s->dual.sel == 0 && v->temporary);
++		cu_dual_pane(s, 1, top + ph + CU_GAP, ph, s->dual.sel == 1 && v->temporary);
+ 	}
+ 	ch_dual_trunk_chip(v, s, top, ph);
+ 	if (v->state == RS_TX || v->state == RS_TX_DENIED) {
+@@ -1316,7 +1336,7 @@ static bool cu_single_ok(const radio_view_t *v, const ui_state_t *s)
+ 	// gate this one. Trunk following has its own card screen (ch_trunk).
+ 	if (v->hotspot || v->am_unavailable || v->bcast ||
+ 	    (v->state > RS_TX && v->state != RS_TX_DENIED) || s->dmr_off ||
+-	    v->temporary || board_hwopt_pending())
++	    board_hwopt_pending())
+ 		return false;
+ #if CONFIG_DMR
+ 	if (v->ch.mode == RADIO_MODE_DMR &&
+@@ -1434,6 +1454,13 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 		cu_vfo_auto_fields(v, frame->l1, sizeof frame->l1, frame->l2, sizeof frame->l2);
+ 		rx = receiving;
+ 	}
++	if (v->temporary) {	// the changed power, in the detail line under the dotted name
++		if (frame->l2[0])
++			cu_append(frame->l2, sizeof frame->l2, " ");
++		cu_append(frame->l2, sizeof frame->l2,
++			  v->am || v->ch.rx_only || !v->ch.tx_hz ? "RX only" :
++			  ui_power_name(v->power, radio_tx_frequency(v)));
++	}
+ 	gfx_clear(CU_BG);
+ 	cu_strip(v, s, v->state, NULL);
+ 	// Spread into the taller bubble (Sean, Dec 18, 2026: lower meter, do
+@@ -1469,6 +1496,8 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 		sb_freq(&b, v->ch.rx_hz);
+ 	} else
+ 		str_copy(frame->buf, sizeof frame->buf, v->ch.name);
++	if (!s->entry)
++		cu_temp_dot(frame->buf, sizeof frame->buf, v->temporary);
+ 	cu_upper(frame->up, sizeof frame->up, frame->buf);
+ 
+ 	sb_init(&b, frame->buf, sizeof frame->buf);
+@@ -1544,7 +1573,9 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
+ 	const char *place = v->vfo ? "VFO" : (s->home_no_zone ? "" : v->zone_name);
+ 	cu_text(ui_layout.tiny, left + 10, CU_BODY_Y + 16, place, CU_TAN, CU_LEFT, width * 2 / 3);
+ 	cu_text(ui_layout.tiny, left + width - 10, CU_BODY_Y + 16, mode_word(v), CU_TAN, CU_RIGHT, width / 3 - 10);
+-	cu_text_px(40, center, CU_BODY_Y + 55, v->vfo ? frame->buf : v->ch.name, CU_TAN, CU_CENTER, width - 20);
++	str_copy(frame->up, sizeof frame->up, v->ch.name);
++	cu_temp_dot(frame->up, sizeof frame->up, v->temporary);
++	cu_text_px(40, center, CU_BODY_Y + 55, v->vfo ? frame->buf : frame->up, CU_TAN, CU_CENTER, width - 20);
+ 	if (!v->vfo)
+ 		cu_text(ui_layout.small, center, CU_BODY_Y + 92, frame->buf, CU_TAN, CU_CENTER, width - 20);
+ #if CONFIG_DMR
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3388,9 +3388,21 @@
+ 	if (strcmp(t, "power") == 0 && arg != NULL) {	// power:<level>, the board's level index
+ 		view.power = (uint8_t)atoi(arg);
+ 		changed();
+ 		advance(200);
+ 		return true;
+ 	}
++	if (strcmp(t, "tempower") == 0 && arg != NULL) {	// tempower:<level>|off: a power hold on a memory
++		// channel (temporary change at a new power), or cycling back to the programmed value
++		if (strcmp(arg, "off") == 0)
++			view.temporary = false;
++		else {
++			view.power = (uint8_t)atoi(arg);
++			view.temporary = true;
++		}
++		changed();
++		advance(200);
++		return true;
++	}
+ 	if (strcmp(t, "expect") == 0 && arg != NULL)
+ 		return check(arg, err, len);
+ 	return press(t, false, err, len);
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3358,9 +3358,7 @@ static void trunk_card_checks(void)
+-		// Bubble-family (Mr533) P25 history: the latest P25 caller stays
+-		// in the history row on home. Fixture is the VFO: dlmode on a
+-		// memory channel is a temporary change, which gates the Bubble
+-		// home (and its heard list) off, so home showed no 3105678.
+-		// P25 keeps the one classic_recent row, not the DMR recent list,
+-		// so only the newest caller is expected after rxend.
++		// Bubble-family (Mr533) P25 history: the latest P25 caller stays
++		// in the history row on home. P25 keeps the one classic_recent
++		// row, not the DMR recent list, so only the newest caller is
++		// expected after rxend.
+ 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+ 		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
+ 		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
+@@ -3380,6 +3378,94 @@ static void trunk_card_checks(void)
+ 			printf("FAIL Mr533 p25 history rows: %s\n", err);
+ 			fails++;
+ 		}
++	// Temporary power change keeps the cards (Sean, Dec 21, 2026: dual
++	// watch lost its cards holding the button to change power). Every Mr
++	// and Bubble-renamed style, single: the dotted upper-case name card
++	// (stock shows the mixed-case name) and the new power stay up after
++	// any toast would have timed out, and cycling back is normal. The
++	// 40px name face clears 25 in the Bubble and BubbleCompact variants
++	// alike (stock large there), so no variant guard is needed.
++	{
++		static const unsigned temp_styles[] = {
++			UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349,
++			UI_STYLE_MR675, UI_STYLE_MR650, UI_STYLE_MR600, UI_STYLE_MR700,
++			UI_STYLE_MR625, UI_STYLE_MR725, UI_STYLE_BUBBLE_PINK, UI_STYLE_BUBBLE_TAN,
++			UI_STYLE_BUBBLE_OLIVE, UI_STYLE_BUBBLE_NAVY, UI_STYLE_BUBBLE_DARK,
++			UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY,
++			UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY, UI_STYLE_BUBBLE_NIGHT,
++			UI_STYLE_BUBBLE_CUSTOM, UI_STYLE_BUBBLE_RWB, UI_STYLE_BUBBLE_OKLAHOMA,
++			UI_STYLE_BUBBLE_MATRIX, UI_STYLE_BUBBLE_REDLINE };
++		for (unsigned si = 0; si < sizeof temp_styles / sizeof temp_styles[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++			ui_apply_setting(UI_SET_MR_DENSITY, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, temp_styles[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_styles[si]);
++			err[0] = 0;
++			if (!sim_run("reboot wait:300 expect:screen=home tempower:8 wait:3000 "
++				     "expect:screen=home expect:shows=BASE_REPEATER expect:shows=5W",
++				     err, sizeof err) || sim_text_height("BASE REPEATER") < 25) {
++				printf("FAIL temporary power single cards style %u: height %d %s\n",
++				       temp_styles[si], sim_text_height("BASE REPEATER"), err);
++				fails++;
++			}
++			if (!sim_run("tempower:off wait:400 expect:screen=home expect:shows=BASE_REPEATER",
++				     err, sizeof err)) {
++				printf("FAIL temporary power cycle back style %u: %s\n", temp_styles[si], err);
++				fails++;
++			}
++		}
++		// Large text, one Mr and one Bubble style
++		static const unsigned temp_lg[] = { UI_STYLE_CARD_HOME, UI_STYLE_BUBBLE_TAN };
++		for (unsigned si = 0; si < sizeof temp_lg / sizeof temp_lg[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 1);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 1);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, temp_lg[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_lg[si]);
++			err[0] = 0;
++			if (!sim_run("reboot wait:300 tempower:8 wait:400 expect:screen=home "
++				     "expect:shows=BASE_REPEATER expect:shows=5W", err, sizeof err)) {
++				printf("FAIL temporary power large text style %u: %s\n", temp_lg[si], err);
++				fails++;
++			}
++		}
++		// Dual watch, the reported case: both families keep their panes
++		for (unsigned si = 0; si < sizeof temp_lg / sizeof temp_lg[0]; si++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++			ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++			ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, temp_lg[si]);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_lg[si]);
++			err[0] = 0;
++			if (!sim_run("reboot wait:300 quick 7 wait:1400 expect:dual=1 tempower:8 wait:3000 "
++				     "expect:dual=1 expect:shows=BASE_REPEATER", err, sizeof err)) {
++				printf("FAIL temporary power dual cards style %u: %s\n", temp_lg[si], err);
++				fails++;
++			}
++		}
++		// Trunk card keeps its screen under a temporary change too
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		err[0] = 0;
++		if (!sim_run("dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
++			     "expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER",
++			     err, sizeof err)) {
++			printf("FAIL temporary power trunk card: %s\n", err);
++			fails++;
++		}
++	}
+ 	printf("# Trunk card checks done\n");
+ }
+ #endif
