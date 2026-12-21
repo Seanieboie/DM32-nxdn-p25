@@ -188,6 +188,10 @@ COLOR_PATCHES = (
 	# gates single/dual/trunk card homes in any Mr/Bubble style; dotted name, power in the
 	# detail/bottom line. After card-home (anchors are its final gates), before mic/morse.
 	'card-temporary-power.patch',
+	# Trunk card gates audit (Sean, Dec 21, 2026): scanning, entry and monitor keep the
+	# trunk card like the single homes; dual/hotspot/AM/broadcast/dmr_off/hwopt/warning
+	# fallbacks unchanged. After temporary-power (anchors are its final trunk gate/dot).
+	'card-gates-audit.patch',
 	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
 	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
 	# card-home left reserved), before i18n sync so new strings are picked up.
