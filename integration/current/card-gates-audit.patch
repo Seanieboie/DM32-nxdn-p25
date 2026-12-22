@@ -53,10 +53,10 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3464,10 +3464,45 @@ static void trunk_card_checks(void)
- 		if (!sim_run("dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
- 			     "expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER",
- 			     err, sizeof err)) {
+@@ -3464,10 +3464,47 @@ static void trunk_card_checks(void)
+ 		if (!sim_run("reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
+ 			     "expect:screen=home expect:shows=LOCK",
+ 			     err, sizeof err) || sim_text_height("3 COUNTY DMR\x81") < 25) {
  			printf("FAIL temporary power trunk card: %s\n", err);
  			fails++;
  		}
@@ -64,17 +64,19 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	// Trunk card survives scan, entry and monitor (Sean, Dec 21, 2026:
 +	// cards must not change where they shouldn't, anywhere). One Mr and
 +	// one Bubble style; Finding_system/HUNT/LOCK are the trunk card's
-+	// own words, and the upper-case name clears 25px only in cards.
++	// own words, and the fixture name clears 25px only in cards. Each
++	// script reboots first: the dual tempower check above leaves dual
++	// watch on, and ch_trunk returns false in dual (panes + chip).
 +	{
 +		static const unsigned gate_styles[] = { UI_STYLE_CARD_HOME, UI_STYLE_BUBBLE_TAN };
 +		static const struct { const char *name, *script; } gate_steps[] = {
-+			{ "trunk scan", "dlmode:p25 p25t:1,201,851100000 wait:300 scankey wait:400 "
++			{ "trunk scan", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:1,201,851100000 wait:300 scankey wait:400 "
 +				"expect:scanning=1 expect:screen=home expect:shows=Finding_system "
 +				"expect:shows=HUNT" },
-+			{ "trunk entry", "dlmode:p25 p25t:1,201,851100000 wait:300 1 wait:400 "
++			{ "trunk entry", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:1,201,851100000 wait:300 1 wait:400 "
 +				"expect:screen=home expect:shows=Finding_system expect:shows=HUNT" },
-+			{ "trunk monitor", "dlmode:p25 p25t:2,201,851100000 monitor:on wait:400 "
-+				"expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER "
++			{ "trunk monitor", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 monitor:on wait:400 "
++				"expect:screen=home expect:shows=LOCK expect:shows=3_COUNTY_DMR "
 +				"monitor:off wait:200" },
 +		};
 +		for (unsigned si = 0; si < sizeof gate_styles / sizeof gate_styles[0]; si++) {
@@ -88,7 +90,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +				ui_apply_setting(UI_SET_CLASSIC_STYLE, gate_styles[si]);
 +				err[0] = 0;
 +				if (!sim_run(gate_steps[i].script, err, sizeof err) ||
-+				    (i == 2 && sim_text_height("BASE REPEATER") < 25)) {
++				    (i == 2 && sim_text_height("3 COUNTY DMR") < 25)) {
 +					printf("FAIL %s cards style %u: %s\n",
 +					       gate_steps[i].name, gate_styles[si], err);
 +					fails++;
