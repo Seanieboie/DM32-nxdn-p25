@@ -27,7 +27,16 @@ diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -3395,7 +3395,13 @@
+@@ -3206,5 +3206,8 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	ui_svc_setting_set(UI_SET_AUTO_LOCK_S, 0);
+ 	ui_svc_setting_set(UI_SET_KEYS_LOCKED, 0);	// a fresh radio is unlocked; reboot keeps the lock
++	view.monitor = false;	// fixture tokens (monitor:on, tempower:) set view flags directly;
++	view.temporary = false;	// a fresh radio has neither, and sim_reset must not leak them
++				// into later checks (classic scan/monitor layout, #178)
+ 	ui_svc_setting_set(UI_SET_ARS_SERVER, 0);
+ 	ui_svc_setting_set(UI_SET_IP_GATEWAY, 0);
+ 	ui_svc_setting_set(UI_SET_PTT_LOCKED, 1);
+@@ -3395,7 +3398,13 @@
  		changed();
  		advance(200);
  		return true;
@@ -44,7 +53,7 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3464,10 +3464,44 @@ static void trunk_card_checks(void)
+@@ -3464,10 +3464,45 @@ static void trunk_card_checks(void)
  		if (!sim_run("dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
  			     "expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER",
  			     err, sizeof err)) {
@@ -65,7 +74,8 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			{ "trunk entry", "dlmode:p25 p25t:1,201,851100000 wait:300 1 wait:400 "
 +				"expect:screen=home expect:shows=Finding_system expect:shows=HUNT" },
 +			{ "trunk monitor", "dlmode:p25 p25t:2,201,851100000 monitor:on wait:400 "
-+				"expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER" },
++				"expect:screen=home expect:shows=LOCK expect:shows=BASE_REPEATER "
++				"monitor:off wait:200" },
 +		};
 +		for (unsigned si = 0; si < sizeof gate_styles / sizeof gate_styles[0]; si++) {
 +			for (unsigned i = 0; i < sizeof gate_steps / sizeof gate_steps[0]; i++) {
