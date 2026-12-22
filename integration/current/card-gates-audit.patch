@@ -56,7 +56,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 @@ -3464,10 +3464,47 @@ static void trunk_card_checks(void)
  		if (!sim_run("reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
  			     "expect:screen=home expect:shows=LOCK",
- 			     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
+ 			     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 20) {
  			printf("FAIL temporary power trunk card: %s\n", err);
  			fails++;
  		}
@@ -90,7 +90,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +				ui_apply_setting(UI_SET_CLASSIC_STYLE, gate_styles[si]);
 +				err[0] = 0;
 +				if (!sim_run(gate_steps[i].script, err, sizeof err) ||
-+				    (i == 2 && sim_text_height("COUNTY DMR") < 25)) {
++				    (i == 2 && sim_text_height("COUNTY DMR") < 20)) {
 +					printf("FAIL %s cards style %u: %s\n",
 +					       gate_steps[i].name, gate_styles[si], err);
 +					fails++;

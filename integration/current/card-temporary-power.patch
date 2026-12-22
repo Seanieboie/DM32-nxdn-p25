@@ -239,8 +239,8 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	// and Bubble-renamed style, single: the dotted fixture name card
 +	// ("COUNTY DMR" + GLYPH_DOT) stays up after
 +	// any toast would have timed out, and cycling back is normal. The
-+	// 40px name face: cap height clears 25, the same main-card marker
-+	// the passing DMR caller checks use, in Bubble and BubbleCompact alike.
++	// 40px name face measures 21px cap height in the sim (#181), so
++	// >= 20 is the main-card band, in Bubble and BubbleCompact alike.
 +	{
 +		static const unsigned temp_styles[] = {
 +			UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349,
@@ -264,7 +264,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			err[0] = 0;
 +			if (!sim_run("reboot wait:300 expect:screen=home tempower:8 wait:3000 "
 +				     "expect:screen=home expect:shows=COUNTY_DMR",
-+				     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
++				     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 20) {
 +				printf("FAIL temporary power single cards style %u: height %d %s\n",
 +				       temp_styles[si], sim_text_height("COUNTY DMR\x81"), err);
 +				fails++;
@@ -287,7 +287,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_lg[si]);
 +			err[0] = 0;
 +			if (!sim_run("reboot wait:300 tempower:8 wait:400 expect:screen=home "
-+				     "expect:screen=home", err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
++				     "expect:screen=home", err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 20) {
 +				printf("FAIL temporary power large text style %u: %s\n", temp_lg[si], err);
 +				fails++;
 +			}
@@ -317,7 +317,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +		err[0] = 0;
 +		if (!sim_run("reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
 +			     "expect:screen=home expect:shows=LOCK",
-+			     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
++			     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 20) {
 +			printf("FAIL temporary power trunk card: %s\n", err);
 +			fails++;
 +		}
