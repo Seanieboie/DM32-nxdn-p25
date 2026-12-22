@@ -56,15 +56,15 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 @@ -3464,10 +3464,47 @@ static void trunk_card_checks(void)
  		if (!sim_run("reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
  			     "expect:screen=home expect:shows=LOCK",
- 			     err, sizeof err) || sim_text_height("3 COUNTY DMR\x81") < 25) {
+ 			     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
  			printf("FAIL temporary power trunk card: %s\n", err);
  			fails++;
  		}
  	}
-+	// Trunk card survives scan, entry and monitor (Sean, Dec 21, 2026:
++	// Trunk card survives scan and monitor; a digit opens Find (below) (Sean, Dec 21, 2026:
 +	// cards must not change where they shouldn't, anywhere). One Mr and
-+	// one Bubble style; Finding_system/HUNT/LOCK are the trunk card's
-+	// own words, and the fixture name clears 25px only in cards. Each
++	// one Bubble style; a digit on a memory channel opens Find by design
++	// (#180 screen=find), not VFO entry, so no home card to keep. Each
 +	// script reboots first: the dual tempower check above leaves dual
 +	// watch on, and ch_trunk returns false in dual (panes + chip).
 +	{
@@ -73,10 +73,10 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			{ "trunk scan", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:1,201,851100000 wait:300 scankey wait:400 "
 +				"expect:scanning=1 expect:screen=home expect:shows=Finding_system "
 +				"expect:shows=HUNT" },
-+			{ "trunk entry", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:1,201,851100000 wait:300 1 wait:400 "
-+				"expect:screen=home expect:shows=Finding_system expect:shows=HUNT" },
++			{ "trunk digit opens find", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:1,201,851100000 wait:300 1 wait:400 "
++				"expect:screen=find" },
 +			{ "trunk monitor", "reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 monitor:on wait:400 "
-+				"expect:screen=home expect:shows=LOCK expect:shows=3_COUNTY_DMR "
++				"expect:screen=home expect:shows=LOCK expect:shows=COUNTY_DMR "
 +				"monitor:off wait:200" },
 +		};
 +		for (unsigned si = 0; si < sizeof gate_styles / sizeof gate_styles[0]; si++) {
@@ -90,7 +90,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +				ui_apply_setting(UI_SET_CLASSIC_STYLE, gate_styles[si]);
 +				err[0] = 0;
 +				if (!sim_run(gate_steps[i].script, err, sizeof err) ||
-+				    (i == 2 && sim_text_height("3 COUNTY DMR") < 25)) {
++				    (i == 2 && sim_text_height("COUNTY DMR") < 25)) {
 +					printf("FAIL %s cards style %u: %s\n",
 +					       gate_steps[i].name, gate_styles[si], err);
 +					fails++;

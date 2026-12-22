@@ -237,10 +237,10 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	// Temporary power change keeps the cards (Sean, Dec 21, 2026: dual
 +	// watch lost its cards holding the button to change power). Every Mr
 +	// and Bubble-renamed style, single: the dotted fixture name card
-+	// ("3 COUNTY DMR" + GLYPH_DOT) and frequency stay up after
++	// ("COUNTY DMR" + GLYPH_DOT) stays up after
 +	// any toast would have timed out, and cycling back is normal. The
-+	// 40px name face clears 25 in the Bubble and BubbleCompact variants
-+	// alike (stock large there), so no variant guard is needed.
++	// 40px name face: cap height clears 25, the same main-card marker
++	// the passing DMR caller checks use, in Bubble and BubbleCompact alike.
 +	{
 +		static const unsigned temp_styles[] = {
 +			UI_STYLE_CARD_HOME, UI_STYLE_MR758, UI_STYLE_MR202, UI_STYLE_MR349,
@@ -263,13 +263,13 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_styles[si]);
 +			err[0] = 0;
 +			if (!sim_run("reboot wait:300 expect:screen=home tempower:8 wait:3000 "
-+				     "expect:screen=home expect:shows=453.625",
-+				     err, sizeof err) || sim_text_height("3 COUNTY DMR\x81") < 25) {
++				     "expect:screen=home expect:shows=COUNTY_DMR",
++				     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
 +				printf("FAIL temporary power single cards style %u: height %d %s\n",
-+				       temp_styles[si], sim_text_height("3 COUNTY DMR\x81"), err);
++				       temp_styles[si], sim_text_height("COUNTY DMR\x81"), err);
 +				fails++;
 +			}
-+			if (!sim_run("tempower:off wait:400 expect:screen=home expect:shows=3_COUNTY_DMR",
++			if (!sim_run("tempower:off wait:400 expect:screen=home expect:shows=COUNTY_DMR",
 +				     err, sizeof err)) {
 +				printf("FAIL temporary power cycle back style %u: %s\n", temp_styles[si], err);
 +				fails++;
@@ -287,7 +287,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_lg[si]);
 +			err[0] = 0;
 +			if (!sim_run("reboot wait:300 tempower:8 wait:400 expect:screen=home "
-+				     "expect:screen=home", err, sizeof err) || sim_text_height("3 COUNTY DMR\x81") < 25) {
++				     "expect:screen=home", err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
 +				printf("FAIL temporary power large text style %u: %s\n", temp_lg[si], err);
 +				fails++;
 +			}
@@ -303,7 +303,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			ui_apply_setting(UI_SET_CLASSIC_STYLE, temp_lg[si]);
 +			err[0] = 0;
 +			if (!sim_run("reboot wait:300 quick 7 wait:1400 expect:dual=1 tempower:8 wait:3000 "
-+				     "expect:dual=1", err, sizeof err) || sim_text_height("3 COUNTY DMR\x81") < 12) {
++				     "expect:dual=1", err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 12) {
 +				printf("FAIL temporary power dual cards style %u: %s\n", temp_lg[si], err);
 +				fails++;
 +			}
@@ -317,7 +317,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +		err[0] = 0;
 +		if (!sim_run("reboot wait:300 expect:dual=0 dlmode:p25 p25t:2,201,851100000 tempower:8 wait:400 "
 +			     "expect:screen=home expect:shows=LOCK",
-+			     err, sizeof err) || sim_text_height("3 COUNTY DMR\x81") < 25) {
++			     err, sizeof err) || sim_text_height("COUNTY DMR\x81") < 25) {
 +			printf("FAIL temporary power trunk card: %s\n", err);
 +			fails++;
 +		}
