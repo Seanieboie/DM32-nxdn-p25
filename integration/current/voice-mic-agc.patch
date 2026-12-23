@@ -1,0 +1,777 @@
+diff --git a/core/config.h b/core/config.h
+--- a/core/config.h
++++ b/core/config.h
+@@ -388,7 +388,13 @@
+ #ifndef CONFIG_DSTAR_TX_GMSK
+ 
+ #define CONFIG_DSTAR_TX_GMSK		0
+ 
+ #endif
+ 
++#ifndef CONFIG_VOICE_MIC_AGC
++
++#define CONFIG_VOICE_MIC_AGC		(CONFIG_M17 || CONFIG_DSTAR)
++
++#endif
++
+ #ifndef CONFIG_AIR
+diff --git a/config/features.mk b/config/features.mk
+--- a/config/features.mk
++++ b/config/features.mk
+@@ -394,6 +394,10 @@
+ CONFIG_M17_HIFI_DEC ?= $(CONFIG_M17)
+ 
+ FEATURES += M17_HIFI_DEC
+ 
+ FEATURES += DSTAR_TX_EQ DSTAR_TX_GMSK
+ 
++# Use the stored Mic AGC setting only where a software voice encoder is built in.
++CONFIG_VOICE_MIC_AGC ?= $(if $(and $(filter dm32,$(BOARD)),$(filter y,$(CONFIG_M17) $(CONFIG_DSTAR))),y,n)
++FEATURES += VOICE_MIC_AGC
++
+diff --git a/hal/hal_radio.h b/hal/hal_radio.h
+--- a/hal/hal_radio.h
++++ b/hal/hal_radio.h
+@@ -102,6 +102,8 @@
+ 	void (*mic_gain)(int8_t db);
+ 
+ 	// Optional D-STAR PCM preamp, Q8: zero keeps the captured microphone level.
+ 	uint16_t dstar_mic_preamp_q8;
+ 
++	// Board input trim for the optional M17 and D-STAR software AGC. Zero keeps manual gain.
++	uint16_t voice_mic_q8;
+ 
+diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
+--- a/boards/dm32/radio_dm32.c
++++ b/boards/dm32/radio_dm32.c
+@@ -1176,7 +1176,13 @@
+ 	.status = status,
+ 
+ 	.audio = audio,
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++	.voice_mic_q8 = 1019u,	// +12 dB base trim, before adaptive gain and peak limiting
++
++#endif
++
+ #if CONFIG_DSTAR
+ 
+ 	.dstar_mic_preamp_q8 = 8192u,	// D-STAR only, +30 dB before the per-block peak limiter
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10197,9 +10197,14 @@
+-// Software microphone gain remains editable on D-STAR when the DMR vocoder uses AGC.
++// D-STAR uses its manual step unless this board also provides automatic software gain.
+ static bool mic_agc_on(void)
+ {
+ #if CONFIG_DSTAR
+-	if (ui_view()->ch.mode == RADIO_MODE_DSTAR && !mic_gain_on_board())
+-		return false;
++	if (ui_view()->ch.mode == RADIO_MODE_DSTAR && !mic_gain_on_board()) {
++#if CONFIG_VOICE_MIC_AGC
++		if (board.radio != NULL && board.radio->voice_mic_q8)
++			return ui_svc_setting_get(UI_SET_MIC_AGC) != 0;
++#endif
++		return false;
++	}
+ #endif
+ 	return vocoder_has(VOCODER_OPT_AGC) && ui_svc_setting_get(UI_SET_MIC_AGC) != 0;
+ }
+diff --git a/core/m17/m17_voice.h b/core/m17/m17_voice.h
+--- a/core/m17/m17_voice.h
++++ b/core/m17/m17_voice.h
+@@ -76,3 +76,9 @@
+ void m17VoiceSetMicGain(uint8_t step);
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++void m17VoiceSetAutoGain(uint16_t base_q8);
++
++#endif
++
+ void m17VoiceEnd(void);
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -218,2 +218,3 @@
+-#define SETTINGS_AUDIO_AGC		0x80u	// the vocoder's mic AGC on (DMR TX; mic gain then step 10)
++#define SETTINGS_AUDIO_AGC		0x80u	// Mic AGC on: DMR vocoder, plus M17/D-STAR software AGC where built
++					// (voice-mic-agc); mic gain then step 10 and dimmed. No new storage.
+ #define SETTINGS_AUDIO_MASK		0xC0u
+@@ -545,4 +545,7 @@
+ // A consistent copy
+ void settings_read(settings_t *out);
+ 
++// Read just the mic AGC bit at PTT without placing a full settings record on the radio task's stack.
++bool settings_mic_agc_enabled(void);
++
+ // Change: begin returns the live copy (under a short lock), end releases it and notes the time if anything changed
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -620,1 +620,1 @@
+-	UI_SET_MIC_AGC,	// the vocoder's mic AGC on DMR TX (accent bits 6-7); while on, mic gain is step 10 and dimmed
++	UI_SET_MIC_AGC,	// Mic AGC (accent bit 7): DMR vocoder + M17/D-STAR software; mic gain step 10, dimmed
+diff --git a/core/radio/mic_gain.c b/core/radio/mic_gain.c
+--- a/core/radio/mic_gain.c
++++ b/core/radio/mic_gain.c
+@@ -14,4 +14,5 @@
+ #if CONFIG_P25 && CONFIG_IMBE
+-	// P25 and M17 have no vocoder AGC: they keep the manual step while DMR uses AGC, as D-STAR does
++	// P25 has no AGC: it keeps the manual step while DMR uses the vocoder's. M17's
++	// manual step is set here too; its software AGC (voice-mic-agc) bypasses it at TX.
+ 	p25VoiceSetMicGain(hw ? (uint8_t)MIC_GAIN_UNITY : manual_step);
+ #endif
+diff --git a/core/settings/settings.c b/core/settings/settings.c
+--- a/core/settings/settings.c
++++ b/core/settings/settings.c
+@@ -291,7 +291,17 @@
+ 	storage_quick_unlock();
+ 
+ }
+ 
+ 
++bool settings_mic_agc_enabled(void)
++{
++	storage_quick_lock();
++	ensure();
++	bool enabled = (live.accent & SETTINGS_AUDIO_AGC) != 0;
++	storage_quick_unlock();
++	return enabled;
++}
++
++
+ settings_t *settings_begin(void)
+ {
+diff --git a/core/radio/radio_m17.c b/core/radio/radio_m17.c
+--- a/core/radio/radio_m17.c
++++ b/core/radio/radio_m17.c
+@@ -5,4 +5,10 @@
+ #include <string.h>
+ 
+ #include "board.h"
++#if CONFIG_VOICE_MIC_AGC
++
++#include "settings/settings.h"
++
++#endif
++
+ #include "radio/radio.h"
+@@ -240,3 +240,10 @@
+ 	m17VoicePause();	// the RX PCM stream ends while the modem still owns it, as YSF's VW path
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++	m17VoiceSetAutoGain(board.radio && board.radio->voice_mic_q8 && settings_mic_agc_enabled() ?
++			    board.radio->voice_mic_q8 : 0);
++
++#endif
++
+ 	return true;
+diff --git a/core/m17/m17_voice.c b/core/m17/m17_voice.c
+--- a/core/m17/m17_voice.c
++++ b/core/m17/m17_voice.c
+@@ -6,2 +6,8 @@
+ #include "radio/mic_gain_pcm.h"
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++#include "dsp/voice_mic.h"
++
++#endif
++
+@@ -74,2 +74,15 @@
+ static uint16_t mic_gain_q8 = 256;
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++static voice_mic_t cb_mic;
++
++static uint16_t auto_gain_q8;	// set with PCM stopped, before the TX stream starts
++
++void m17VoiceSetAutoGain(uint16_t base_q8)
++{
++	auto_gain_q8 = base_q8;
++}
++
++#endif
++
+@@ -255,14 +255,25 @@ static void tx_block(struct CODEC2 *c, uint8_t g, const int16_t *mic)
+ 	int16_t scaled[AUDIO_BLOCK_SAMPLES];
+ 
+-	int32_t gain = mic_gain_limit_q8(mic, AUDIO_BLOCK_SAMPLES, LOAD(mic_gain_q8));
+-
+-
+-	for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
+-		int32_t v = (mic[i] * gain) / 256;
+-
+-
+-		scaled[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
+-	}
+-
+-	uint32_t t0 = clock_us();
++	uint32_t t0;
++
++#if CONFIG_VOICE_MIC_AGC
++	if (auto_gain_q8) {
++		t0 = clock_us();
++
++		voice_mic_block(&cb_mic, auto_gain_q8, true, mic, scaled, AUDIO_BLOCK_SAMPLES);
++	} else
++#endif
++	{
++		int32_t gain = mic_gain_limit_q8(mic, AUDIO_BLOCK_SAMPLES, LOAD(mic_gain_q8));
++
++		for (int i = 0; i < AUDIO_BLOCK_SAMPLES; i++) {
++			int32_t v = (mic[i] * gain) / 256;
++
++
++			scaled[i] = (int16_t)(v > 32767 ? 32767 : v < -32768 ? -32768 : v);
++		}
++
++		t0 = clock_us();
++
++	}
+ 	codec2_encode(c, cb_pair + cb_half * M17_C2_BYTES, scaled);
+@@ -318,5 +318,12 @@
+ 		if (g != cb_tx_gen) {
+ 
+ 			cb_tx_gen = g;
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++			if (auto_gain_q8)
++				voice_mic_reset(&cb_mic, auto_gain_q8);
++
++#endif
++
+ 			cb_half = 0;
+@@ -380,3 +380,9 @@
+ 	tx_head = tx_tail = tx_gen = cb_tx_gen = 0;
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++	auto_gain_q8 = 0;
++
++#endif
++
+ 	cb_seq = 0;
+diff --git a/core/dstar/radio_dstar.c b/core/dstar/radio_dstar.c
+--- a/core/dstar/radio_dstar.c
++++ b/core/dstar/radio_dstar.c
+@@ -24,6 +24,12 @@
+ #if CONFIG_DSTAR_TX_EQ
+ 
+ #include "tx_eq.h"
+ 
+ #endif
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++#include "dsp/voice_mic.h"
++
++#endif
++
+@@ -45,5 +45,13 @@
+ 	dstar_engine_t engine;
+ 
+ 	dstar_ambe_t codec;
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++	voice_mic_t mic;
++
++	uint16_t auto_gain_q8;
++
++#endif
++
+ 	voice_queue_t rx, tx;
+@@ -260,6 +260,13 @@
+ 	uint16_t preamp = board.radio->dstar_mic_preamp_q8;
+ 
+ 	if (preamp != 0)
+ 		requested = (uint16_t)(((uint32_t)requested * preamp + 128u) / 256u);
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++	if (r->auto_gain_q8)
++		requested = r->auto_gain_q8;	// replace the fixed preamp, never stack the two
++
++#endif
++
+ #if CONFIG_DSTAR_TX_EQ
+@@ -267,13 +267,23 @@
+-	uint16_t gain = mic_gain_limit_q8(mic, AUDIO_BLOCK_SAMPLES, requested);
+-
+-	// The speaker is silent on TX. Borrow its block; the frame gain cannot clip PCM.
+-
+-	if (gain != 256u) {
+-
+-		for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
+-			spk[i] = fxp_sat16(((int32_t)mic[i] * gain) / 256);
+-
+-		mic = spk;
+-
+-	}
++	// The speaker is silent on TX. Reuse its block, including after tone shaping.
++#if CONFIG_VOICE_MIC_AGC
++	if (r->auto_gain_q8) {
++		voice_mic_block(&r->mic, requested, false, mic, spk, AUDIO_BLOCK_SAMPLES);
++
++		mic = spk;
++
++	} else
++#endif
++	{
++		uint16_t gain = mic_gain_limit_q8(mic, AUDIO_BLOCK_SAMPLES, requested);
++
++		if (gain != 256u) {
++
++			for (unsigned i = 0; i < AUDIO_BLOCK_SAMPLES; i++)
++				spk[i] = fxp_sat16(((int32_t)mic[i] * gain) / 256);
++
++			mic = spk;
++
++		}
++
++	}
+ 	dstar_ambe_encode(&r->codec, mic, raw);
+@@ -292,3 +292,10 @@
+ 		dstar_ambe_reset(&r->codec);
+ 
++#if CONFIG_VOICE_MIC_AGC
++
++		if (sending && r->auto_gain_q8)
++			voice_mic_reset(&r->mic, r->auto_gain_q8);
++
++#endif
++
+ #if CONFIG_DSTAR_TX_EQ
+@@ -546,8 +546,15 @@ static void tx_data(dstar_radio_t *r)
+-#if CONFIG_DSTAR_TX_EQ || (CONFIG_APRS && CONFIG_POSITION)
++#if CONFIG_DSTAR_TX_EQ || CONFIG_VOICE_MIC_AGC || (CONFIG_APRS && CONFIG_POSITION)
+ 	settings_t settings;
+ 
+ 	settings_read(&settings);
+ 
++#endif
++
++#if CONFIG_VOICE_MIC_AGC
++
++	// Only change modes between calls, after the old audio stream has stopped.
++	r->auto_gain_q8 = (settings.accent & SETTINGS_AUDIO_AGC) ? board.radio->voice_mic_q8 : 0;
++
+ #endif
+ 
+ #if CONFIG_DSTAR_TX_EQ
+diff --git a/core/dsp/voice_mic.h b/core/dsp/voice_mic.h
+new file mode 100644
+--- /dev/null
++++ b/core/dsp/voice_mic.h
+@@ -0,0 +0,48 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 lyra XE1POC
++// Uses the MIT microphone AGC and peak limiter by RadioFoundry and M17Forge.
++// See LICENSES/M17Forge. The callback owns this state, reset at the start of every PTT.
++
++#ifndef VOICE_MIC_H
++#define VOICE_MIC_H
++
++#include "micagc.h"
++#include "miclimit.h"
++
++typedef struct {
++	micagc_t agc;
++	miclimit_t limiter;
++	int16_t previous;
++} voice_mic_t;
++
++static inline void voice_mic_reset(voice_mic_t *v, uint16_t base_q8)
++{
++	micagc_reset(&v->agc);
++	miclimit_reset(&v->limiter, base_q8);
++	v->previous = 0;
++}
++
++// One 20 ms block. D-STAR keeps the selected TX EQ before this stage.
++// M17 applies pre-emphasis with the previous input sample across block boundaries.
++static inline void voice_mic_block(voice_mic_t *v, uint16_t base_q8, bool m17,
++				   const int16_t *in, int16_t *out, uint16_t samples)
++{
++	if (!samples)
++		return;
++	if (m17) {
++		int32_t prev = v->previous;
++		for (unsigned i = 0; i < samples; i++) {
++			int32_t x = in[i];
++			// Reserve one bit for emphasis. Restore it with the gain before peak limiting.
++			out[i] = (int16_t)((4 * x - 3 * prev) / 8);
++			prev = x;
++		}
++		v->previous = (int16_t)prev;
++		in = out;
++		base_q8 = base_q8 > UINT16_MAX / 2u ? UINT16_MAX : (uint16_t)(2u * base_q8);
++	}
++	uint16_t gain = micagc_gain(&v->agc, true, in, samples, base_q8);
++	miclimit_block(&v->limiter, gain, in, out, samples);
++}
++
++#endif
+diff --git a/core/dsp/micagc.h b/core/dsp/micagc.h
+new file mode 100644
+--- /dev/null
++++ b/core/dsp/micagc.h
+@@ -0,0 +0,86 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Copyright (c) 2026 M17Forge contributors
++// The microphone's AGC for a software vocoder's encoder (M17's Codec 2, D-STAR's MBE): the boards' microphone
++// reaches the encoder at about -47 dBFS RMS of speech at a normal distance (Mic gain step 5), far under what the
++// encoders model well; a hardware vocoder (DMR's) has its own. With the AGC on, the gain follows the speech toward
++// MICAGC_TARGET: down fast, up slowly, held through pauses (a block under MICAGC_GATE at the user's gain), within
++// unity..MICAGC_MAX_Q8, starting at MICAGC_START_Q8 at key-up. Off: a fixed MICAGC_MAKEUP_Q8. The result is the gain
++// for miclimit_block (miclimit.h), which caps the peaks either way.
++//
++// Header only and allocation free: an audio callback runs it on its own blocks.
++
++#ifndef MICAGC_H
++#define MICAGC_H
++
++#include <stdbool.h>
++#include <stdint.h>
++
++#define MICAGC_TARGET		3300u	// speech RMS the AGC aims at, about -20 dBFS
++#define MICAGC_GATE		60u	// a block quieter than this (at the user's gain, about -55 dBFS) holds the gain
++#define MICAGC_START_Q8		1024u	// +12 dB at key-up
++#define MICAGC_MAX_Q8		4096u	// +24 dB
++#define MICAGC_FALL_Q8		228u	// -1 dB a block at most
++#define MICAGC_RISE_Q8		262u	// +0.2 dB a block at most (5 dB a second)
++#define MICAGC_MAKEUP_Q8	1024u	// +12 dB with the AGC off
++
++typedef struct {
++	uint32_t q8;	// the AGC's gain, Q8
++} micagc_t;
++
++static inline uint32_t micagc_isqrt(uint32_t v)
++{
++	uint32_t r = 0, b = 1u << 30;
++	while (b > v)
++		b >>= 2;
++	while (b != 0) {
++		if (v >= r + b) {
++			v -= r + b;
++			r = (r >> 1) + b;
++		} else {
++			r >>= 1;
++		}
++		b >>= 2;
++	}
++	return r;
++}
++
++// At key-up
++static inline void micagc_reset(micagc_t *a)
++{
++	a->q8 = MICAGC_START_Q8;
++}
++
++// The gain for this block (n samples), Q8, the user's set_q8 included
++static inline uint16_t micagc_gain(micagc_t *a, bool on, const int16_t *blk, unsigned n, uint16_t set_q8)
++{
++	uint64_t sum = 0;
++	uint32_t rms, want;
++	if (!on) {
++		want = (uint32_t)set_q8 * MICAGC_MAKEUP_Q8 / 256u;
++		return (uint16_t)(want > 0xFFFFu ? 0xFFFFu : want);
++	}
++	for (unsigned i = 0; i < n; i++)
++		sum += (uint64_t)((int32_t)blk[i] * blk[i]);
++	rms = micagc_isqrt((uint32_t)(sum / n)) * set_q8 / 256u;	// at the user's gain
++	if (rms >= MICAGC_GATE) {
++		want = MICAGC_TARGET * 256u / rms;
++		if (want < a->q8) {
++			uint32_t floor = a->q8 * MICAGC_FALL_Q8 / 256u;
++			a->q8 = want > floor ? want : floor;
++		} else {
++			uint32_t up = a->q8 * MICAGC_RISE_Q8 / 256u;
++			if (up == a->q8)
++				up++;
++			a->q8 = want < up ? want : up;
++		}
++		if (a->q8 < 256u)
++			a->q8 = 256u;
++		if (a->q8 > MICAGC_MAX_Q8)
++			a->q8 = MICAGC_MAX_Q8;
++	}
++	want = (uint32_t)set_q8 * a->q8 / 256u;
++	return (uint16_t)(want > 0xFFFFu ? 0xFFFFu : want);
++}
++
++#endif
+diff --git a/core/dsp/miclimit.h b/core/dsp/miclimit.h
+new file mode 100644
+--- /dev/null
++++ b/core/dsp/miclimit.h
+@@ -0,0 +0,146 @@
++// SPDX-License-Identifier: MIT
++// Copyright (c) 2026 The RadioFoundry Authors
++// Microphone gain with a peak limiter, for the PCM a vocoder's encoder is given (DMR's AMBE+2 today; the gain is
++// radio_mic_pcm_q8(), core/radio/mic_gain.h; docs/spec/radio-features.md 3.6).
++//
++// Why a limiter and not plain saturation: the gain exists because a board's microphone can reach the encoder about
++// 13 dB under a commercial radio's level (one radio: -31 dBFS of loud speech against another maker's handheld's -18),
++// and lifting that by 12 dB puts a shout's peaks past full scale. Clipped peaks reach the encoder as a harsh
++// square edge it codes as a buzz; a gain that steps down for that block codes as the same speech a little quieter.
++//
++// One gain for a whole block, never more than the set gain and never so much that the block's largest sample passes
++// MICLIMIT_CEILING. It falls at once (the block that needs less gets less: no look-ahead, so the step falls on a
++// block edge) and recovers by MICLIMIT_RELEASE_Q8 a block, ramped sample by sample through the block so the rise has
++// no step. The ramp ends at a gain the block's own peak allows, so no sample in it passes the ceiling either. With the
++// set gain at or under unity and the input under the ceiling it is a plain multiply.
++//
++// Header only and allocation free: an audio callback runs it on its own blocks.
++
++#ifndef MICLIMIT_H
++#define MICLIMIT_H
++
++#include <stdint.h>
++
++#define MICLIMIT_UNITY		256u	// Q8
++#define MICLIMIT_CEILING	28000	// the largest sample out, about -1.4 dBFS: a little room under the encoder's clip
++// The recovery a block, Q8 of the gain: 271/256 is +0.49 dB, so a 12 dB cut recovers in about 25 blocks (0.5 s at
++// 20 ms): slow enough that a syllable after a loud one isn't pumped up between them
++#define MICLIMIT_RELEASE_Q8	271u
++// dB range of miclimit_db_q8: wide enough for a board's trim plus the setting's -10..+10
++#define MICLIMIT_DB_MIN		(-12)
++#define MICLIMIT_DB_MAX		24
++
++typedef struct {
++	uint16_t gain_q8;	// the gain at the end of the last block
++	uint16_t low_q8;	// the lowest gain since the reset: how hard the limiter worked in this transmission
++	uint16_t peak_in;	// the largest input sample (absolute) since the reset
++	uint16_t peak_out;	// the largest output sample (absolute) since the reset: never over MICLIMIT_CEILING
++	uint32_t limited;	// blocks given less than the set gain since the reset
++} miclimit_t;
++
++// 256 x 10^(db/20), rounded, for db in MICLIMIT_DB_MIN..MAX (clamped): the gain of a dB setting
++static inline uint16_t miclimit_db_q8(int db)
++{
++	static const uint16_t q8[MICLIMIT_DB_MAX - MICLIMIT_DB_MIN + 1] = {
++		64, 72, 81, 91, 102, 114, 128, 144, 162, 181, 203, 228,			// -12..-1
++		256, 287, 322, 362, 406, 455, 511, 573, 643, 722, 810, 908,		// 0..11
++		1019, 1144, 1283, 1440, 1615, 1812, 2033, 2282, 2560, 2872, 3223, 3616,	// 12..23
++		4057,									// 24
++	};
++	if (db < MICLIMIT_DB_MIN) {
++		db = MICLIMIT_DB_MIN;
++	} else if (db > MICLIMIT_DB_MAX) {
++		db = MICLIMIT_DB_MAX;
++	}
++	return q8[db - MICLIMIT_DB_MIN];
++}
++
++// The nearest whole dB to a Q8 gain within the table's range (for the debug link: the limiter's lowest gain)
++static inline int miclimit_q8_db(uint16_t q8)
++{
++	int best = MICLIMIT_DB_MIN;
++	uint32_t best_err = 0xFFFFFFFFu;
++	for (int db = MICLIMIT_DB_MIN; db <= MICLIMIT_DB_MAX; db++) {
++		uint16_t g = miclimit_db_q8(db);
++		uint32_t err = g > q8 ? (uint32_t)(g - q8) * 256u / g : (uint32_t)(q8 - g) * 256u / q8;	// relative
++		if (err < best_err) {
++			best_err = err;
++			best = db;
++		}
++	}
++	return best;
++}
++
++// A new transmission: starts at the set gain, the statistics cleared
++static inline void miclimit_reset(miclimit_t *l, uint16_t set_q8)
++{
++	l->gain_q8 = set_q8;
++	l->low_q8 = set_q8;
++	l->peak_in = 0;
++	l->peak_out = 0;
++	l->limited = 0;
++}
++
++// out[i] = in[i] x the block's gain / 256 (in and out may be the same buffer). set_q8 is the gain wanted; the
++// gain used never passes it, nor what the block's peak allows. Returns the gain at the block's end
++static inline uint16_t miclimit_block(miclimit_t *l, uint16_t set_q8, const int16_t *in, int16_t *out, uint16_t n)
++{
++	uint32_t peak = 0;
++	for (uint16_t i = 0; i < n; i++) {
++		int32_t v = in[i];
++		uint32_t a = (uint32_t)(v < 0 ? -v : v);
++		if (a > peak) {
++			peak = a;
++		}
++	}
++	if (peak > l->peak_in) {
++		l->peak_in = (uint16_t)(peak > 0xFFFFu ? 0xFFFFu : peak);
++	}
++	uint32_t prev = l->gain_q8;
++	uint32_t target = (prev * MICLIMIT_RELEASE_Q8) / 256u;	// the most it may recover by in this block
++	if (target <= prev) {
++		target = prev + 1u;	// a gain too small for the ratio to move it still recovers
++	}
++	if (target > set_q8) {
++		target = set_q8;
++	}
++	if (peak > 0) {
++		uint32_t allowed = ((uint32_t)MICLIMIT_CEILING * 256u) / peak;	// rounded down: peak x allowed / 256 <= ceiling
++		if (target > allowed) {
++			target = allowed;
++		}
++	}
++	uint32_t out_peak = 0;
++	if (target < prev || n == 0) {
++		// Falling (or the set gain lowered): the whole block at the new gain, which its peak allows
++		for (uint16_t i = 0; i < n; i++) {
++			int32_t v = ((int32_t)in[i] * (int32_t)target) / 256;
++			uint32_t a = (uint32_t)(v < 0 ? -v : v);
++			out_peak = a > out_peak ? a : out_peak;
++			out[i] = (int16_t)v;
++		}
++	} else {
++		// Rising or steady: prev to target across the block; every sample's gain is at most target
++		int32_t span = (int32_t)target - (int32_t)prev;
++		for (uint16_t i = 0; i < n; i++) {
++			int32_t g = (int32_t)prev + (span * (int32_t)(i + 1u)) / (int32_t)n;
++			int32_t v = ((int32_t)in[i] * g) / 256;
++			uint32_t a = (uint32_t)(v < 0 ? -v : v);
++			out_peak = a > out_peak ? a : out_peak;
++			out[i] = (int16_t)v;
++		}
++	}
++	if (out_peak > l->peak_out) {
++		l->peak_out = (uint16_t)out_peak;
++	}
++	if (target < set_q8) {
++		l->limited++;
++	}
++	if (target < l->low_q8) {
++		l->low_q8 = (uint16_t)target;
++	}
++	l->gain_q8 = (uint16_t)target;
++	return (uint16_t)target;
++}
++
++#endif
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -14054,6 +14054,10 @@
+ 	unsigned starts, ends, voice;
+ 
+ 	m17_call_t call;
+ 
+ 	unsigned speech;
++#if CONFIG_VOICE_MIC_AGC
++	uint32_t hash;
++	unsigned blocks;
++#endif
+ } m17_far;
+@@ -14062,3 +14062,9 @@
+ 	m17_far.voice++;
+ 
++#if CONFIG_VOICE_MIC_AGC
++	if (++m17_far.blocks > 10 && m17_far.blocks <= 20)
++		for (unsigned i = 0; i < M17_STREAM_BYTES; i++)
++			m17_far.hash = (m17_far.hash ^ d[i]) * 16777619u;
++#endif
++
+ 	if (memcmp(d, filler, sizeof filler) != 0)
+@@ -14182,6 +14182,43 @@
+ 	req(RREQ_PTT, 0);
+ 
+ 	run(600);
+ 
+ 
++#if CONFIG_VOICE_MIC_AGC
++	// Same aligned signal, through PTT and the far M17 engine. The board opts in.
++	uint32_t agc_hash[4];
++	fake_radio.voice_mic_q8 = 1019u;
++	for (unsigned j = 0; j < 4; j++) {
++		bool on = j == 1 || j == 2;
++
++		CHECK(ui_svc_setting_set(UI_SET_MIC_AGC, on));
++
++		ui_svc_apply(UI_SET_MIC_AGC, on);
++
++		while (now % 120)
++			run(5);
++
++		m17_far.blocks = 0;
++
++		m17_far.hash = 2166136261u;
++
++		req(RREQ_PTT, 1);
++
++		run(1200);
++
++		req(RREQ_PTT, 0);
++
++		run(600);
++
++		CHECK(!hw.keyed && m17_far.blocks >= 20);
++
++		agc_hash[j] = m17_far.hash;
++	}
++
++	CHECK(agc_hash[0] != agc_hash[1] && agc_hash[1] == agc_hash[2] && agc_hash[3] == agc_hash[0]);
++
++	fake_radio.voice_mic_q8 = 0;
++
++#endif
++
+ 	// Quiet PCM is still valid voice input. A permanent lack of callbacks at startup must unkey after one retry.
+@@ -14429,1 +14429,45 @@
++#if CONFIG_VOICE_MIC_AGC
++	// The fixed preamp cannot change a call under AGC. Toggle in the middle of the
++	// second call, then verify that manual gain is restored on the following PTT.
++	uint32_t agc_hash[4];
++
++	fake_radio.voice_mic_q8 = 1019u;
++	for (unsigned j = 0; j < 4; j++) {
++		bool on = j == 1 || j == 2;
++
++		fake_radio.dstar_mic_preamp_q8 = j == 2 ? 0 : 8192u;
++
++		CHECK(ui_svc_setting_set(UI_SET_MIC_AGC, on));
++
++		ui_svc_apply(UI_SET_MIC_AGC, on);
++
++		while (now % 120)
++			run(5);
++
++		req(RREQ_PTT, 1);
++
++		run(200);
++
++		if (j == 1)
++			CHECK(ui_svc_setting_set(UI_SET_MIC_AGC, 0));
++
++		run(800);
++
++		req(RREQ_PTT, 0);
++
++		run(500);
++
++		CHECK(!hw.keyed && dstar_far.frames >= 30 && dstar_far.energy > 0);
++
++		agc_hash[j] = dstar_far.voice_hash;
++	}
++
++	CHECK(agc_hash[0] != agc_hash[1] && agc_hash[1] == agc_hash[2] && agc_hash[3] == agc_hash[0]);
++
++	fake_radio.voice_mic_q8 = 0;
++
++	radio_set_mic_gain(saved_gain);
++
++#endif
++
+ 	fake_radio.dstar_mic_preamp_q8 = 0;

@@ -221,6 +221,14 @@ DSTAR_BATCH1_PATCHES = (
 	'dstar-audio.patch', 'dstar-voice-tone.patch', 'dstar-rfb-bt55.patch',
 )
 
+# Batch2 post-color (upstream 055fd172): HOLD TG trunk chip in card home, Talkaround
+# assignable key (KEYFN 25 append-only), Night Shift Green palette only (theme 5,
+# home_flags 0x80; cards stay Dark/Light, Night-cards decision still Sean's).
+BATCH2_POST_COLOR_PATCHES = (
+	'p25-trunk-manual-hold.patch', 'talkaround-key-vfo-home.patch',
+	'night-shift-green.patch',
+)
+
 
 def run(*args, cwd=None):
 	command = [str(a) for a in args]
@@ -507,6 +515,9 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	# NXDN RX matched filter (+232 B flash/+440 B RAM upstream; link/stack-check decides).
 	for patch in ('auto-scan-acquisition.patch', 'afsk-twist.patch', 'scan-skip-unknown.patch',
 	              'ysf-vw-mic-start.patch', 'ysf-wiresx-reply.patch', 'ysf-wiresx-soft-rx.patch',
+	              # Batch2: P25 simulcast equalizer (index-hash chain slot), FM RX continuity
+	              # (TSQL forced close keeps 1/2-poll silent tail), weak-UHF 600-900 MHz only.
+	              'p25-simulcast.patch', 'fm-rx-continuity.patch', 'weak-uhf-rx.patch',
 	              'scan-and-fm-bounded.patch', 'nxdn-rx-filter.patch'):
 		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
@@ -530,7 +541,10 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=
 	"""
 	if out('git', 'rev-parse', 'HEAD', cwd=tree) != PIN:
 		raise SystemExit('%s is not at %s: refusing to apply color patches to the wrong tree' % (tree, PIN))
-	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES + (DSTAR_BATCH1_PATCHES if dstar else ())
+	# Voice mic AGC after D-STAR batch1, dstar-gated; reuses existing Mic AGC toggle,
+	# Sean mic 1-20 byte/menu/CPS fields unchanged (M17/D-STAR AGC-on bypass manual).
+	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES + BATCH2_POST_COLOR_PATCHES + \
+		(DSTAR_BATCH1_PATCHES + ('voice-mic-agc.patch',) if dstar else ())
 	stamp = '\n'.join(
 		'%s %s' % (name, hashlib.sha256((PATCH_DIR / name).read_bytes()).hexdigest())
 		for name in names) + '\n'

@@ -1,0 +1,327 @@
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -288,7 +288,9 @@
+ #define SETTINGS_HOME_NO_ZONE		0x01u
+ #define SETTINGS_HOME_COMPACT_DUAL	0x02u
+ #define SETTINGS_HOME_NO_SCAN_NUMBER	0x04u
+ #define SETTINGS_HOME_ORANGE_THEME	0x08u	// deleted black/orange theme flag; still read so old records fall back to Dark
+ #define SETTINGS_HOME_MORSE_TX_HI	0x70u	// Morse TX channel, top three bits (settings_morse_tx_channel)
++#define SETTINGS_HOME_GREEN_THEME	0x80u	// Night Shift Green (theme 5); bit 4 is Sean's Morse TX, not upstream's green flag
+ #define SETTINGS_THEME_BLACK_ORANGE	4u	// deleted theme value, kept as a hole (2 high contrast likewise)
++#define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
+ #define SETTINGS_PAGE_BYTES		236u
+@@ -390,16 +390,21 @@
+ static inline uint8_t settings_theme(const settings_t *s)
+ {
+-	// Deleted themes (2 high contrast, 4 black/orange via its flag) read as Dark,
+-	// so the menu never shows a value with no row. Night (3) and Light (1) stand.
++	// Deleted themes (2 high contrast, 4 black/orange via its flag) read as Dark,
++	// so the menu never shows a value with no row. Light (1), Night (3) and
++	// Night Shift Green (5, its home_flags bit) stand.
+ 	uint8_t theme = s->theme & SETTINGS_SMALL_MASK;
++	if (s->home_flags & SETTINGS_HOME_GREEN_THEME)
++		return SETTINGS_THEME_NIGHT_GREEN;
+ 	if (s->home_flags & SETTINGS_HOME_ORANGE_THEME)
+ 		return 0;
+ 	return theme == 1 || theme == 3 ? theme : 0;	// only Light/Night stand; anything else is Dark
+ }
+ static inline void settings_set_theme(settings_t *s, uint8_t theme)
+ {
+-	// Only Dark/Light/Night are stored; a deleted value stores Dark and clears
+-	// the old black/orange flag. The crash contact's upper bits stay intact.
+-	s->home_flags = (uint8_t)(s->home_flags & ~SETTINGS_HOME_ORANGE_THEME);
++	// Dark/Light/Night in the low bits, Night Shift Green in its home_flags
++	// bit (low bits Dark, so older firmware sees Dark); a deleted value stores
++	// Dark. The Morse TX bits (4-6) and crash contact's upper bits stay intact.
++	s->home_flags = (uint8_t)((s->home_flags & ~(SETTINGS_HOME_ORANGE_THEME | SETTINGS_HOME_GREEN_THEME)) |
++			  (theme == SETTINGS_THEME_NIGHT_GREEN ? SETTINGS_HOME_GREEN_THEME : 0));
+ 	s->theme = (uint8_t)((s->theme & ~SETTINGS_SMALL_MASK) | (theme == 1 || theme == 3 ? theme : 0));
+ }
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -221,9 +221,14 @@
+ 	color_t strip_warn;		// warnings on it
+ } ui_colors_t;
+ extern ui_colors_t ui_col;
+-// Color theme on color displays (Settings > Display): 0 dark, 1 light, 3 night.
+-// 2 (high contrast) and 4 (black/orange) are deleted; the holes keep stored values put.
+-enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_RESERVED_2 = 2, UI_THEME_NIGHT = 3,
+-	UI_THEME_RESERVED_4 = 4, UI_THEME_COUNT = 5 };
++// Color themes in saved order (Settings > Display): 0 dark, 1 light, 3 night,
++// 5 Night Shift Green. 2 (high contrast) and 4 (black/orange) are deleted;
++// the holes keep stored values put, and 5 is appended after them.
++enum { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_RESERVED_2 = 2, UI_THEME_NIGHT = 3,
++	UI_THEME_RESERVED_4 = 4, UI_THEME_NIGHT_GREEN = 5, UI_THEME_COUNT = 6 };
++static inline bool ui_theme_is_night(uint8_t theme)
++{
++	return theme == UI_THEME_NIGHT || theme == UI_THEME_NIGHT_GREEN;
++}
+ void ui_theme_set(uint8_t theme);
+ uint8_t ui_theme_get(void);
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -239,8 +239,8 @@ static void accent_apply(void)
+ 	ui_col.chnum = ui_col.dim;
+ 
+ 	if (!CONFIG_UI_COLOR)
+ 		return;
+-	if (ui_theme == UI_THEME_NIGHT) {
++	if (ui_theme_is_night(ui_theme)) {
+ 		ui_col.strip_bg = ui_col.focus = ui_col.chnum = ui_col.fg;
+ 		ui_col.strip_warn = ui_col.focus_fg = ui_col.bg;
+ 		return;
+@@ -230,5 +230,16 @@ void ui_theme_set(uint8_t theme)
+ 		ui_col.line = RGB565(112, 0, 0);
+ 		ui_col.idle = ui_col.hint_bg = RGB565(56, 0, 0);
+ 		ui_col.pill_fg = ui_col.bg;
++	} else if (ui_theme == UI_THEME_NIGHT_GREEN) {
++		// Night Shift Green (upstream palette): green on black, brightest below
++		// full intensity -- except Sean's meaning colors, which never move:
++		// TX pure red and RX pure green, idle and PTT, as in every Mr style.
++		ui_col.fg = ui_col.warn = RGB565(0, 168, 0);
++		ui_col.dim = ui_col.priv = RGB565(0, 136, 0);
++		ui_col.tx = RGB565(255, 0, 0);
++		ui_col.rx = RGB565(0, 255, 0);
++		ui_col.line = RGB565(0, 80, 0);
++		ui_col.idle = ui_col.hint_bg = RGB565(0, 36, 0);
++		ui_col.pill_fg = ui_col.bg;
+ 	}
+ 	accent_apply();
+@@ -554,3 +554,3 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t *s,
+ 	const char *word = scan_pill ? TR(TOP_CHIP_SCAN, "SCAN") : TR(TOP_STATE_IDLE, "IDLE");
+-	bool warm = ui_theme == UI_THEME_NIGHT;
++	bool warm = ui_theme_is_night(ui_theme);
+ 	color_t pbg = ui_col.idle, pfg = warm ? ui_col.fg : ui_col.pill_fg;
+@@ -3861,4 +3861,4 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+ 	uint8_t a = s->home_text_color;
+-	if (!CONFIG_UI_COLOR || gfx_bpp() == 1 || ui_theme == UI_THEME_NIGHT ||
++	if (!CONFIG_UI_COLOR || gfx_bpp() == 1 || ui_theme_is_night(ui_theme) ||
+ 	    a == UI_ACCENT_DEFAULT || a >= UI_ACCENT_COUNT) {
+ 		draw_home(v, s);
+diff --git a/core/ui/ui_gps.c b/core/ui/ui_gps.c
+--- a/core/ui/ui_gps.c
++++ b/core/ui/ui_gps.c
+@@ -44,4 +44,4 @@ static color_t sys_color(uint8_t sys)
+ 		RGB565(0x78, 0x30, 0xC0),
+ 	};
+-	if (!CONFIG_UI_COLOR || gfx_bpp() == 1 || sys >= UI_GNSS_COUNT || ui_theme_get() == UI_THEME_NIGHT)
++	if (!CONFIG_UI_COLOR || gfx_bpp() == 1 || sys >= UI_GNSS_COUNT || ui_theme_is_night(ui_theme_get()))
+ 		return ui_col.fg;
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9090,5 +9090,6 @@
+-static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_NIGHT };
++static const int16_t v_theme[] = { UI_THEME_DARK, UI_THEME_LIGHT, UI_THEME_NIGHT, UI_THEME_NIGHT_GREEN };
+ static const tr_id_t n_theme[] = {
+ 	TRN(SET_VALUE_THEME_DARK, "Dark"),
+ 	TRN(SET_VALUE_THEME_LIGHT, "Light"),
+-	TRN(SET_VALUE_THEME_NIGHT, "Night (red)") };
++	TRN(SET_VALUE_THEME_NIGHT, "Night (red)"),
++	TRN(SET_VALUE_THEME_NIGHT_GREEN, "Night Shift Green") };
+@@ -9414,3 +9414,3 @@
+ #if CONFIG_UI_COLOR	// a radio whose only screen is monochrome has no colors to set: no rows for them
+-	LIST(TRN(SET_LABEL_THEME, "Theme"), "dark light night", UI_SET_THEME, v_theme, n_theme),
++	LIST(TRN(SET_LABEL_THEME, "Theme"), "dark light night green", UI_SET_THEME, v_theme, n_theme),
+ 	LIST(TRN(SET_LABEL_HIGHLIGHT_COLOR, "Highlight color"), "accent", UI_SET_ACCENT, v_accent, n_accent),
+@@ -10080,5 +10080,5 @@ static const char *set_why_not(const set_item_t *s)
+ 	case UI_SET_CLASSIC_STYLE: {
+-		if (ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT)
++		if (ui_theme_is_night((uint8_t)ui_svc_setting_get(UI_SET_THEME)))
+ 			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
+ 		return NULL;
+ 	}
+@@ -10090,3 +10090,7 @@ static const char *set_why_not(const set_item_t *s)
+-		if ((s->id == UI_SET_ACCENT || s->id == UI_SET_HOME_TEXT_COLOR) &&
+-		    ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT)
+-			return TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only");
++		if (s->id == UI_SET_ACCENT || s->id == UI_SET_HOME_TEXT_COLOR) {
++			int32_t theme = ui_svc_setting_get(UI_SET_THEME);
++			if (theme == UI_THEME_NIGHT)
++				return TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only");
++			if (theme == UI_THEME_NIGHT_GREEN)
++				return TR(SET_WHY_NIGHT_GREEN_ONLY, "Night theme uses green");
++		}
+@@ -10138,5 +10138,7 @@ static const char *set_why_not(const set_item_t *s)
+ 	case UI_SET_MR_ACCENT: {
+ 		// Card rows: Night overrides every card/Bubble style. Density and
+ 		// caller are Mr-home only; the rest now draw in Bubble/Default too.
+-		if (ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT)
++		// Night Shift Green stands the cards down too: Sean's Night-theme
++		// cards decision is still pending, so this palette enables no cards.
++		if (ui_theme_is_night((uint8_t)ui_svc_setting_get(UI_SET_THEME)))
+ 			return tr(TRX(SET_WHY_NIGHT_OVERRIDES_CARD, "Night overrides card styles"));
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -636,6 +636,6 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ 	case UI_SET_AUTO_OFF_MIN:
+ 
+ 		st = settings_begin();
+ 		if (id == UI_SET_THEME) {
+-			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_BLACK_ORANGE));
++			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_NIGHT_GREEN));
+ 		} else if (id == UI_SET_ACCENT) {
+diff --git a/core/ui/ui_svc_stub.c b/core/ui/ui_svc_stub.c
+--- a/core/ui/ui_svc_stub.c
++++ b/core/ui/ui_svc_stub.c
+@@ -262,7 +262,7 @@ bool ui_svc_ram_set(uint8_t id, int32_t value)
+ 	// Deleted themes (2 high contrast, 4 black/orange) store as Dark, as
+ 	// ui_svc_storage.c maps them: a build without the store must not read back
+ 	// a value whose menu row is gone. (The style id is past this table; the
+ 	// store and the host sim map deleted styles 1-4 to Mr513 where they keep it.)
+-	if (id == UI_SET_THEME && value != 1 && value != 3)
++	if (id == UI_SET_THEME && value != 1 && value != 3 && value != 5)
+ 		value = 0;
+ 	settings[id] = value;
+diff --git a/core/debuglink/debuglink_view_radio.c b/core/debuglink/debuglink_view_radio.c
+--- a/core/debuglink/debuglink_view_radio.c
++++ b/core/debuglink/debuglink_view_radio.c
+@@ -677,3 +677,3 @@ uint8_t debuglink_radio_feature_op(uint8_t op, const uint8_t *a, uint16_t len)
+ 		if (a[0] == 39) {	// portable display theme
+-			if (v > SETTINGS_THEME_BLACK_ORANGE) return DL_ST_BAD_ARG;
++			if (v > SETTINGS_THEME_NIGHT_GREEN) return DL_ST_BAD_ARG;
+ 			settings_t *st = settings_begin();
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -823,4 +823,4 @@
+ static const dl_set_desc_t dl_set_descs[] = {
+ 	{ DL_SET_F_VISUAL_STYLE, 0, UI_STYLE_COUNT - 1, DL_SET_K_STYLE },
+-	{ DL_SET_F_THEME, 0, 3, DL_SET_K_THEME },
++	{ DL_SET_F_THEME, 0, 5, DL_SET_K_THEME },
+ 	{ DL_SET_F_CLOCK, 0, 2, DL_SET_K_NORMAL },
+diff --git a/core/debuglink/dl_settings.h b/core/debuglink/dl_settings.h
+--- a/core/debuglink/dl_settings.h
++++ b/core/debuglink/dl_settings.h
+@@ -324,5 +324,5 @@
+ 	if (d->kind == DL_SET_K_STYLE)
+ 		return v == 0 || v >= 5;	// 1-4: deleted styles, reserved holes
+ 	if (d->kind == DL_SET_K_THEME)
+-		return v == 0 || v == 1 || v == 3;	// 2: deleted high contrast
++		return v == 0 || v == 1 || v == 3 || v == 5;	// 2/4: deleted themes, reserved holes
+ 	return true;
+@@ -334,5 +334,5 @@
+ static inline int16_t dl_set_clamp(const dl_set_desc_t *d, int16_t v)
+ {
+ 	if (d->kind == DL_SET_K_THEME)
+-		return v == 1 || v == 3 ? v : v > 4 ? 3 : 0;
++		return v == 1 || v == 3 || v == 5 ? v : v > 5 ? 5 : 0;
+ 	if (v < d->min)
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4542,1 +4542,2 @@
+-const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "reserved_2", "night", "reserved_4" };	// ui_theme_set's order; 2/4 deleted, read as dark
++const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "reserved_2", "night", "reserved_4",
++	"night_green" };	// ui_theme_set's order; 2/4 deleted, read as dark
+diff --git a/tests/host/sim/ui_sim.h b/tests/host/sim/ui_sim.h
+--- a/tests/host/sim/ui_sim.h
++++ b/tests/host/sim/ui_sim.h
+@@ -49,4 +49,5 @@
+-// Color themes (Settings > Display), as ui_theme_set numbers them: "dark", "light", "night" (2/4 deleted); theme: in a
++// Color themes (Settings > Display), as ui_theme_set numbers them: "dark", "light", "night", "night_green"
++// (2/4 deleted); theme: in a
+ // script. sim_theme_find: the number, or -1
+-#define SIM_THEME_COUNT	5
++#define SIM_THEME_COUNT	6
+ extern const char *const sim_themes[SIM_THEME_COUNT];
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -735,6 +735,15 @@
+ 	settings_set_morse_tx_channel(&s, 300);
+ 	settings_set_theme(&s, 3);
+ 	CHECK(settings_morse_tx_channel(&s) == 300 && settings_theme(&s) == 3);
++	// Night Shift Green (5) is home_flags bit 7, not upstream's bit 4:
++	// the Morse channel (bits 4-6) and crash contact survive it both ways,
++	// and the low theme bits stay Dark for older firmware.
++	settings_set_theme(&s, SETTINGS_THEME_NIGHT_GREEN);
++	CHECK(settings_theme(&s) == 5 && settings_morse_tx_channel(&s) == 300 &&
++	      settings_crash_contact(&s) == 2047 && (s.theme & SETTINGS_SMALL_MASK) == 0);
++	settings_set_theme(&s, 0);
++	CHECK(settings_theme(&s) == 0 && settings_morse_tx_channel(&s) == 300 &&
++	      !(s.home_flags & SETTINGS_HOME_GREEN_THEME));
+ 	settings_set_morse_tx_channel(&s, 0);
+ 	CHECK(settings_morse_tx_channel(&s) == 0 && !(s.home_flags & SETTINGS_HOME_MORSE_TX_HI));
+ }
+diff --git a/tests/host/gfxTest.c b/tests/host/gfxTest.c
+--- a/tests/host/gfxTest.c
++++ b/tests/host/gfxTest.c
+@@ -423,4 +423,39 @@
+ 	ui_theme_set(UI_THEME_RESERVED_2);
+ 	CHECK(ui_theme_get() == UI_THEME_DARK);
+ 	gfx_init(&disp);
+ }
++
++static void test_night_green(void)
++{
++	hal_display_t d = disp;
++	d.width = 160; d.height = 120; d.bpp = 16;
++	d.inset_top = d.inset_bottom = d.inset_left = d.inset_right = 0;
++	CHECK(gfx_init(&d));
++	ui_layout_init();
++	ui_theme_set(UI_THEME_NIGHT_GREEN);
++	ui_accent_set(UI_ACCENT_BLUE);
++	CHECK(ui_theme_get() == UI_THEME_NIGHT_GREEN && ui_col.bg == 0 && ui_col.fg == RGB565(0, 168, 0));
++	// Sean's meaning colors never move: TX pure red, RX pure green.
++	CHECK(ui_col.tx == RGB565(255, 0, 0) && ui_col.rx == RGB565(0, 255, 0));
++	CHECK(ui_col.focus_fg == 0 && ui_col.focus == ui_col.fg && ui_col.chnum == ui_col.fg);
++	radio_view_t v;
++	ui_state_t st = { .battery_pct = 84, .home_text_color = UI_ACCENT_BLUE };
++	base_view(&v);
++	for (int filled = 0; filled <= 1; filled++) {
++		ui_strip_set(filled);
++		gfx_clear(ui_col.bg);
++		ui_draw_home(&v, &st);
++		unsigned lit = 0, blue = 0;
++		for (int y = 0; y < gfx_height(); y++)
++			for (int x = 0; x < gfx_width(); x++) {
++				color_t pixel = gfx_get_pixel(x, y);
++				lit += pixel == ui_col.fg;
++				blue += (pixel & RGB565(0, 0, 255)) != 0;
++			}
++		CHECK(lit > 100 && blue == 0);	// red TX pixels are allowed; blue accent is not
++	}
++	ui_theme_set(UI_THEME_DARK);
++	ui_accent_set(UI_ACCENT_DEFAULT);
++	ui_strip_set(false);
++	gfx_init(&disp);
++}
+@@ -747,2 +747,3 @@
+ 	test_dark_strip();
+ 	test_deleted_themes();
++	test_night_green();
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1572,1 +1572,2 @@
+ 	{ "S night theme (color screens)", "", "ok 7 2 down down ok ok ok", "set7=3 shows=Night", 7, false },
++	{ "S Night Shift Green", "", "ok 7 2 down down ok ok ok ok", "set7=5 shows=Night", 8, false },
+diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTest.c
+--- a/tests/host/debuglinkSettingsTest.c
++++ b/tests/host/debuglinkSettingsTest.c
+@@ -708,1 +708,1 @@
+-	{ DL_SET_F_THEME, 0, 3, DL_SET_K_THEME },
++	{ DL_SET_F_THEME, 0, 5, DL_SET_K_THEME },
+@@ -740,2 +740,3 @@
+-	CHECK(dl_set_valid(theme, 0) && dl_set_valid(theme, 1) && dl_set_valid(theme, 3), "theme valid values");
++	CHECK(dl_set_valid(theme, 0) && dl_set_valid(theme, 1) && dl_set_valid(theme, 3) && dl_set_valid(theme, 5),
++	      "theme valid values");
+ 	CHECK(!dl_set_valid(theme, 2) && !dl_set_valid(theme, 4) && !dl_set_valid(theme, -1), "theme hole and range");
+@@ -753,3 +753,4 @@
+-	CHECK(dl_set_clamp(theme, 2) == 0 && dl_set_clamp(theme, 4) == 0 && dl_set_clamp(theme, 99) == 3 &&
+-		      dl_set_clamp(theme, -1) == 0 && dl_set_clamp(theme, 1) == 1 && dl_set_clamp(theme, 3) == 3,
++	CHECK(dl_set_clamp(theme, 2) == 0 && dl_set_clamp(theme, 4) == 0 && dl_set_clamp(theme, 99) == 5 &&
++		      dl_set_clamp(theme, -1) == 0 && dl_set_clamp(theme, 1) == 1 && dl_set_clamp(theme, 3) == 3 &&
++		      dl_set_clamp(theme, 5) == 5,
+ 		      "theme clamp");
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -620,1 +620,1 @@
+-| 2 | theme | 0 Dark, 1 Light, 3 Night (red) (2 reserved: deleted high contrast) |
++| 2 | theme | 0 Dark, 1 Light, 3 Night (red), 5 Night Shift Green (2/4 reserved: deleted themes) |

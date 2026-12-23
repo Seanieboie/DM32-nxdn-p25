@@ -1,0 +1,203 @@
+# Adapted for Sean's fork (batch2): upstream talkaround-key-vfo-home at
+# 055fd172, Talkaround assignable key only. The long-BACK-opens-VFO
+# ("vfo-home") half is deliberately NOT taken: it changes Sean's Home
+# behaviour, breaks card-home flows that use long:back to go Home, and
+# needs Sean's explicit yes first. No card_home/custom_ui/About code is
+# touched; apply after COLOR_PATCHES. KEYFN_TALKAROUND=25 (append-only).
+# See notes-fm-keys-weak.md.
+diff --git a/core/input/keyassign.c b/core/input/keyassign.c
+--- a/core/input/keyassign.c
++++ b/core/input/keyassign.c
+@@ -27,4 +27,7 @@
+ #if CONFIG_YSF
+ 	[KEYFN_DGID_UP] = ACT_DGID_UP, [KEYFN_DGID_DOWN] = ACT_DGID_DOWN,
+ #endif
++#if CONFIG_TALKAROUND
++	[KEYFN_TALKAROUND] = ACT_TALKAROUND,
++#endif
+ };
+@@ -49,5 +49,9 @@
+ #if !CONFIG_YSF
+ 	if (fn == KEYFN_DGID_UP || fn == KEYFN_DGID_DOWN)
+ 		return false;
++#endif
++#if !CONFIG_TALKAROUND
++	if (fn == KEYFN_TALKAROUND)
++		return false;
+ #endif
+ 	return hold ? fn != KEYFN_MONITOR && fn != KEYFN_TONE_BURST : fn != KEYFN_EMERGENCY;
+diff --git a/core/input/keyassign.h b/core/input/keyassign.h
+--- a/core/input/keyassign.h
++++ b/core/input/keyassign.h
+@@ -47,3 +47,4 @@
+ 	KEYFN_DGID_DOWN,	// YSF: the previous DG-ID (CONFIG_YSF)
++	KEYFN_TALKAROUND,	// temporary direct TX on the receive frequency
+ 	KEYFN_COUNT
+ } keyfn_t;
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -1964,2 +1964,12 @@
+ }
++#if CONFIG_TALKAROUND
++static void talkaround_toggle(void)
++{
++	if (view->talkaround || ui_talkaround_available(view))
++		radio_req_talkaround(!view->talkaround);
++	else
++		quick_unavailable(QT_TALKAROUND);
++}
++#endif
++
+ static void quick_activate(int tile)
+@@ -2092,5 +2092,7 @@
+ 		break;
++#if CONFIG_TALKAROUND
+ 	case QT_TALKAROUND:
+-		radio_req_talkaround(!view->talkaround);
++		talkaround_toggle();
+ 		break;
++#endif
+ 	case QT_VOX:
+@@ -2942,3 +2942,3 @@
+ 	if (ev->gesture == GESTURE_LONG && ev->value != 0 && !digital_monitor_mode(view->ch.mode) &&
+-	    ev->action != ACT_MONITOR_TOGGLE && ev->action != ACT_SCAN_SKIP)
++	    ev->action != ACT_MONITOR_TOGGLE && ev->action != ACT_SCAN_SKIP && ev->action != ACT_TALKAROUND)
+ 		return;
+@@ -3025,4 +3025,9 @@
+ 		case ACT_SCAN:
+ 			ui_scan_toggle();
+ 			return;
++#if CONFIG_TALKAROUND
++		case ACT_TALKAROUND:
++			talkaround_toggle();
++			return;
++#endif
+ 		case ACT_SCAN_SKIP:
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9186,4 +9186,7 @@
+ 					 KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
++#if CONFIG_TALKAROUND
++					KEYFN_TALKAROUND,
++#endif
+ #if CONFIG_YSF
+ 					 KEYFN_DGID_UP, KEYFN_DGID_DOWN,
+ #endif
+@@ -9215,4 +9215,7 @@
+ 					     TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
++#if CONFIG_TALKAROUND
++					TRN(QUICK_LABEL_TALKAROUND, TEXT_ALT_OPEN "Talkaround" TEXT_ALT_NEXT "TalkAr" TEXT_ALT_CLOSE),
++#endif
+ #if CONFIG_YSF
+ 					     TRN(KEYFN_VALUE_DGID_UP, "DG-ID up"), TRN(KEYFN_VALUE_DGID_DOWN, "DG-ID down"),
+ #endif
+@@ -9238,4 +9238,7 @@
+ 					KEYFN_SCAN_SKIP, KEYFN_MONITOR_TOGGLE,
++#if CONFIG_TALKAROUND
++					KEYFN_TALKAROUND,
++#endif
+ #if CONFIG_YSF
+ 					KEYFN_DGID_UP, KEYFN_DGID_DOWN,
+ #endif
+@@ -9266,4 +9266,7 @@
+ 					    TRN(KEYFN_VALUE_MONITOR_TOGGLE, "Monitor toggle"),
++#if CONFIG_TALKAROUND
++					TRN(QUICK_LABEL_TALKAROUND, TEXT_ALT_OPEN "Talkaround" TEXT_ALT_NEXT "TalkAr" TEXT_ALT_CLOSE),
++#endif
+ #if CONFIG_YSF
+ 					    TRN(KEYFN_VALUE_DGID_UP, "DG-ID up"), TRN(KEYFN_VALUE_DGID_DOWN, "DG-ID down"),
+ #endif
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -5914,2 +5914,10 @@
+ }
++bool ui_talkaround_available(const radio_view_t *v)
++{
++	return CONFIG_TALKAROUND && !v->vfo_am && !v->ch.rx_only && v->ch.kind == CODEPLUG_KIND_NONE &&
++	       v->ch.tx_hz != 0 && v->ch.tx_hz != v->ch.rx_hz &&
++	       (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR) &&
++	       board_in_band(v->ch.rx_hz, true) && !board_manual_fm_tx_only(v->ch.rx_hz);
++}
++
+ uint8_t ui_quick_kind(int pos, const radio_view_t *v)
+@@ -5927,5 +5927,2 @@
+-	if (CONFIG_TALKAROUND && pos == 8 && !v->ch.rx_only && v->ch.kind == CODEPLUG_KIND_NONE &&
+-	    v->ch.tx_hz != 0 && v->ch.tx_hz != v->ch.rx_hz &&
+-	    (v->ch.mode == RADIO_MODE_FM || v->ch.mode == RADIO_MODE_DMR) &&
+-	    board_in_band(v->ch.rx_hz, true) && !board_manual_fm_tx_only(v->ch.rx_hz))
++	if (pos == 8 && ui_talkaround_available(v))
+ 		return QT_TALKAROUND;
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -185,2 +185,3 @@
+ // The tile kind at position 0..8 (keys 1..9) for this channel or the VFO
++bool ui_talkaround_available(const radio_view_t *v);
+ uint8_t ui_quick_kind(int pos, const radio_view_t *v);
+diff --git a/hal/hal_input.h b/hal/hal_input.h
+--- a/hal/hal_input.h
++++ b/hal/hal_input.h
+@@ -35,3 +35,4 @@
+ 	ACT_DGID_DOWN,		// YSF: the previous DG-ID
++	ACT_TALKAROUND,		// toggle direct TX on a split FM or DMR channel
+ 	ACT_COUNT
+ } input_action_t;
+diff --git a/tests/host/keyassignTest.c b/tests/host/keyassignTest.c
+--- a/tests/host/keyassignTest.c
++++ b/tests/host/keyassignTest.c
+@@ -5,2 +5,3 @@
+ #include <string.h>
++#include "config.h"
+ #include "input/keyassign.h"
+@@ -153,1 +153,4 @@
+ 		{ KEYFN_VFO_TOGGLE, 17, ACT_VFO_TOGGLE }, { KEYFN_TALK_LABEL, 19, ACT_TALK_LABEL },
++#if CONFIG_TALKAROUND
++		{ KEYFN_TALKAROUND, 25, ACT_TALKAROUND },
++#endif
+@@ -161,2 +161,2 @@
+-	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_DMR_REPLAY == 20 && KEYFN_COUNT == 25);
++	CHECK(KEYFN_HEAR_ALL == 9 && KEYFN_MONITOR_LATCH == 10 && KEYFN_DMR_REPLAY == 20 && KEYFN_COUNT == 26);
+ 	CHECK(KEYFN_SCAN_SKIP == 21 && KEYFN_MONITOR_TOGGLE == 22 && KEYFN_DGID_UP == 23 && KEYFN_DGID_DOWN == 24);
+@@ -383,2 +383,4 @@
+ 	CHECK(keyassign_home_allowed(KEYFN_SCAN, false) && !keyassign_home_allowed(KEYFN_MONITOR, false));
++	CHECK(keyassign_home_allowed(KEYFN_TALKAROUND, false) == (bool)CONFIG_TALKAROUND);
++	CHECK(keyassign_home_allowed(KEYFN_TALKAROUND, true) == (bool)CONFIG_TALKAROUND);
+ 	CHECK(keyassign_home_allowed(KEYFN_SCAN_SKIP, false) && keyassign_home_allowed(KEYFN_SCAN_SKIP, true));
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -3278,2 +3278,3 @@
+ 	{ "labelkey", ACT_TALK_LABEL },
++	{ "talkaroundkey", ACT_TALKAROUND },
+ 	{ "skipkey", ACT_SCAN_SKIP }, { "monkey", ACT_MONITOR_TOGGLE },
+@@ -3291,1 +3291,1 @@
+-	    action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_DGID_UP || action == ACT_DGID_DOWN)
++	    action == ACT_TALKAROUND || action == ACT_SCAN_SKIP || action == ACT_MONITOR_TOGGLE || action == ACT_DGID_UP || action == ACT_DGID_DOWN)
+@@ -3395,2 +3395,3 @@
+ 	else if (strcmp(key, "txfreq") == 0) snprintf(got, sizeof got, "%u", (unsigned)view.ch.tx_hz);
++	else if (strcmp(key, "voice_tx") == 0) snprintf(got, sizeof got, "%u", (unsigned)radio_tx_frequency(&view));
+ 	else if (strcmp(key, "mode") == 0) snprintf(got, sizeof got, "%s", view.ch.mode == RADIO_MODE_DMR ? "dmr" :
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1581,4 +1581,7 @@
+ #if CONFIG_YSF
+ 	  " ok ok"	// DG-ID up and down, the last two values
++#endif
++#if CONFIG_TALKAROUND
++	  " ok"
+ #endif
+ 	  , "ok", "set47=0", 1,
+@@ -1618,3 +1618,9 @@
+ 	{ "K DG-ID key on a DMR channel does nothing", "", "dgid+", "toast=DG-ID:_YSF_channels_only mode=dmr", 1, false },
++#endif
++#if CONFIG_TALKAROUND
++	{ "K Talkaround key uses VFO RX as TX", "ok 4 up ok quick 5 up ok back", "talkaroundkey",
++	  "voice_tx=146520000 txfreq=147120000", 1, false },
++	{ "K Talkaround key hold restores the split", "ok 4 up ok quick 5 up ok back talkaroundkey",
++	  "long:talkaroundkey", "voice_tx=147120000", 1, false },
+ #endif
+ 	// VFO/Channel (KEYFN_VFO_TOGGLE) sends what a VFO/MR key does, on a press or a long press, on any screen
