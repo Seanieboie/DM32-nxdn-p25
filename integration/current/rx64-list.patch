@@ -1,0 +1,157 @@
+RX64 (batch3, after #186): RX group lists to 64 members. Base record keeps the first 32;
+members 33-64 in RFKV key 0x1F00+list-1 (u16 list check + u16 contact numbers), the editor's
+P25_LIST_BASE format (snap-channelmodes.js). Placement: prepare() tail after
+rfkv-tag-continuation.patch, before apply_color_patches() (rename-contact's codeplug.h/.c
+anchors are untouched by this patch). CODEPLUG_LIST_LEN 32->64, new CODEPLUG_LIST_BASE_LEN 32.
+Cards/About/Phase I RX-TX/Phase II receive-only/FM TSQL untouched: no UI, P25 or radio file here.
+
+diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
+index 19ff461..2f48c16 100644
+--- a/core/codeplug/codeplug.c
++++ b/core/codeplug/codeplug.c
+@@ -1585,6 +1585,26 @@ bool codeplug_delete_contact(uint16_t index)
+ 	return ok;
+ }
+ 
++// RX lists past the base record's 32 members (the editor's P25_LIST_BASE format): members 33-64 live in the
++// settings area at CODEPLUG_KEY_LIST_EXTRA + list - 1, as a u16 check then u16 contact numbers, little endian.
++// The check binds the extra members to this base list: the name check (FNV-1a 32 over the stored 16 name octets,
++// zero from the first 0x00/0xFF on, halves XORed; the editor's nameCheck) folded over the first 32 contact
++// numbers, h = 31*h + n, all mod 2^16. A renamed, reordered or replaced base list therefore never inherits a
++// stale extra, and a reader without this code sees exactly the first 32 members.
++static uint16_t list_check(const uint8_t *name_rec, const uint16_t *contacts)
++{
++	uint32_t h = 0x811C9DC5u;
++	bool end = false;
++	for (unsigned i = 0; i < CODEPLUG_NAME_LEN; i++) {
++		end = end || name_rec[i] == 0x00 || name_rec[i] == 0xFF;
++		h = (h ^ (end ? 0u : name_rec[i])) * 0x01000193u;
++	}
++	uint16_t check = (uint16_t)(h ^ (h >> 16));
++	for (unsigned i = 0; i < CODEPLUG_LIST_BASE_LEN; i++)
++		check = (uint16_t)(31u * check + contacts[i]);
++	return check;
++}
++
+ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+ {
+ 	uint8_t n;
+@@ -1600,15 +1620,32 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+ 	memset(out, 0, sizeof(*out));
+ 	copy_name(out->name, r, CODEPLUG_NAME_LEN);
+ 	unsigned members = n - 1u;
+-	if (members > CODEPLUG_LIST_LEN) {
+-		members = CODEPLUG_LIST_LEN;
++	if (members > CODEPLUG_LIST_BASE_LEN) {
++		members = CODEPLUG_LIST_BASE_LEN;
+ 	}
+ 	for (unsigned i = 0; i < members; i++) {
+-		uint16_t c = le16(&r[ZONE_NAME_LEN + 2u * i]);
+-		if (c == 0 || c > CODEPLUG_CONTACTS_MAX) {
++		uint16_t contact = le16(&r[ZONE_NAME_LEN + 2u * i]);
++		if (contact == 0 || contact > CODEPLUG_CONTACTS_MAX) {
+ 			break;
+ 		}
+-		out->contacts[out->count++] = c;
++		out->contacts[out->count++] = contact;
++	}
++	// Extra members only on a full base list whose check matches, as the editor decodes them; anything else
++	// (absent, odd or short value, a newer or invalid area) reads as the base list alone. The key is read
++	// after the lock above is dropped: a concurrent edit can only make the check fail, never merge wrongly.
++	if (out->count == CODEPLUG_LIST_BASE_LEN) {
++		uint8_t v[2u + 2u * (CODEPLUG_LIST_LEN - CODEPLUG_LIST_BASE_LEN)];
++		int len = codeplug_kv_get((uint16_t)(CODEPLUG_KEY_LIST_EXTRA + index - 1u), v, sizeof(v));
++		if (len >= 4 && len <= (int)sizeof(v) && (len & 1) == 0 &&
++		    le16(v) == list_check(r, out->contacts)) {
++			for (int i = 2; i + 1 < len && out->count < CODEPLUG_LIST_LEN; i += 2) {
++				uint16_t contact = le16(&v[i]);
++				if (contact == 0 || contact > CODEPLUG_CONTACTS_MAX) {
++					break;
++				}
++				out->contacts[out->count++] = contact;
++			}
++		}
+ 	}
+ 	return true;
+ }
+@@ -1621,17 +1658,35 @@ bool codeplug_set_listen_list(uint16_t index, const listen_list_t *l)
+ 	}
+ 	memset(r, 0, sizeof(r));
+ 	put_name(r, l->name, CODEPLUG_NAME_LEN);
++	unsigned base = l->count < CODEPLUG_LIST_BASE_LEN ? l->count : CODEPLUG_LIST_BASE_LEN;
+ 	for (unsigned i = 0; i < l->count; i++) {
+ 		if (l->contacts[i] == 0 || l->contacts[i] > CODEPLUG_CONTACTS_MAX) {
+ 			return false;
+ 		}
+-		put16(&r[ZONE_NAME_LEN + 2u * i], l->contacts[i]);
++		if (i < base) {
++			put16(&r[ZONE_NAME_LEN + 2u * i], l->contacts[i]);
++		}
+ 	}
+-	uint8_t n = (uint8_t)(l->count + 1u);
++	uint8_t n = (uint8_t)(base + 1u);
++	uint16_t key = (uint16_t)(CODEPLUG_KEY_LIST_EXTRA + index - 1u);
+ 	storage_lock();
++	// The extra key first, the base record after it: if the key cannot be written (area full or newer) the
++	// old list is untouched, and a base write that then fails leaves an extra whose check the old base list
++	// does not match (or, when only members past 32 changed, the new extra on the same base: the edit the
++	// caller asked for). The other order could resurrect deleted members on a same-name, same-first-32 list.
++	bool ok = materialize();
++	if (ok && l->count > CODEPLUG_LIST_BASE_LEN) {
++		uint8_t v[2u + 2u * (CODEPLUG_LIST_LEN - CODEPLUG_LIST_BASE_LEN)];
++		put16(v, list_check(r, l->contacts));
++		for (unsigned i = CODEPLUG_LIST_BASE_LEN; i < l->count; i++)
++			put16(&v[2u + 2u * (i - CODEPLUG_LIST_BASE_LEN)], l->contacts[i]);
++		ok = codeplug_kv_set(key, v, (uint16_t)(2u + 2u * (l->count - CODEPLUG_LIST_BASE_LEN)));
++	} else if (ok) {
++		ok = codeplug_kv_remove(key);
++	}
+ 	// The record first, then the count that makes it visible
+-	bool ok = materialize() && flash_write(LIST_BASE + (index - 1u) * LIST_SIZE, r, sizeof(r)) &&
+-		  flash_write(LIST_COUNTS + (index - 1u), &n, 1);
++	ok = ok && flash_write(LIST_BASE + (index - 1u) * LIST_SIZE, r, sizeof(r)) &&
++	     flash_write(LIST_COUNTS + (index - 1u), &n, 1);
+ 	if (ok) {
+ 		serial++;
+ 	}
+@@ -1646,7 +1701,12 @@ bool codeplug_delete_listen_list(uint16_t index)
+ 		return false;
+ 	}
+ 	storage_lock();
+-	bool ok = materialize() && flash_write(LIST_COUNTS + (index - 1u), &n, 1);
++	// Extra key first, as in codeplug_set_listen_list: a recreated list of the same name and first 32 members
++	// must not inherit the deleted list's members past 32. If the count write then fails, the base list
++	// remains, readable at its first 32 members.
++	bool ok = materialize() &&
++		  codeplug_kv_remove((uint16_t)(CODEPLUG_KEY_LIST_EXTRA + index - 1u)) &&
++		  flash_write(LIST_COUNTS + (index - 1u), &n, 1);
+ 	if (ok) {
+ 		serial++;
+ 	}
+diff --git a/core/codeplug/codeplug.h b/core/codeplug/codeplug.h
+index d91056f..dbc8578 100644
+--- a/core/codeplug/codeplug.h
++++ b/core/codeplug/codeplug.h
+@@ -197,7 +197,8 @@ void codeplug_openfw_encode(const channel_t *ch, uint8_t *rec);
+ #if CONFIG_DMR
+ #define CODEPLUG_CONTACTS_MAX	1024
+ #define CODEPLUG_LISTS_MAX	76	// RX group lists (listen lists)
+-#define CODEPLUG_LIST_LEN	32	// contacts per list
++#define CODEPLUG_LIST_LEN	64	// contacts per list, base record plus the extra key below
++#define CODEPLUG_LIST_BASE_LEN	32	// contacts the open-firmware list record itself holds
+ 
+ typedef enum { CONTACT_GROUP, CONTACT_PRIVATE, CONTACT_ALL_CALL } contact_type_t;
+ 
+diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
+index 78baf20..f5d72ed 100644
+--- a/core/codeplug/codeplug_kv.h
++++ b/core/codeplug/codeplug_kv.h
+@@ -36,6 +36,8 @@
+ #define CODEPLUG_KEY_TLIST	0x1800u		// receive lists of call targets (0x1800-0x18FF)
+ #define CODEPLUG_KEY_TRAFFIC	0x1900u		// traffic keys, each a system's (0x1900-0x1CFF)
+ #define CODEPLUG_KEY_ZONE_TAG	0x1D00u		// reserved: per-zone mode records, 0x1D00 + zone (0x1D00-0x1DFF)
++#define CODEPLUG_KEY_LIST_EXTRA	0x1F00u		// RX list members 33-64, key = base + list - 1 (0x1F00-0x1F4B):
++						// u16 list check, then u16 contact numbers (rx64-list.patch)
+ 
+ // How a key's value is encoded (docs/spec/codeplug-settings.md 3.1): the encoding, never a width. A type is never
+ // redefined, only grown by appending bytes
