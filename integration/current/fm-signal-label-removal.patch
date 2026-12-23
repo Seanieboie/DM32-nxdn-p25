@@ -1,0 +1,54 @@
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -954,8 +954,11 @@
+ 		}
+ 		return;
+ 	}
+-	if (!dmr || (!src && !dst)) {
+-		sb_str(&b, dmr ? TR(DUAL_VALUE_DMR_CALL, "DMR call") : TR(DUAL_VALUE_FM_SIGNAL, "FM signal"));
++	if (!dmr)
++		return;	// FM has no caller ID: leave it empty, so the pane keeps the channel name
++			// main and "Receiving" second instead of an "FM signal" caller (Sean, Dec 23, 2026)
++	if (!src && !dst) {
++		sb_str(&b, TR(DUAL_VALUE_DMR_CALL, "DMR call"));
+ 		return;
+ 	}
+ 	sb_str(&b, TEXT_ALT_OPEN);
+@@ -985,13 +988,15 @@
+ 	d->last_ms = now;
+ 	d->ended[i] = true;
+ 	d->ended_ms[i] = now;
+-	strcpy(d->caller, d->pane[i].caller);
+-	memmove(&d->hist[1], &d->hist[0], (n - 1) * sizeof d->hist[0]);
+-	d->hist[0].pane = i;
+-	d->hist[0].ms = now;
+-	strcpy(d->hist[0].caller, d->pane[i].caller);
+-	if (d->calls < n)
+-		d->calls++;
++	if (d->pane[i].caller[0]) {	// an FM call has no caller: no blank history row, last caller kept
++		strcpy(d->caller, d->pane[i].caller);
++		memmove(&d->hist[1], &d->hist[0], (n - 1) * sizeof d->hist[0]);
++		d->hist[0].pane = i;
++		d->hist[0].ms = now;
++		strcpy(d->hist[0].caller, d->pane[i].caller);
++		if (d->calls < n)
++			d->calls++;
++	}
+ }
+ 
+ // The watch ends without the user only when it can't go on: then the toast says where the radio is
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1147,6 +1147,10 @@
+ 	{ "Dual watch: label AM on the selected pane, live and after RX",
+ 	  "amvfo vfokey quick 4 4 4 back quick 7 tune:a",
+ 	  "fmrx expect:livecaller=AM_signal fmrxend", "dual=1 calls=1 histcaller=AM_signal", 0, false },
++	// FM has no caller ID: no "FM signal" caller main/second line, no blank history row (Sean, Dec 23, 2026)
++	{ "Dual watch: FM signal has no caller label",
++	  "vfokey dlmode:fm quick 7 tune:a",
++	  "fmrx expect:hides=FM_signal expect:hides=FM_SIGNAL fmrxend", "dual=1 calls=0 hides=FM_signal", 0, false },
+ 	// Dual watch: manual AM is the selected VFO's, also while the receiver is on the other channel (#166)
+ 	{ "S VFO manual AM shown over a dual watch hop", "amvfo vfokey quick 4 4 4 back quick 7 expect:avfo=1 tune:b", "quick",
+ 	  "dual=1 sel=A vfo=0 shows=AM_RX", 1, false },
