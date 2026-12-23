@@ -205,6 +205,20 @@ COLOR_PATCHES = (
 	# CPS (style/theme/clock/miles/mic/squelch/dual/card/beeps/lock/Morse), applied in the UI task. After
 	# morse (its field is in the table), before i18n sync. Cards/display rendering untouched.
 	'radio-settings-debuglink.patch',
+	# Broadcast RDS + contact rename (upstream 055fd172 batch1): RDS adapted to card-home
+	# scratch buffers, broadcast home stays stock fallback so cards untouched; rename
+	# preserves ID/type/timeslot. After settings (anchors are post-card), no new TR keys.
+	'broadcast-rds.patch',
+	'rename-contact.patch',
+)
+
+# D-STAR audio/RF-B batch1 (upstream 055fd172), applied after COLOR_PATCHES only when
+# D-STAR is in the build (core/dstar exists only then; reduced variants skip the group).
+# tx-gmsk CONFIG_DSTAR_TX_GMSK defaults to CONFIG_DSTAR, on in plain full. Voice-tone
+# adapted to Sean mic 1-20; stored Normal (0) now reads Treble (upstream default change).
+DSTAR_BATCH1_PATCHES = (
+	'dstar-tx-gmsk.patch', 'dstar-rfb-interop.patch', 'dstar-rfa-2100.patch',
+	'dstar-audio.patch', 'dstar-voice-tone.patch', 'dstar-rfb-bt55.patch',
 )
 
 
@@ -423,6 +437,8 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	              'morse-audio-receive.patch', 'morse-rx-source-ui.patch', 'morse-request-test.patch'):
 		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
 	run('git', 'apply', '--binary', PATCH_DIR / 'ysf-station-info.patch', cwd=tree)
+	# YSF voice start (upstream 055fd172 batch1): voice preamble 200->110 ms, WIRES-X lead unchanged.
+	run('git', 'apply', '--binary', PATCH_DIR / 'ysf-voice-start.patch', cwd=tree)
 	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'auto-digital.patch', cwd=tree)
 	run('git', 'apply', '--binary', '-C1', PATCH_DIR / ('auto-digital-dstar.patch' if dstar else 'auto-digital-nodstar.patch'), cwd=tree)
 	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'auto-mappings.patch', cwd=tree)
@@ -484,16 +500,25 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	run('git', 'apply', '--binary', PATCH_DIR / 'p25-trunk-zone-scan.patch', cwd=tree)
 	# The graphics tests link radio_am.c, which now calls radio_bcast_band
 	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-am-rx-gfx-link.patch', cwd=tree)
+	# Upstream batch1 (Lyra 055fd172, Dec 23 2026), upstream relative order, plain --binary:
+	# bounded scan acquisition/skip/FM pieces (radio-only, no card/home code; scan_start
+	# setting excluded, storage collision with card-home), APRS AFSK twist, YSF VW mic
+	# start + WIRES-X reply/soft-RX (room/directory chain deferred, codeplug class),
+	# NXDN RX matched filter (+232 B flash/+440 B RAM upstream; link/stack-check decides).
+	for patch in ('auto-scan-acquisition.patch', 'afsk-twist.patch', 'scan-skip-unknown.patch',
+	              'ysf-vw-mic-start.patch', 'ysf-wiresx-reply.patch', 'ysf-wiresx-soft-rx.patch',
+	              'scan-and-fm-bounded.patch', 'nxdn-rx-filter.patch'):
+		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 	# Color/UI patches last, inside prepare(): card-home expects ui-bubble-palettes +
 	# my-radio-multimode-ids (COLOR_PATCHES order), and fm-tsql in prepare above touches
 	# only radio_sm/docs/radioCoreTest, no card-home file, so it cannot break card anchors.
 	# Inside prepare so callers/tests that mock prepare do not really apply card-home to a
 	# nonexistent tree (the #147 first-step failure); marker guard stops any double-apply.
-	apply_color_patches(tree, phase2, calibration, error)
+	apply_color_patches(tree, phase2, calibration, error, dstar)
 
 
-def apply_color_patches(tree, phase2=False, calibration=None, error=None):
+def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=False):
 	"""Apply the post-prepare color/UI patch list once, to the right tree.
 
 	prepare() resets the tree to PIN and removes the marker, so the normal
@@ -505,7 +530,7 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None):
 	"""
 	if out('git', 'rev-parse', 'HEAD', cwd=tree) != PIN:
 		raise SystemExit('%s is not at %s: refusing to apply color patches to the wrong tree' % (tree, PIN))
-	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES
+	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES + (DSTAR_BATCH1_PATCHES if dstar else ())
 	stamp = '\n'.join(
 		'%s %s' % (name, hashlib.sha256((PATCH_DIR / name).read_bytes()).hexdigest())
 		for name in names) + '\n'
