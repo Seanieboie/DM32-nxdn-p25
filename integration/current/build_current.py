@@ -518,7 +518,10 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	              # Batch2: P25 simulcast equalizer (index-hash chain slot), FM RX continuity
 	              # (TSQL forced close keeps 1/2-poll silent tail), weak-UHF 600-900 MHz only.
 	              'p25-simulcast.patch', 'fm-rx-continuity.patch', 'weak-uhf-rx.patch',
-	              'scan-and-fm-bounded.patch', 'nxdn-rx-filter.patch'):
+	              'scan-and-fm-bounded.patch', 'nxdn-rx-filter.patch',
+              # Batch3: RFKV channel-tag continuation (root E000, tail F000/D000)
+              # + RX64 list extras (root key 0x1F00+list-1). CPS together.
+              'rfkv-tag-continuation.patch', 'rx64-list.patch'):
 		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 	# Color/UI patches last, inside prepare(): card-home expects ui-bubble-palettes +
