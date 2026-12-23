@@ -196,6 +196,10 @@ COLOR_PATCHES = (
 	# caller_text() returns empty instead of "FM signal"; pane keeps channel name main and
 	# "Receiving" second, no blank history row. After card-gates (anchors untouched by color patches).
 	'fm-signal-label-removal.patch',
+	# AM signal label removal (Sean, Dec 23, 2026): same as FM above, dual-watch AM RX
+	# caller_text() returns empty instead of "AM signal"; pane keeps channel name main and
+	# "Receiving" second, AM mode word stays, no blank history row. After FM label removal.
+	'am-signal-label-removal.patch',
 	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
 	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
 	# card-home left reserved), before i18n sync so new strings are picked up.

@@ -1,0 +1,27 @@
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -926,7 +926,10 @@
+ 	sb_init(&b, out, len);
+ 	bool dmr = mode == RADIO_MODE_DMR;
+ 	if (am) {
+-		sb_str(&b, TR(DUAL_VALUE_AM_SIGNAL, "AM signal"));
++		// AM has no caller ID: leave it empty, so the pane keeps the channel name
++		// main and "Receiving" second instead of an "AM signal" caller (Sean, Dec 23, 2026).
++		// The AM mode word on the pane is unchanged; call_ended() already skips
++		// empty callers, so no blank history row and the last caller is kept.
+ 		return;
+ 	}
+ 	if (!dmr && mode != RADIO_MODE_FM) {
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1147,6 +1147,6 @@
+-	{ "Dual watch: label AM on the selected pane, live and after RX",
++	{ "Dual watch: AM signal has no caller label, AM mode word stays",
+ 	  "amvfo vfokey quick 4 4 4 back quick 7 tune:a",
+-	  "fmrx expect:livecaller=AM_signal fmrxend", "dual=1 calls=1 histcaller=AM_signal", 0, false },
++	  "fmrx expect:hides=AM_signal expect:hides=AM_SIGNAL fmrxend", "dual=1 calls=0 hides=AM_signal", 0, false },
+ 	// FM has no caller ID: no "FM signal" caller main/second line, no blank history row (Sean, Dec 23, 2026)
+ 	{ "Dual watch: FM signal has no caller label",
+ 	  "vfokey dlmode:fm quick 7 tune:a",
