@@ -1,0 +1,101 @@
+Menu lag/ghosting perf fix (Dec 24, 2026, after #189; Sean video: Advanced/Settings
+menus on an idle P25-trunk channel, ~0.4-1 s per highlight step, ghosted/overlapping
+rows mid-transition). Diagnosis: no batch1/2/RX64 patch touches core/ui/ui.c, the
+menu draw, or the frame pacing; the card menu still repaints a full 240x320 frame
+(~0.2 s byte-at-a-time per ui.c's own comment) from the lowest-priority UI task
+(idle+1, below radio/input), now under P25T control-channel decode plus the batches'
+always-on additions in that state (simulcast equalizer training, weak-UHF gain
+probing on every status poll in 600-900 MHz, HOLD view). The amplifier is in ui.c:
+FRAME_DEFER_MS was measured from last_draw, so once a flush itself exceeded 300 ms
+the defer never engaged and every key queued during a paint bought its own stale
+full frame -- a held/repeated key drained one menu step per flush, ghosting all the
+way. Fix, preserving every feature and the cards: (1) ui.c drains up to 16 queued
+keys before drawing (PTT still breaks out and paints at once) and measures the
+defer from the first unpainted change, so a burst costs one frame at the latest
+position; (2) fd6818 weak-RX probes that cannot raise the gain re-read the RF bus
+at most once in 16 status polls instead of every poll (restore re-arms at once, so
+the existing fd6818Test sequence and the gain trial itself are unchanged).
+Placement: post-color with batch2 (ui.c anchor is ui-scan-tx-fast's final text;
+fd6818.c anchor is weak-uhf-rx's). No card/home/About/TSQL/Phase code touched.
+diff --git a/core/ui/ui.c b/core/ui/ui.c
+--- a/core/ui/ui.c
++++ b/core/ui/ui.c
+@@ -150,6 +150,7 @@
+ 
+ 	uint32_t serial = radio_view_serial() - 1u;
+ 	uint32_t last_draw = 0;
++	uint32_t dirty_since = 0;	// first unpainted change: FRAME_DEFER_MS runs from here, not last_draw
+ 	uint32_t rested = hal_millis();	// the last time this task waited
+ 	bool dirty = true;
+ 	radio_active_ms = hal_millis();
+@@ -173,7 +174,11 @@
+ 			serial = s;
+ 			radio_get_view(&view);
+ 		}
+-		if (got) {
++		// Menu-lag fix (Dec 24, 2026): a full frame can take ~0.2 s to flush, longer under
++		// P25-trunk decode load, so keys queue up during one paint. Drain the queue (bounded)
++		// before drawing, so a burst or a held key costs one frame at the latest position
++		// instead of one stale frame per key. PTT stops the drain: TX paints at once.
++		for (unsigned keys = 0; got && keys < 16; keys++) {
+ 			bool was_off = backlight_now == 0;
+ #if CONFIG_BACKLIGHT_TEST
+ 			was_off = was_off && ui_app_backlight_hold() < 0;	// a key wakes the light, but not in the tests
+@@ -183,7 +188,12 @@
+ 				ui_frame_urgent = true;	// PTT: TX/denied screen at once, no frame-gate wait
+ 			if (!was_off || ev.action == ACT_PTT || ev.action == ACT_MONITOR || ui_app_soft_off())
+ 				ui_app_key(&ev);	// soft off: the first key wakes the radio (ui_app_key consumes it)
++			if (!dirty)
++				dirty_since = hal_millis();
+ 			dirty = true;
++			if (ev.action == ACT_PTT)
++				break;
++			got = input_next(&ev, 0);
+ 		}
+ 		now = hal_millis();
+ 		s = radio_view_serial();
+@@ -215,8 +225,14 @@
+ 			radio_active_ms = now;
+ 		set_backlight(backlight_target(now));
+ 
++		if (dirty && !dirty_since)
++			dirty_since = now;
++		// Defer while keys are still queued, measured from the first unpainted change.
++		// From last_draw it never deferred once a flush itself passed FRAME_DEFER_MS,
++		// which is exactly the slow case: every queued key then bought a full frame.
+ 		if (dirty && have_fb && now - last_draw >= FRAME_MIN_MS && !gfx_held(now) &&
+-		    (!input_pending() || now - last_draw >= FRAME_DEFER_MS)) {
++		    (!input_pending() || ui_frame_urgent || now - dirty_since >= FRAME_DEFER_MS)) {
++			dirty_since = 0;
+ 			dirty = false;
+ 			last_draw = now;
+ 			gfx_frame_begin();
+diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
+--- a/drivers/rf/fd6818/fd6818.c
++++ b/drivers/rf/fd6818/fd6818.c
+@@ -141,8 +141,14 @@
+ }
++// Menu-lag fix (Dec 24, 2026): polls that cannot raise the gain (PLL unlocked or an
++// unknown gain word) used to re-read the RF bus on every ~25 ms status poll, in the
++// radio task, for as long as a weak 600-900 MHz channel stayed up. Probe at most
++// once in 16 polls (~0.4 s); any restore re-arms an immediate probe.
++static uint8_t weak_probe_skip;
+ static void restore_rx_gain(fd6818_t *dev)
+ {
+ 	if (dev->weak_rx_saved != 0) {
+ 		rfbus_write(dev->bus, FD6818_REG_GAIN, dev->weak_rx_saved);
+ 		dev->weak_rx_saved = 0;
+ 	}
++	weak_probe_skip = 0;
+ }
+@@ -164,5 +168,10 @@
+ 	if (dev->weak_rx_saved != 0 || dbm > -100)
+ 		return;
++	if (weak_probe_skip) {
++		weak_probe_skip--;
++		return;
++	}
++	weak_probe_skip = 15;
+ 	if (!(fd6818_read(dev, FD6818_REG_CSS_STATUS) & FD6818_CSS_PLL_LOCK))
+ 		return;
+ 	uint16_t normal = fd6818_read(dev, FD6818_REG_GAIN);

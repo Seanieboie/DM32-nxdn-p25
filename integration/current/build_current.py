@@ -200,6 +200,9 @@ COLOR_PATCHES = (
 	# caller_text() returns empty instead of "AM signal"; pane keeps channel name main and
 	# "Receiving" second, AM mode word stays, no blank history row. After FM label removal.
 	'am-signal-label-removal.patch',
+	# About fork identity (Sean, Dec 24, 2026): Fork version MR513 V2.0 between two
+	# 22-dash dividers, lower divider replaces blank row before Maintainers.
+	'about-mr513-v2-divider.patch',
 	# Mic gain 1-20 + Morse TX channel (Sean, Dec 14, 2026, recommended designs): both after
 	# card-home (mic migration marker is its leftover reserved byte; Morse storage is the byte
 	# card-home left reserved), before i18n sync so new strings are picked up.
@@ -231,6 +234,10 @@ DSTAR_BATCH1_PATCHES = (
 BATCH2_POST_COLOR_PATCHES = (
 	'p25-trunk-manual-hold.patch', 'talkaround-key-vfo-home.patch',
 	'night-shift-green.patch',
+	# Menu-lag perf fix (Dec 24, 2026, after #189): ui.c coalesces queued keys into
+	# one frame and defers from first-dirty; fd6818 weak-RX probe rate-limited.
+	# Cards/About/TSQL/Phase untouched; see menu-lag-perf.patch header.
+	'menu-lag-perf.patch',
 )
 
 

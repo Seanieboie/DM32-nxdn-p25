@@ -1,0 +1,106 @@
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -6853,7 +6853,7 @@ static uint16_t about_max;
+ 
+-// The text's bytes: the two lists make generated, this build's font lines, and 448 for the rest (the version lines,
++// The text's bytes: the two lists make generated, this build's font lines, and 468 for the rest (the version lines,
+ // the labels, and 35 for a translation's longer ones). A fixed size cut the last lines off where the lists are long
+-#define ABOUT_TEXT_MAX (448u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
++#define ABOUT_TEXT_MAX (468u + RFOUNDRY_ABOUT_LIST_BYTES + (CONFIG_FONT_AA ? 32u : 0u) + (CONFIG_LANG_ZH ? 48u : 0u))
+ 
+ static const char *about_text(void)
+ {
+@@ -6892,16 +6892,18 @@ static const char *about_text(void)
+ 	// Fork identity (Sean, Dec 14, 2026): the divider under the
+ 	// License line sets his fork version/responsible lines apart.
+ 	sb_str(&b, tr(TRX(ABOUT_BODY_FORK, "RadioFoundry")));
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(BODY_RADIO, "Radio: "));
+ 	sb_str(&b, board.name);
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, TR(ABOUT_BODY_LICENSE, "License: "));
+ 	sb_str(&b, "MIT, (c) 2026 The RadioFoundry Authors\n");
+-	sb_str(&b, "------------------------\n");
+-	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION, "Fork version: MR513 v1.0")));
++	sb_str(&b, "----------------------\n");
++	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION, "Fork version: MR513 V2.0")));
+ 	sb_chr(&b, '\n');
+ 	sb_str(&b, tr(TRX(ABOUT_BODY_FORK_VERSION_NAME, "Responsible: Sean WW4EOC")));
+ 	sb_chr(&b, '\n');
+-	sb_chr(&b, '\n');
++	// Lower divider (Sean, Dec 24, 2026): same 22 dashes below Responsible,
++	// before Maintainers, replacing the blank row so the row count is unchanged.
++	sb_str(&b, "----------------------\n");
+ 	// The authors (the copyright line above) are everyone who has contributed: too many to list here, so the page
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3055,39 +3055,58 @@ static void trunk_card_checks(void)
+ 	// About in Mr513 (Sean, Dec 15, 2026: "Respoa" -- the text page's theme
+ 	// sync wrote the palette over About's scratch text at byte 200). The full
+ 	// Responsible line and the Maintainers below it must survive and scroll.
+ 	// Checked in two parts: About draws labels dim, so ui_draw_text_page
+ 	// emits "Responsible:" and " Sean WW4EOC" as separate text segments and
+ 	// no segment carries the whole line (CI: responsible 0, maintainers 1).
++	// Exact fork block (Sean, Dec 24, 2026), in order: RadioFoundry /
++	// Radio: DM-32UV / License: ... / ---------------------- /
++	// Fork version: MR513 V2.0 / Responsible: Sean WW4EOC /
++	// ---------------------- / Maintainers:. Stage-gated while scrolling;
++	// the lower divider is only accepted on a screen where Fork version:
++	// has scrolled off, so the upper divider cannot satisfy it. The old
++	// v1.0, a 24-dash divider and Preset: must never show.
+ 	{
+ 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+ 		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
+ 		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
+ 		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+ 		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
+-		bool resp_name = false, resp_call = false, maint = false, preset = false;
++		static const char *const about_order[] = {
++			"expect:shows=RadioFoundry", "expect:shows=DM-32UV",
++			"expect:shows=License:", "expect:shows=----------------------",
++			"expect:shows=Fork_version:", "expect:shows=MR513_V2.0",
++			"expect:shows=Responsible:", "expect:shows=Sean_WW4EOC",
++			"expect:shows=---------------------- expect:hides=Fork_version:",
++			"expect:shows=Maintainers:",
++		};
++		unsigned stage = 0;
++		bool preset = false, old_version = false, long_divider = false;
+ 		if (!sim_run("wait:300 ok 7 up ok ok expect:screen=about", err, sizeof err)) {
+ 			printf("FAIL about navigation in Mr513: %s\n", err);
+ 			fails++;
+ 		} else {
+-			for (unsigned row = 0; row < 40 && !(resp_name && resp_call && maint); row++) {
+-				resp_name |= sim_run("expect:shows=Responsible:", err, sizeof err);
+-				resp_call |= sim_run("expect:shows=Sean_WW4EOC", err, sizeof err);
+-				maint |= sim_run("expect:shows=Maintainers:", err, sizeof err);
++			for (unsigned row = 0; row < 40 && stage < sizeof about_order / sizeof about_order[0]; row++) {
++				while (stage < sizeof about_order / sizeof about_order[0] &&
++				       sim_run(about_order[stage], err, sizeof err))
++					stage++;
+ 				preset |= sim_run("expect:shows=Preset:", err, sizeof err);
++				old_version |= sim_run("expect:shows=MR513_v1.0", err, sizeof err);
++				long_divider |= sim_run("expect:shows=------------------------", err, sizeof err);
+ 				if (!sim_run("down", err, sizeof err))
+ 					break;
+ 			}
+-			if (!resp_name || !resp_call || !maint || preset) {
+-				printf("FAIL about fork lines in Mr513: responsible %d maintainers %d preset %d\n",
+-				       resp_name && resp_call, maint, preset);
++			if (stage < sizeof about_order / sizeof about_order[0] || preset || old_version || long_divider) {
++				printf("FAIL about fork lines in Mr513: stage %u/%u preset %d old %d longdivider %d\n",
++				       stage, (unsigned)(sizeof about_order / sizeof about_order[0]),
++				       preset, old_version, long_divider);
+ 				fails++;
+ 			}
+ 			// Leave About before the caller checks: sim_reset does not
+ 			// promise a home screen, and they must not inherit About
+-			// (Preset is removed; About itself is unchanged).
++			// (Preset is removed.)
+ 			if (!sim_run("long:back wait:2000 expect:screen=home", err, sizeof err)) {
+ 				printf("FAIL about exit to home in Mr513: %s\n", err);
+ 				fails++;
+ 			}
+ 		}
+ 	}
