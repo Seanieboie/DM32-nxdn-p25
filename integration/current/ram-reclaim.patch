@@ -1,7 +1,7 @@
 diff --git a/core/radio/radio_p25.h b/core/radio/radio_p25.h
 --- a/core/radio/radio_p25.h
 +++ b/core/radio/radio_p25.h
-@@ -1 +1,6 @@
+@@ -1 +1,7 @@
 -void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
 +void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
 +// The Phase 2 engine block while P25 TDMA is not using it (NULL while it is): the NXDN and YSF engines
