@@ -7,7 +7,10 @@
 # derivation back to RS_IDLE. Clear air_tx on both refusal paths, and let
 # air_tick() treat AIR_TX_IDLE as finished for cleanup (parenthesized).
 # #226 fix: exact adjacent Sean-tree context (no invented blank lines;
-# key_air_tx form), precedence fixed. No NXDN/AUTO/Phase/RAM change.
+# key_air_tx form), precedence fixed. #227: a refused key left RS_TX_DENIED (and
+# the speaker gate) up after PTT release when ptt_release early-returned and
+# air_tx was already cleared, so no DONE cleanup ran; air_tick now ends a
+# denied state once PTT is up and no air TX is active. No NXDN/AUTO/Phase/RAM change.
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
@@ -32,3 +35,10 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
  #if CONFIG_P25_TRUNK
  		bool failed = sm->view.ch.mode == RADIO_MODE_P25 && radio_p25_tdma_failed();
  #endif
+@@ -11692,3 +11694,6 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
++	if (sm->view.state == RS_TX_DENIED && !sm->ptt && !sm->air_tx) {
++		fm_tx_end(sm, true, now_ms);	// refused key, PTT up: back to idle, speaker off
++	}
+ 	if (sm->air_tx || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
+ 		return;
+ 	}
