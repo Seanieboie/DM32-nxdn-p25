@@ -306,7 +306,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -1572,1 +1572,2 @@
  	{ "S night theme (color screens)", "", "ok 7 2 down down ok ok", "set7=3 shows=Night", 7, false },
-+	{ "S Night Shift Green", "", "ok 7 2 down down ok ok ok ok", "set7=5 shows=Night", 8, false },
++	{ "S Night Shift Green", "", "ok 7 2 down down ok ok ok", "set7=5 shows=Night", 8, false },
 diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTest.c
 --- a/tests/host/debuglinkSettingsTest.c
 +++ b/tests/host/debuglinkSettingsTest.c
