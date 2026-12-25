@@ -111,6 +111,16 @@ jobs:
             ambeVoiceRxTrimTest p25CodeplugTest satelliteStoreTest satelliteChannelsTest satelliteOrbitTest satelliteServiceTest
             mmdvmTest codeplugEditTest codeplugEditTestDstar codeplugTagTest settingsTest uiFlowTest uiFlowTestReplay uiFlowTestDstar uiFlowTestNxdnScrambler"
           make -C "$T" -j4 $tests
+          # DIAGNOSTIC #234 (temporary, revert after localization): P25Nxdn segfaults
+          # with no assertion; rebuild only that binary under ASan/UBSan and run it
+          # line-buffered first so the report names the crashing line.
+          echo "=== DIAG radioCoreTestP25Nxdn SANITIZE=1 ==="
+          make -B -C "$T" SANITIZE=1 radioCoreTestP25Nxdn
+          (cd "$T" && ASAN_OPTIONS=abort_on_error=1:detect_stack_use_after_return=1:strict_string_checks=1:symbolize=1 \
+            UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1 \
+            stdbuf -oL -eL ./radioCoreTestP25Nxdn)
+          echo "=== DIAG P25Nxdn sanitized passed ==="
+          make -B -C "$T" radioCoreTestP25Nxdn
           for t in $tests; do
             (cd "$T" && ./"$t")
           done
