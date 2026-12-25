@@ -1,47 +1,34 @@
 # Fix #224: radio state stuck at RS_RX after NXDN voice end.
-# Root cause candidate (code-proven path): air_key() sets sm->air_tx from
-# tx_state() after tx_prepare(), then on key_tx() refusal (the AUTO
-# receive-only PTT interlock, scan_hw_rx_only) it aborts and denies but
-# never clears sm->air_tx. air_tick() only clears air_tx on AIR_TX_DONE;
-# a never-keyed abort may never produce AIR_TX_DONE from the provider, so
-# air_tx stays true forever and air_tick() early-returns before the air_rx()/end_reception() state
-# derivation. Voice hooks still fire (digital_voice/dv_state pass), but
-# view.state never returns to RS_IDLE.
-# Fix: clear air_tx on both refusal paths in air_key(), and let air_tick()
-# treat AIR_TX_IDLE as finished for cleanup. No NXDN/AUTO/Phase/RAM change.
+# air_key() sets sm->air_tx from tx_state() after tx_prepare(), then on
+# refusal (unprimed, or key_air_tx refused e.g. AUTO receive-only interlock)
+# it aborts and denies but never clears sm->air_tx. air_tick() only cleared
+# air_tx on AIR_TX_DONE; a never-keyed abort may never produce AIR_TX_DONE,
+# so air_tx stayed true and air_tick() early-returned before the state
+# derivation back to RS_IDLE. Clear air_tx on both refusal paths, and let
+# air_tick() treat AIR_TX_IDLE as finished for cleanup (parenthesized).
+# #226 fix: exact adjacent Sean-tree context (no invented blank lines;
+# key_air_tx form), precedence fixed. No NXDN/AUTO/Phase/RAM change.
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -11386,11 +11386,13 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+@@ -11386,6 +11386,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+ 	bool primed = o->tx_prepare();
  	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
- 
  	if (!primed) {
- 
  		o->tx_abort();
- 
-+		sm->air_tx = false;
-+
++		sm->air_tx = false;	// refused: no AIR_TX_DONE will follow an abort
  		deny(sm, TXDENY_REFUSED);
- 
  		return;
- 
- 	}
-@@ -11414,9 +11416,11 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
- 	if (!key_tx(hz, RADIO_BW_12K5, sm->view.power, &none)) {
- 
+@@ -11414,5 +11415,6 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+ 	outputs(sm);
+ 	if (!key_air_tx(sm, hz, &none)) {
  		o->tx_abort();
- 
-+		sm->air_tx = false;	// refused (e.g. AUTO receive-only): no AIR_TX_DONE will follow an abort
-+
++		sm->air_tx = false;	// refused (e.g. AUTO receive-only): no AIR_TX_DONE will follow
  		deny(sm, board_refusal());
- 
  		return;
- 
- 	}
-@@ -11665,5 +11669,5 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
+@@ -11665,4 +11667,4 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 -	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
-+	if (sm->air_tx && o->tx_state() == AIR_TX_DONE || o->tx_state() == AIR_TX_IDLE) {
- 
- 		if (sm->air_keyed) {
- 
- 		sm->air_keyed = false;
++	if (sm->air_tx && (o->tx_state() == AIR_TX_DONE || o->tx_state() == AIR_TX_IDLE)) {
+ #if CONFIG_P25_TRUNK
+ 		bool failed = sm->view.ch.mode == RADIO_MODE_P25 && radio_p25_tdma_failed();
+ #endif
