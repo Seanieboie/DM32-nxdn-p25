@@ -74,15 +74,24 @@ index 21b5622..cf13460 100644
  	// The level far from nominal (a tap of unknown or wrong scale): bring the line and the gain to it, so the
  	// samples keep their resolution and their headroom
  	if (lvl < LVL_NOM * 4 / 5 || lvl > LVL_NOM * 5 / 4) {
-@@ -465,6 +509,8 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
- 	unsigned valid = eligible(m);
- 	if (!m->hold && valid && (m->cand_q != Q_NONE || gate(m, valid, steps))) {
- 		q = search(m, valid, 0, &which, &lvl, &off);
+@@ -465,5 +509,8 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
++	uint16_t q_max = Q_MAX;
+ 	if (!m->hold && (m->cand_q != Q_NONE || gate(m, steps))) {
+ 		q = search(m, 0, &which, &lvl, &off);
 +		if (q <= 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE))
 +			q_max = 320; // candidate only, commit() checks the equalized fit
- 		if (!m->fitted && q <= q_max) {
+-		if (!m->fitted && q <= Q_MAX) {
++		if (!m->fitted && q <= q_max) {
  			uint8_t w;
  			int16_t l, o;
+@@ -486,6 +534,6 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
+ 			commit(m, 1, q);
+ 		}
+-	} else if (q <= Q_MAX) {
++	} else if (q <= q_max) {
+ 		m->cand_prev_q = m->last_q;
+ 		m->cand_q = q;
+ 		m->cand_sync = which;
 @@ -501,8 +547,10 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
  		m->due = (uint8_t)(m->due - SPS);
  	}
@@ -104,7 +113,7 @@ index 1e66ac2..7f15771 100644
  	int16_t in[2 * AIR_SOFTMODEM_TAPS];	// the newest input samples, each written twice, TAPS apart: the last TAPS
  	uint8_t in_at;				// are always one run, in[in_at + 1] the oldest
 +	int8_t eq_prev;			// postcursor cancellation, Q7 (in alignment padding)
- 	uint16_t step, den;		// input samples per filtered sample, as a fraction
+ 	uint16_t step, den;			// input samples per filtered sample, as a fraction
  	uint16_t pos;				// the next filtered sample's place between two input samples, in 1/den
  	uint16_t ph_r;				// pos x phases / den, kept without a divide: its remainder ...
 @@ -67,6 +68,7 @@ typedef struct {
