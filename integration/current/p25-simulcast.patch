@@ -74,21 +74,16 @@ index 21b5622..cf13460 100644
  	// The level far from nominal (a tap of unknown or wrong scale): bring the line and the gain to it, so the
  	// samples keep their resolution and their headroom
  	if (lvl < LVL_NOM * 4 / 5 || lvl > LVL_NOM * 5 / 4) {
-@@ -467,3 +511,3 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
--		if (!m->fitted && q <= Q_MAX) {
-+		if (!m->fitted && (q <= Q_MAX || (q <= 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE)))) {
+@@ -448,3 +492,5 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
+ 		q = search(m, 0, &which, &lvl, &off);
++		if (q <= 320 && q_max < 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE))
++			q_max = 320;
+ 		if (!m->fitted && q <= q_max) {
  			uint8_t w;
- 			int16_t l, o;
-@@ -486,4 +530,4 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
--	} else if (q <= Q_MAX) {
-+	} else if (q <= Q_MAX || (q <= 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE))) {
- 		m->cand_prev_q = m->last_q;
- 		m->cand_q = q;
- 		m->cand_sync = which;
-@@ -501,8 +543,10 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
+@@ -501,8 +545,10 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
  		m->due = (uint8_t)(m->due - SPS);
  	}
- // A lock ends when the syncs stop coming: the averages follow the input again
+ 	// A lock ends when the syncs stop coming: the averages follow the input again
 -	if (m->locked && m->since_sync > (sync_spacing(m->p) ? 2u * sync_spacing(m->p) : 4800u) + 2 * AIR_SYNC_SYMS_MAX)
 +	if (m->locked && m->since_sync > (sync_spacing(m->p) ? 2u * sync_spacing(m->p) : 4800u) + 2 * AIR_SYNC_SYMS_MAX) {
  		m->locked = false;
