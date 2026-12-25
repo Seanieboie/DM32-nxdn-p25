@@ -37,7 +37,7 @@ diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
  	if (requests == NULL || step_hz < 6250 || lo_hz > hi_hz || threshold_dbm < -150 ||
 -	    threshold_dbm > -30 || !filter || (filter & ~(MC_BOTH | MC_MORSE)))
 +	    threshold_dbm > -30 || (!(filter & (MC_BOTH | MC_MORSE)) ||
-+	    (filter & ~(MC_BOTH | MC_MORSE | MC_SKIP_UNKNOWN)))))
++	    (filter & ~(MC_BOTH | MC_MORSE | MC_SKIP_UNKNOWN))))
  		return false;
  	xSemaphoreTake(view_lock, portMAX_DELAY);
  	bool sent = false;
