@@ -1,0 +1,111 @@
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -554,5 +554,7 @@
+ 	UI_STYLE_BUBBLE_CUSTOM,	// appended values 25-29; Sean's Bubble chart, Dec 12, 2026
+ 	UI_STYLE_BUBBLE_RWB, UI_STYLE_BUBBLE_OKLAHOMA, UI_STYLE_BUBBLE_MATRIX,
+ 	UI_STYLE_BUBBLE_REDLINE,
++	UI_STYLE_MR846, UI_STYLE_MR914, UI_STYLE_MR271,	// appended values 30-35; Capsule colors, Dec 25, 2026
++	UI_STYLE_MR308, UI_STYLE_MR619, UI_STYLE_MR742,
+ #endif
+ 	UI_STYLE_COUNT };
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -330,5 +330,51 @@ static void cu_pal(void)
+ 		cu_p.sel = cu_p.tag_line = RGB565(255, 0, 0); cu_p.rx = RGB565(255, 90, 90);
+ 		break;
++	// Capsule colors (Sean, Dec 25, 2026): six more Mr styles alongside the
++	// existing ones, palette-only (camo is two-tone box/tag, no bitmap, no RAM).
++	// Cards, caller main line, lower S-meter, TX red / RX green all inherit the
++	// shared Bubble-card paths; stored values append at 30-35, nothing shifts.
++	case UI_STYLE_MR846:	// Olive capsule: deep olive panes, gold selection, cream text
++		cu_p.bg = RGB565(18, 22, 8); cu_p.box = RGB565(58, 66, 24);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(240, 244, 210);
++		cu_p.ink = cu_p.rxink = RGB565(18, 22, 8); cu_p.dim = RGB565(205, 214, 160);
++		cu_p.line = RGB565(130, 140, 70); cu_p.sel = cu_p.tag_line = RGB565(255, 205, 64);
++		cu_p.tag = cu_p.box; cu_p.rx = RGB565(64, 255, 110);
++		break;
++	case UI_STYLE_MR914:	// Bright Green capsule: neon green panes, lime selection, white text
++		cu_p.bg = RGB565(0, 18, 6); cu_p.box = RGB565(0, 92, 34);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(235, 255, 240);
++		cu_p.ink = cu_p.rxink = RGB565(0, 30, 12); cu_p.dim = RGB565(170, 255, 190);
++		cu_p.line = RGB565(0, 220, 90); cu_p.sel = cu_p.tag_line = RGB565(190, 255, 80);
++		cu_p.tag = cu_p.box; cu_p.rx = RGB565(0, 255, 140);
++		break;
++	case UI_STYLE_MR271:	// Tan capsule: dark tan panes, amber selection, cream text
++		cu_p.bg = RGB565(16, 12, 6); cu_p.box = RGB565(54, 42, 24);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(245, 230, 190);
++		cu_p.ink = cu_p.rxink = RGB565(20, 14, 6); cu_p.dim = RGB565(220, 200, 160);
++		cu_p.line = RGB565(150, 120, 70); cu_p.sel = cu_p.tag_line = RGB565(255, 190, 80);
++		cu_p.tag = cu_p.box; cu_p.rx = RGB565(90, 255, 140);
++		break;
++	case UI_STYLE_MR308:	// Drive Night capsule: charcoal panes, blue selection, ice text
++		cu_p.bg = RGB565(4, 6, 10); cu_p.box = RGB565(28, 32, 40);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(235, 245, 255);
++		cu_p.ink = cu_p.rxink = RGB565(6, 10, 16); cu_p.dim = RGB565(175, 195, 220);
++		cu_p.line = RGB565(70, 110, 170); cu_p.sel = cu_p.tag_line = RGB565(64, 170, 255);
++		cu_p.tag = cu_p.box; cu_p.rx = RGB565(64, 255, 140);
++		break;
++	case UI_STYLE_MR619:	// Camo capsule: woodland green panes, orange selection, cream text
++		cu_p.bg = RGB565(10, 16, 8); cu_p.box = RGB565(44, 58, 30);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(240, 248, 220);
++		cu_p.ink = cu_p.rxink = RGB565(12, 20, 10); cu_p.dim = RGB565(200, 220, 170);
++		cu_p.line = RGB565(105, 125, 60); cu_p.sel = cu_p.tag_line = RGB565(255, 170, 40);
++		cu_p.tag = RGB565(66, 78, 38); cu_p.rx = RGB565(110, 255, 130);
++		break;
++	case UI_STYLE_MR742:	// Desert Camo capsule: sand panes, brown selection, dark text
++		cu_p.bg = RGB565(210, 190, 150); cu_p.box = RGB565(232, 214, 175);
++		cu_p.tan = cu_p.heard = cu_p.tag_ink = RGB565(58, 44, 26);
++		cu_p.ink = cu_p.rxink = RGB565(245, 238, 220); cu_p.dim = RGB565(120, 100, 70);
++		cu_p.line = RGB565(170, 140, 95); cu_p.sel = cu_p.tag_line = RGB565(150, 90, 30);
++		cu_p.tag = RGB565(214, 192, 150); cu_p.rx = RGB565(0, 150, 70);
++		break;
+ 	default:
+ 		break;
+ 	}
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9066,4 +9066,5 @@ static const int16_t v_style[] = { UI_STYLE_DEFAULT,
+ 	UI_STYLE_BUBBLE_PURPLE, UI_STYLE_BUBBLE_BLUE, UI_STYLE_BUBBLE_GRAY, UI_STYLE_BUBBLE_GREEN, UI_STYLE_BUBBLE_SKY, UI_STYLE_BUBBLE_NIGHT,
+ 	UI_STYLE_BUBBLE_CUSTOM, UI_STYLE_BUBBLE_RWB, UI_STYLE_BUBBLE_OKLAHOMA, UI_STYLE_BUBBLE_MATRIX, UI_STYLE_BUBBLE_REDLINE,
++	UI_STYLE_MR846, UI_STYLE_MR914, UI_STYLE_MR271, UI_STYLE_MR308, UI_STYLE_MR619, UI_STYLE_MR742,
+ #endif
+ };
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9092,4 +9092,7 @@ static const tr_id_t n_style[] = {
+ 	TRX(SET_VALUE_STYLE_BUBBLE_OKLAHOMA, "Mr423"), TRX(SET_VALUE_STYLE_BUBBLE_MATRIX, "Mr. Matrix"),
+ 	TRX(SET_VALUE_STYLE_BUBBLE_REDLINE, "Mr754"),
++	TRX(SET_VALUE_STYLE_MR846, "Mr846"), TRX(SET_VALUE_STYLE_MR914, "Mr914"),
++	TRX(SET_VALUE_STYLE_MR271, "Mr271"), TRX(SET_VALUE_STYLE_MR308, "Mr308"),
++	TRX(SET_VALUE_STYLE_MR619, "Mr619"), TRX(SET_VALUE_STYLE_MR742, "Mr742"),
+ #endif
+ };
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2875,4 +2875,10 @@ static void bubble_checks(void)
+ 			{ UI_STYLE_BUBBLE_MATRIX, RGB565(0, 0, 0) },
+ 			{ UI_STYLE_BUBBLE_REDLINE, RGB565(0, 0, 0) },
+++			{ UI_STYLE_MR846, RGB565(58, 66, 24) },
++			{ UI_STYLE_MR914, RGB565(0, 92, 34) },
++			{ UI_STYLE_MR271, RGB565(54, 42, 24) },
++			{ UI_STYLE_MR308, RGB565(28, 32, 40) },
++			{ UI_STYLE_MR619, RGB565(44, 58, 30) },
++			{ UI_STYLE_MR742, RGB565(232, 214, 175) },
+ 		};
+ 		for (unsigned i = 0; i < sizeof chart / sizeof chart[0]; i++) {
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3260,4 +3260,6 @@ static void trunk_card_checks(void)
+ 		static const unsigned all_mr[] = { UI_STYLE_CARD_HOME, UI_STYLE_MR758,
+ 			UI_STYLE_MR202, UI_STYLE_MR349, UI_STYLE_MR675, UI_STYLE_MR650,
+-			UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725 };
++			UI_STYLE_MR600, UI_STYLE_MR700, UI_STYLE_MR625, UI_STYLE_MR725,
++			UI_STYLE_MR846, UI_STYLE_MR914, UI_STYLE_MR271, UI_STYLE_MR308,
++			UI_STYLE_MR619, UI_STYLE_MR742 };
+ 		for (unsigned si = 0; si < sizeof all_mr / sizeof all_mr[0]; si++) {
