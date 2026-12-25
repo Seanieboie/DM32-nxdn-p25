@@ -1,0 +1,12 @@
+diff --git a/boards/dm32/freertos_board.h b/boards/dm32/freertos_board.h
+--- a/boards/dm32/freertos_board.h
++++ b/boards/dm32/freertos_board.h
+@@ -14,3 +14,7 @@
+ #if CONFIG_P25 && CONFIG_NXDN && CONFIG_YSF
+-#define configTOTAL_HEAP_SIZE	(32 * 1024 + 512)
++// Full digital set: the UI task's deepest chain (Find > dual eligibility > NXDN listen list, RX64)
++// needs 64 more stack words than the 504-word default; grow the heap by the same 256 bytes so heap
++// headroom is unchanged. RAM reclaim left 2048 bytes free at link (#220), so this leaves 1792.
++#define configTOTAL_HEAP_SIZE	(32 * 1024 + 512 + 256)
++#define UI_TASK_STACK_WORDS	568
+ #else
