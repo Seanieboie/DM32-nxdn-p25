@@ -90,7 +90,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 @@ -2875,4 +2875,10 @@ static void bubble_checks(void)
  			{ UI_STYLE_BUBBLE_MATRIX, RGB565(0, 0, 0) },
  			{ UI_STYLE_BUBBLE_REDLINE, RGB565(0, 0, 0) },
-++			{ UI_STYLE_MR846, RGB565(58, 66, 24) },
++			{ UI_STYLE_MR846, RGB565(58, 66, 24) },
 +			{ UI_STYLE_MR914, RGB565(0, 92, 34) },
 +			{ UI_STYLE_MR271, RGB565(54, 42, 24) },
 +			{ UI_STYLE_MR308, RGB565(28, 32, 40) },
