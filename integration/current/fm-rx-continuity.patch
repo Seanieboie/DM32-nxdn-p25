@@ -5,12 +5,16 @@
 # and the hunk needs context: zero-context does not apply plain --binary;
 # close_after/min_close insert before fm-tsql's proven listening line;
 # a 1-line preceding-context-only insertion hunk does not apply in git.
-# upstream fm-rx-continuity at 055fd172. Sean's tree has no
-# fm_squelch_l1_margin / fm_squelch_min_close_polls board fields (level-1
-# margin is fm_squelch_open_margin in core), and the docs/hal/board/
-# radioFeaturesTest 1-line anchors do not exist in his snapshot, so those
-# hunks are dropped and the 2-poll minimum is hardcoded for ordinary FM
-# (DM32 board value upstream). Sean's FM TSQL silent tail is preserved:
+# upstream fm-rx-continuity at 055fd172. Sean's tree has the issue82
+# fm_squelch_l1_margin board field but no fm_squelch_min_close_polls field,
+# and the docs/hal/board/radioFeaturesTest 1-line anchors do not exist in
+# his snapshot, so those hunks are dropped and the 2-poll minimum is
+# hardcoded for ordinary FM (DM32 board value upstream). That hardcode also
+# governs host tests (upstream's fake board defaults the field to 0), so
+# test_squelch's old one-poll fast-close expectation is updated below:
+# the first failed sample stays RS_RX with speaker audio on, the second
+# closes to RS_IDLE with audio off (#229). Sean's FM TSQL silent tail is
+# preserved:
 # fm-tsql forced close_count = close_polls()-1 makes the 2-poll minimum
 # complete on the same poll. Monitor, broadcast, dual peek, APRS hold and
 # open squelch stay exempt. AUTO mode is not RADIO_MODE_FM, unchanged.
@@ -44,7 +48,26 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -1530,3 +1530,62 @@
+@@ -1353,14 +1353,16 @@
+-	// The carrier goes: the noise jumps far over the line, and one poll closes it (a shorter squelch tail)
++	// The carrier goes: even far over the fast-close line, FM continuity needs two failed samples
+ 	rx_signal(thr - 10, true);
+ 	poll_for(RADIO_POLL_MS);
+ 	CHECK(sm.view.state == RS_RX);
+-	rx_signal(thr + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB - 1, true);	// just short of it: two polls as before
++	rx_signal(thr + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB - 1, true);	// just short of it: still two polls
+ 	poll_for(RADIO_POLL_MS);
+ 	CHECK(sm.view.state == RS_RX);
+ 	rx_signal(thr - 10, true);
+ 	poll_for(RADIO_POLL_MS);
+ 	rx_signal(thr + RADIO_SQL_HYST_DB + RADIO_SQL_FAST_CLOSE_DB, true);
+ 	poll_for(RADIO_POLL_MS);
++	CHECK(sm.view.state == RS_RX && hw.audio && sm.close_count == 1);	// one spike does not mute FM
++	poll_for(RADIO_POLL_MS);
+ 	CHECK(sm.view.state == RS_IDLE && !hw.audio);
+ 
+ 	rx_signal(10, false);			// no RX tone on this channel: the board's tone flag doesn't matter
+@@ -1530,3 +1532,62 @@
  	setup_codeplug();
  }
 +// FM continuity (upstream 055fd172): one noise spike must not cut FM voice
@@ -107,11 +130,11 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	setup_codeplug();
 +}
  static void test_tx(void)
-@@ -14349,2 +14349,3 @@
+@@ -14349,2 +14351,3 @@
  	test_fm_tsql_tail();
 +	test_fm_squelch_noise_spikes();
  	test_channel_squelch();
-@@ -14837,1 +14837,4 @@
+@@ -14837,1 +14839,4 @@
 +	// The FM minimum must preserve tone gating (Sean TSQL tail) and DMR RX.
 +	test_tone_squelch();
 +	test_dmr_rx();
