@@ -55,7 +55,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	// Exact layout (Sean, Dec 24, 2026), in order: Firmware:/Build:/Date:,
 +	// ----------------------, Fork version: MR513 V2.0, Responsible: Sean
 +	// WW4EOC, ----------------------, then RadioFoundry/Radio:/License:/
-+	// Maintainers:/Contributors:/FreeRTOS-Kernel:/Spleen/DVSI tail; sim
++	// Maintainers:/Contributors:/FreeRTOS-Kernel: tail; sim
 +	// board name is "fake", so Radio: stands in for Radio: DM-32UV (CI #241)
 +	// line below the second divider. Stage-gated while scrolling; the
 +	// second divider is only accepted where Fork version: has scrolled
@@ -80,8 +80,8 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			"expect:shows=RadioFoundry", "expect:shows=Radio:",
 +			"expect:shows=License:", "expect:shows=Maintainers:",
 +			"expect:shows=Spencer", "expect:shows=Alan",
-+			"expect:shows=Lyra", "expect:shows=Contributors:", "expect:shows=github.com/radiofoundry",
-+			"expect:shows=FreeRTOS-Kernel:", "expect:shows=Spleen", "expect:shows=DVSI",
++			"expect:shows=XE1POC", "expect:shows=Contributors:", "expect:shows=github.com/radiofoundry",
++			"expect:shows=FreeRTOS-Kernel:",
 +		};
 +		unsigned stage = 0;
 +		bool preset = false, old_version = false, long_divider = false;
