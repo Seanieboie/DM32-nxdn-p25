@@ -118,3 +118,13 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
  			}
  		}
  	}
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -907,3 +907,6 @@ uiFlowTestBubble uiFlowTestBubbleCompact: UIFLAGS += -DCONFIG_UI_BUBBLES=1 -DCONFIG_SPLASH_IMAGE=1
+ uiFlowTestBubble uiFlowTestBubbleCompact: UIFLAGS += -DCONFIG_UI_BUBBLES=1 -DCONFIG_SPLASH_IMAGE=1
++# Host builds define no git date, so About omits its Date line and the
++# layout check above stalls at stage 2; give these variants one (CI #239).
++uiFlowTestClassic uiFlowTestBubble uiFlowTestBubbleCompact: UIFLAGS += -DRFOUNDRY_GIT_DATE='"2026-12-25"'
+ uiFlowTestBubbleCompact: UIFLAGS += -DCONFIG_UI_BUBBLE_FONT=0
+ uiFlowTestBubble uiFlowTestBubbleCompact: $(CORE)/ui/custom_ui.inc
