@@ -34,11 +34,12 @@ diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
 diff --git a/core/radio/radio_ysf.c b/core/radio/radio_ysf.c
 --- a/core/radio/radio_ysf.c
 +++ b/core/radio/radio_ysf.c
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 -#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
 +#if CONFIG_P25
  #include "radio/radio_p25.h"
 +#define radio_p25_idle_mem	radio_p25_phase2_idle_mem
++void *radio_p25_phase2_idle_mem(size_t *len);// declared here too: the header copy is not visible in no-trunk variants (implicit int truncated the pointer)
  #endif
 @@ -1,5 +1,5 @@
 -#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
@@ -51,11 +52,12 @@ diff --git a/core/radio/radio_ysf.c b/core/radio/radio_ysf.c
 diff --git a/core/radio/radio_nxdn.c b/core/radio/radio_nxdn.c
 --- a/core/radio/radio_nxdn.c
 +++ b/core/radio/radio_nxdn.c
-@@ -1,3 +1,4 @@
+@@ -1,3 +1,5 @@
 -#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
 +#if CONFIG_P25
  #include "radio/radio_p25.h"
 +#define radio_p25_idle_mem	radio_p25_phase2_idle_mem
++void *radio_p25_phase2_idle_mem(size_t *len);// declared here too: the header copy is not visible in no-trunk variants (implicit int truncated the pointer)
  #endif
 @@ -1,5 +1,5 @@
 -#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
