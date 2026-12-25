@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 lyra XE1POC (changes)
-# Adapted for Sean's fork (batch2, re-anchored Dec 25 2026 after #200):
+# Adapted for Sean's fork (batch2, re-anchored Dec 25 2026 after #200/#201):
+# close_after/min_close insert before fm-tsql's proven listening line;
+# a 1-line preceding-context-only insertion hunk does not apply in git.
 # upstream fm-rx-continuity at 055fd172. Sean's tree has no
 # fm_squelch_l1_margin / fm_squelch_min_close_polls board fields (level-1
 # margin is fm_squelch_open_margin in core), and the docs/hal/board/
@@ -24,12 +26,12 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +	    now_ms - sc->tuned_ms < dwell || now_ms - sc->phase_ms < dwell) {
  		return false;
  	}
-@@ -12499,1 +12499,5 @@
- 	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
+@@ -12533,1 +12533,5 @@
 +	// FM continuity (upstream 055fd172, adapted): ordinary FM needs two
 +	// consecutive failed hold samples before closing, fast close included.
 +	uint8_t close_after = close_polls();
 +	uint8_t min_close = sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am && !sm->view.bcast ? 2 : 0;
+ 	bool listening = bcast_listening(sm);
 @@ -13085,2 +13085,2 @@
 -	} else if (++sm->close_count >= close_polls() || (sq != 0 && close_polls() == RADIO_SQL_CLOSE_POLLS &&
 -		   st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB)) {
