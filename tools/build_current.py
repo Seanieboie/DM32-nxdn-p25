@@ -568,7 +568,10 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=
 			return False
 		raise SystemExit('%s already has color patches from a different patch set: re-run prepare() on it first' % tree)
 	for name in names:
-		run('git', 'apply', '--binary', PATCH_DIR / name, cwd=tree)
+		# --unidiff-zero: zero-context replacement hunks (talkaround ui_sim.c:3291)
+		# search for their removed line instead of failing on line shift;
+		# hunks with context still check it exactly.
+		run('git', 'apply', '--binary', '--unidiff-zero', PATCH_DIR / name, cwd=tree)
 		if name == 'p25-phase2.patch' and calibration:
 			from p25_phase2_profiles import write_profiles
 			try:
