@@ -90,13 +90,19 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  #include "hal_time.h"
  #include "radio/tones.h"
  #include "radio/mic_gain.h"
-@@ -6241,3 +6244,11 @@
+@@ -6241,3 +6244,7 @@
 -	MY_BOOT1, MY_BOOT2, MY_PREVIEW, MY_COUNT };
 +	MY_BOOT1, MY_BOOT2, MY_PREVIEW,
 +#if CONFIG_DSTAR
 +	MY_DSTAR_SUFFIX,
 +#endif
 +	MY_COUNT };
+ 
+ // The identity a row edits (UI_IDENTITY_*), or UI_IDENTITY_COUNT for a row that edits none
+@@ -6278,5 +6285,9 @@
+ 	default: return UI_IDENTITY_COUNT;
+ 	}
+ }
 -static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO, [MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2 };
 +static const uint8_t my_names[] = { [MY_NAME] = UI_NAME_RADIO,
 +#if CONFIG_DSTAR
@@ -104,9 +110,8 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +#endif
 +	[MY_BOOT1] = UI_NAME_BOOT1, [MY_BOOT2] = UI_NAME_BOOT2 };
  static char my_text[CODEPLUG_NAME_LEN + 1];	// the name being typed, then shown until the codeplug's serial moves on
-@@ -6300,6 +6311,9 @@
- 		return;
- 	}
+@@ -6300,5 +6311,8 @@
+ #endif
  	static const tr_id_t labels[] = { [MY_NAME] = TRN(MYID_LABEL_RADIO_NAME, "Radio name"),
 +#if CONFIG_DSTAR
 +		[MY_DSTAR_SUFFIX] = TRN(MYID_LABEL_DSTAR_SUFFIX, "D-STAR suffix"),
@@ -114,7 +119,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  		[MY_BOOT1] = TRN(MYID_LABEL_BOOT_1, "Boot 1"), [MY_BOOT2] = TRN(MYID_LABEL_BOOT_2, "Boot 2") };
  	str_copy(it->label, sizeof it->label, tr(labels[i]));
  	char name[CODEPLUG_NAME_LEN + 1];
-@@ -6338,6 +6352,10 @@
+@@ -6338,5 +6352,9 @@
  		ui_toast("Couldn't save: try again");
  		return;
  	}
@@ -124,7 +129,6 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +#endif
  	ui_toast(TR(TOAST_SAVED, "Saved"));
  }
- #endif
 @@ -6411,7 +6429,12 @@
  	ui_svc_name_get(my_names[i], my_text);
  	my_text_row = (uint8_t)i;

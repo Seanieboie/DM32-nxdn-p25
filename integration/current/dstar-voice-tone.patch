@@ -362,9 +362,10 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 index 927618a..ca79ee8 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
-@@ -274,6 +274,6 @@ typedef struct {
+@@ -274,7 +274,7 @@ typedef struct {
  	uint8_t rs_fm_mdc_when;	// default FM MDC-1200 PTT timing, zero when off
  	uint8_t dstar_dprs;	// opt-in position on D-STAR PTT
+ 	int8_t p25_tx_offset_steps;	// signed 50 Hz steps, zero on older settings
 -	uint8_t dstar_tx_eq;	// DSTAR_TX_EQ_*; was zero-filled reserved_fm_mdc (Normal)
 +	uint8_t dstar_tx_eq;	// 0 Treble, 1 Low cut, 2 Bright, 3 Normal (dstar/tx_eq.h)
  	uint8_t vfo_dmr_type[2];	// VFO_DMR_TYPE_*; older saves default to the legacy key type

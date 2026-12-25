@@ -417,13 +417,15 @@ diff --git a/tests/host/Makefile b/tests/host/Makefile
 index b514bcb..220c600 100644
 --- a/tests/host/Makefile
 +++ b/tests/host/Makefile
-@@ -1433,8 +1433,8 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
+@@ -1433,10 +1433,10 @@ hrc7000DmrTest: hrc7000DmrTest.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000_cach.c $(
  # chip (the soft modem is the test's own stand-in: airSoftmodemTest covers the real one)
  TESTS   += hrc7000AirTest
- hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h $(CORE)/dmr/call/dmr_lc.c
--	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
+ # -Iplatform/hrc7000: with P25 Phase 2 in the tree, hrc7000_air.c includes p2_modem_link.h from there
+ # (the firmware build already searches it; the wildcard dep is empty in a Phase 1 tree)
+ hrc7000AirTest: hrc7000AirTest.c fuzz.h $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_air.h $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c $(ROOT)/hal/hal_air.h $(CORE)/dmr/call/dmr_lc.c $(wildcard $(ROOT)/platform/hrc7000/p2_modem_link.h)
+-	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -Wshadow -DCONFIG_P25=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
 -		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/call/dmr_lc.c
-+	$(CC) $(CFLAGS) -I$(ROOT)/hal -Wshadow -DCONFIG_P25=1 -DCONFIG_DSTAR=1 -DCONFIG_DSTAR_TX_GMSK=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
++	$(CC) $(CFLAGS) -I$(ROOT)/hal -I$(ROOT)/platform/hrc7000 -Wshadow -DCONFIG_P25=1 -DCONFIG_DSTAR=1 -DCONFIG_DSTAR_TX_GMSK=1 -o $@ hrc7000AirTest.c $(HRC7)/hrc7000_air.c $(HRC7)/hrc7000_dmr.c $(HRC7)/hrc7000.c \
 +		$(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/call/dmr_lc.c -lm
  
  # The HR_C7000 BS outbound (drivers/modem/hrc7000/hrc7000_bs.c, split duplex TX half), and the slot engine's suite again

@@ -18,11 +18,9 @@ diff --git a/core/config.h b/core/config.h
 diff --git a/config/features.mk b/config/features.mk
 --- a/config/features.mk
 +++ b/config/features.mk
-@@ -394,6 +394,10 @@
+@@ -394,4 +394,8 @@
  CONFIG_M17_HIFI_DEC ?= $(CONFIG_M17)
- 
  FEATURES += M17_HIFI_DEC
- 
  FEATURES += DSTAR_TX_EQ DSTAR_TX_GMSK
  
 +# Use the stored Mic AGC setting only where a software voice encoder is built in.
@@ -96,14 +94,14 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
 @@ -218,2 +218,3 @@
--#define SETTINGS_AUDIO_AGC		0x80u	// the vocoder's mic AGC on (DMR TX; mic gain then step 10)
-+#define SETTINGS_AUDIO_AGC		0x80u	// Mic AGC on: DMR vocoder, plus M17/D-STAR software AGC where built
-+					// (voice-mic-agc); mic gain then step 10 and dimmed. No new storage.
- #define SETTINGS_AUDIO_MASK		0xC0u
-@@ -545,4 +545,7 @@
+-#define SETTINGS_AUDIO_AGC			0x80u	// the vocoder's mic AGC on (DMR TX; mic gain then step 10)
++#define SETTINGS_AUDIO_AGC			0x80u	// Mic AGC on: DMR vocoder, plus M17/D-STAR software AGC where built
++						// (voice-mic-agc); mic gain then step 10 and dimmed. No new storage.
+ #define SETTINGS_AUDIO_MASK			0xC0u
+@@ -545,3 +545,7 @@
  // A consistent copy
  void settings_read(settings_t *out);
- 
++
 +// Read just the mic AGC bit at PTT without placing a full settings record on the radio task's stack.
 +bool settings_mic_agc_enabled(void);
 +
@@ -129,11 +127,9 @@ diff --git a/core/radio/mic_gain.c b/core/radio/mic_gain.c
 diff --git a/core/settings/settings.c b/core/settings/settings.c
 --- a/core/settings/settings.c
 +++ b/core/settings/settings.c
-@@ -291,7 +291,17 @@
+@@ -291,5 +291,15 @@
  	storage_quick_unlock();
- 
  }
- 
  
 +bool settings_mic_agc_enabled(void)
 +{

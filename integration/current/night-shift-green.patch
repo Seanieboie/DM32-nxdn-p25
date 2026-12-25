@@ -63,9 +63,8 @@ diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
-@@ -239,8 +239,8 @@ static void accent_apply(void)
+@@ -239,7 +239,7 @@ static void accent_apply(void)
  	ui_col.chnum = ui_col.dim;
- 
  	if (!CONFIG_UI_COLOR)
  		return;
 -	if (ui_theme == UI_THEME_NIGHT) {
@@ -134,8 +133,11 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
  		return NULL;
  	}
-@@ -10089,5 +10089,9 @@ static const char *set_why_not(const set_item_t *s)
+@@ -10089,8 +10089,12 @@ static const char *set_why_not(const set_item_t *s)
  	case UI_SET_HOME_TEXT_COLOR:
+ 	case UI_SET_STRIP:
+ 		if (board.display != NULL && board.display->bpp == 1)
+ 			return TR(SET_WHY_COLOR_SCREENS_ONLY, "Colors are for color screens");
 -		if ((s->id == UI_SET_ACCENT || s->id == UI_SET_HOME_TEXT_COLOR) &&
 -		    ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT)
 -			return TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only");
@@ -159,9 +161,8 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
-@@ -636,6 +636,6 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+@@ -636,5 +636,5 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
  	case UI_SET_AUTO_OFF_MIN:
- 
  		st = settings_begin();
  		if (id == UI_SET_THEME) {
 -			settings_set_theme(st, (uint8_t)clamp16(value, 0, SETTINGS_THEME_BLACK_ORANGE));
