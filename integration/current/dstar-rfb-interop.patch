@@ -660,10 +660,9 @@ diff --git a/core/dstar/dv_stream.c b/core/dstar/dv_stream.c
 +	if ((!r->ops.message && !r->ops.data && !(r->late && r->ops.late_header)) ||
 +	    sequence == 0 || sequence >= DSTAR_SUPERFRAME_FRAMES)
  		return;
-@@ -245,5 +247,34 @@
+@@ -245,4 +247,33 @@
  		return;
  	}
- 
 +	// JARL 6.4: the repeated header arrives as 0x50|count five-byte fragments.
 +	if ((type & 0xF0u) == 0x50u) {
 +		unsigned count = type & 15u;
