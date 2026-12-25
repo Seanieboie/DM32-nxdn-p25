@@ -45,7 +45,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3055,39 +3055,63 @@ static void trunk_card_checks(void)
+@@ -3055,39 +3055,65 @@ static void trunk_card_checks(void)
  	// About in Mr513 (Sean, Dec 15, 2026: "Respoa" -- the text page's theme
  	// sync wrote the palette over About's scratch text at byte 200). The full
  	// Responsible line and the Maintainers below it must survive and scroll.
@@ -57,11 +57,14 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	// WW4EOC, ----------------------, then RadioFoundry/Radio:/License:/
 +	// Maintainers:/Contributors:/FreeRTOS-Kernel: and every other existing
 +	// line below the second divider. Stage-gated while scrolling; the
-+	// second divider is only accepted on a screen where Fork version: has
-+	// scrolled off, so the first divider cannot satisfy it. The old v1.0,
-+	// a 24-dash divider and Preset: must never show.
++	// second divider is only accepted where Fork version: has scrolled
++	// off (160x128, 14 rows: at 240x320 About nearly fits one screen and
++	// Fork version: never leaves, CI #240 stage 8), so the first divider
++	// cannot satisfy it. The old v1.0, a 24-dash divider and Preset:
++	// must never show.
  	{
- 		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
+-		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		sim_reset(sim_geom_find("160x128"), SIM_MAP_K);
  		ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
  		ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
  		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
