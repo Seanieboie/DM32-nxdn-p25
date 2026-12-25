@@ -1,0 +1,58 @@
+diff --git a/core/radio/radio_p25.h b/core/radio/radio_p25.h
+--- a/core/radio/radio_p25.h
++++ b/core/radio/radio_p25.h
+@@ -1 +1 @@
+-void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
++void radio_p25_trunk_view(radio_p25_trunk_view_t *out);
++// The Phase 2 engine block while P25 TDMA is not using it (NULL while it is): the NXDN and YSF engines
++// run in it instead of statics of their own. One air mode runs at a time (air_stop ends every engine
++// before another begins; a trunked channel is refused in dual watch, and AUTO probes sequentially),
++// so the borrower is always ended before a TDMA begin takes the block back.
++void *radio_p25_phase2_idle_mem(size_t *len);
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -1 +1 @@
+-static p25_mem_t *mem_get(bool tdma)
++void *radio_p25_phase2_idle_mem(size_t *len)
++{
++	if (len != NULL)
++		*len = sizeof(own_mem);
++	return mem == &own_mem ? NULL : &own_mem;
++}
++
++static p25_mem_t *mem_get(bool tdma)
+diff --git a/core/radio/radio_ysf.c b/core/radio/radio_ysf.c
+--- a/core/radio/radio_ysf.c
++++ b/core/radio/radio_ysf.c
+@@ -1,3 +1,4 @@
+-#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
++#if CONFIG_P25
+ #include "radio/radio_p25.h"
++#define radio_p25_idle_mem	radio_p25_phase2_idle_mem
+ #endif
+@@ -1,5 +1,5 @@
+-#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
+-// P25's memory is idle while YSF runs (one air mode at a time): no copy of our own
++#if CONFIG_P25
++// P25's Phase 2 memory is idle while YSF runs (one air mode at a time): no copy of our own
+ #define YSF_MEM_SHARED	1
+ #else
+ #define YSF_MEM_SHARED	0
+diff --git a/core/radio/radio_nxdn.c b/core/radio/radio_nxdn.c
+--- a/core/radio/radio_nxdn.c
++++ b/core/radio/radio_nxdn.c
+@@ -1,3 +1,3 @@
+-#if CONFIG_P25 && !defined(HAL_VOCODER_LEND_BYTES)
++#if CONFIG_P25
+ #include "radio/radio_p25.h"
+ #endif
+@@ -1 +1,7 @@
+-static nxdn_engine_t own_mem;
++#if CONFIG_P25
++// The engine runs in P25's idle Phase 2 block (radio_p25_phase2_idle_mem), not a static of its own:
++// one air mode at a time, and the block is refused while P25 TDMA holds it.
++#define own_mem		(*(nxdn_engine_t *)(void *)radio_p25_phase2_idle_mem(NULL))
++#else
++static nxdn_engine_t own_mem;
++#endif
