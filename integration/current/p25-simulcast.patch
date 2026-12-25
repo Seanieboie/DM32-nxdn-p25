@@ -74,25 +74,18 @@ index 21b5622..cf13460 100644
  	// The level far from nominal (a tap of unknown or wrong scale): bring the line and the gain to it, so the
  	// samples keep their resolution and their headroom
  	if (lvl < LVL_NOM * 4 / 5 || lvl > LVL_NOM * 5 / 4) {
-@@ -465,5 +509,8 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
-+	uint16_t q_max = Q_MAX;
- 	if (!m->hold && (m->cand_q != Q_NONE || gate(m, steps))) {
- 		q = search(m, 0, &which, &lvl, &off);
-+		if (q <= 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE))
-+			q_max = 320; // candidate only, commit() checks the equalized fit
+@@ -467,3 +511,3 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 -		if (!m->fitted && q <= Q_MAX) {
-+		if (!m->fitted && q <= q_max) {
++		if (!m->fitted && (q <= Q_MAX || (q <= 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE)))) {
  			uint8_t w;
  			int16_t l, o;
-@@ -486,6 +534,6 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
- 			commit(m, 1, q);
- 		}
+@@ -486,4 +530,4 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
 -	} else if (q <= Q_MAX) {
-+	} else if (q <= q_max) {
++	} else if (q <= Q_MAX || (q <= 320 && (m->p->sync[which].flags & AIR_SYNC_EQUALIZE))) {
  		m->cand_prev_q = m->last_q;
  		m->cand_q = q;
  		m->cand_sync = which;
-@@ -501,8 +547,10 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
+@@ -501,8 +543,10 @@ static void filtered(air_softmodem_t *m, int32_t v, uint32_t t_us)
  		m->due = (uint8_t)(m->due - SPS);
  	}
  // A lock ends when the syncs stop coming: the averages follow the input again
@@ -116,14 +109,9 @@ index 1e66ac2..7f15771 100644
  	uint16_t step, den;			// input samples per filtered sample, as a fraction
  	uint16_t pos;				// the next filtered sample's place between two input samples, in 1/den
  	uint16_t ph_r;				// pos x phases / den, kept without a divide: its remainder ...
-@@ -67,6 +68,7 @@ typedef struct {
- 	uint16_t gate_mask[AIR_SYNCS_MAX];	// ... and which bits are steps of four levels or more (0: no gate)
- 	uint8_t valid;				// bit i: pattern i can be fitted (its length, more than one level)
- 	// The sync search: the best fit so far of the peak being climbed
+@@ -70,1 +71,2 @@ typedef struct {
 +	int8_t eq_next;			// precursor cancellation, Q7
  	uint16_t cand_q, cand_prev_q, last_q;	// fit errors (0xFFFF none): the candidate's, the sample's before it
- 	int16_t cand_lvl, cand_off;			// x 256
- 	uint8_t cand_sync;
 diff --git a/core/p25/p25_rx.c b/core/p25/p25_rx.c
 index 18caba1..1f68b2e 100644
 --- a/core/p25/p25_rx.c
