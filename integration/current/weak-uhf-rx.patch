@@ -8,7 +8,10 @@
 # refused all three @@ -1,2 hunks as already applied.
 # Blank context lines restored Dec 25 2026 (#205): reduced-context
 # transcription dropped the blank line between functions in the
-# fd6818.c:141/156 and fd6818Test.c:873 hunks, so context never matched.
+# fd6818.c:141/156 hunks, so context never matched.
+# Test hunk Dec 25 2026 (#206): Sean snapshot main/preceding-function
+# context differs from upstream, so check_weak_rx is defined before
+# test_frames and called from test_helpers (proven fm-calibration anchors).
 # Board anchor adapted to Sean's weak-FM rf-setup-A calibration in
 # status() (fm-weak-squelch-calibration.patch); that calibration and
 # its thresholds are unchanged. See notes-fm-keys-weak.md.
@@ -99,11 +102,14 @@ diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
 diff --git a/tests/host/fd6818Test.c b/tests/host/fd6818Test.c
 --- a/tests/host/fd6818Test.c
 +++ b/tests/host/fd6818Test.c
-@@ -873,6 +873,80 @@
- 	CHECK(chip.protocol_errors == 0);
+@@ -209,5 +209,80 @@ static void test_helpers(void)
+ 	CHECK(fd6818_dm32_fm_noise_cal(46, 146520000u, true) == fd6818_dm32_fm_noise_cal(46, 800000000u, true));
++	void check_weak_rx(const fd6818_variant_t *variant, uint16_t normal, uint16_t raised);
++	check_weak_rx(&fd6818_variant_default, 0x037E, 0x03BF);
++	check_weak_rx(&fd6818_variant_b_dmr6943, 0x03DF, 0x03FF);
  }
  
-+static void check_weak_rx(const fd6818_variant_t *v, uint16_t normal, uint16_t raised)
++void check_weak_rx(const fd6818_variant_t *v, uint16_t normal, uint16_t raised)
 +{
 +	fd6818_t dev;
 +	reset_chip();
@@ -175,8 +181,5 @@ diff --git a/tests/host/fd6818Test.c b/tests/host/fd6818Test.c
 +	CHECK(chip.n < 256 && !chip.protocol_errors);
 +}
 +
- int main(void)
+ static void test_frames(void)
  {
-+	check_weak_rx(&fd6818_variant_default, 0x037E, 0x03BF);
-+	check_weak_rx(&fd6818_variant_b_dmr6943, 0x03DF, 0x03FF);
- 	test_scan_dcs();
