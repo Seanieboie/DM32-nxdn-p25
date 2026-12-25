@@ -13,8 +13,11 @@ way. Fix, preserving every feature and the cards: (1) ui.c drains up to 16 queue
 keys before drawing (PTT still breaks out and paints at once) and measures the
 defer from the first unpainted change, so a burst costs one frame at the latest
 position; (2) fd6818 weak-RX probes that cannot raise the gain re-read the RF bus
-at most once in 16 status polls instead of every poll (restore re-arms at once, so
-the existing fd6818Test sequence and the gain trial itself are unchanged).
+at most once in 16 status polls instead of every poll (restore, a direct gain
+write, or RX (re)entry re-arms at once, so the fd6818Test weak-RX sequence --
+unknown gain word, write the normal word, next poll raises -- and the gain
+trial itself are unchanged; #237 failed that check twice, once per variant,
+because the unknown-word probe left the throttle armed across the gain write).
 Placement: post-color with batch2 (ui.c anchor is ui-scan-tx-fast's final text;
 fd6818.c anchor is weak-uhf-rx's). No card/home/About/TSQL/Phase code touched.
 diff --git a/core/ui/ui.c b/core/ui/ui.c
@@ -89,7 +92,16 @@ diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
  	}
 +	weak_probe_skip = 0;
  }
-@@ -164,5 +168,10 @@
+@@ -151,6 +157,8 @@
+ void fd6818_write(fd6818_t *dev, uint8_t reg, uint16_t val)
+ {
+ 	// A retune or sleep passes through idle. A direct burst can go straight to TX.
+ 	if (reg == FD6818_REG_STATE && val != FD6818_STATE_RX)
+ 		restore_rx_gain(dev);
++	if (reg == FD6818_REG_GAIN || (reg == FD6818_REG_STATE && val == FD6818_STATE_RX))
++		weak_probe_skip = 0;	// gain changed or RX (re)entered: probe at once, not in 16 polls
+ 	rfbus_write(dev->bus, reg, val);
+@@ -164,5 +170,10 @@
  	if (dev->weak_rx_saved != 0 || dbm > -100)
  		return;
 +	if (weak_probe_skip) {
