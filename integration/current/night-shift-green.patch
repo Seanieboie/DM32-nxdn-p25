@@ -10,7 +10,7 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 +#define SETTINGS_HOME_GREEN_THEME	0x80u	// Night Shift Green (theme 5); bit 4 is Sean's Morse TX, not upstream's green flag
  #define SETTINGS_THEME_BLACK_ORANGE	4u	// deleted theme value, kept as a hole (2 high contrast likewise)
 +#define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
- #define SETTINGS_PAGE_BYTES		236u
+ #define SETTINGS_PAGE_BYTES	236u
 @@ -390,16 +390,21 @@
  static inline uint8_t settings_theme(const settings_t *s)
  {
@@ -304,7 +304,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -1572,1 +1572,2 @@
- 	{ "S night theme (color screens)", "", "ok 7 2 down down ok ok ok", "set7=3 shows=Night", 7, false },
+ 	{ "S night theme (color screens)", "", "ok 7 2 down down ok ok", "set7=3 shows=Night", 7, false },
 +	{ "S Night Shift Green", "", "ok 7 2 down down ok ok ok ok", "set7=5 shows=Night", 8, false },
 diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTest.c
 --- a/tests/host/debuglinkSettingsTest.c

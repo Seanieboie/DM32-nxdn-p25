@@ -17,9 +17,10 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 index c258827..1dc9171 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -999,6 +999,10 @@ static void bcast_tune(radio_sm_t *sm)
- 		    radio_oirt_available(&board, sm->view.ch.rx_hz) && sm->view.ch.mode == RADIO_MODE_FM;
- 	sm->view.bcast = !sm->view.am && !sm->hotspot && (oirt || radio_bcast_channel(&sm->view.ch));
+@@ -998,7 +998,11 @@ static void bcast_tune(radio_sm_t *sm)
+ static void bcast_tune(radio_sm_t *sm)
+ {
+ 	sm->view.bcast = !sm->view.am && !sm->hotspot && radio_bcast_channel(&sm->view.ch);
  	sm->view.bcast_khz = 0;
 +#if CONFIG_BCAST_FM
 +	sm->view.rds_pi = 0;
@@ -28,8 +29,7 @@ index c258827..1dc9171 100644
  	if (!sm->view.bcast) {
  		bcast_power(sm, false);
  		sm->view.bcast_fault = false;
-@@ -1011,11 +1015,27 @@ static void bcast_tune(radio_sm_t *sm)
- // The squelch and the meter on the broadcast receiver's signal strength; its volume follows the radio's
+@@ -1012,10 +1016,26 @@ static void bcast_tune(radio_sm_t *sm)
  static void bcast_status(radio_sm_t *sm, radio_status_t *st)
  {
 -	bcast_status_t bs;
