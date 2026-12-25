@@ -1,0 +1,50 @@
+# Fix #232 radioCoreTestP25Nxdn segfault (no assertion, exit 139).
+# In the P25+NXDN no-lend variant, P25 conventional voice memory is inside
+# own_mem and NXDN borrows that same block. radio_p25_end() closed the
+# engine but left p25Voice's static mem/dec/enc and audio stream pointing
+# into the block; the next NXDN begin memset its engine over the voice
+# offset, and the next audio pump / voice poll dereferenced NXDN bytes as
+# IMBE pointers. The init functions also orphaned a running engine/voice
+# by nulling mem/eng without ending first (the host harness re-inits via
+# start() between tests, e.g. test_monitor_air P25 leg -> NXDN leg).
+# End before nulling everywhere. No new statics: RAM, NXDN, P25 Phase
+# I/II and AUTO unchanged.
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -1,5 +1,6 @@
+ void radio_p25_init(const hal_audio_t *audio)
+ {
++	radio_p25_end();	// re-init must not orphan the engine or the voice in the shared block
+ 	set = defaults;
+ 	quick_mask = 0;
+ 	mem = NULL;
+@@ -1,3 +1,6 @@
+ 	p25_engine_end(&mem->eng);	// the provider calls nothing after its close
+ 	p25_engine_view(&mem->eng, &ev);
+ 	count(&ev);
++#if CONFIG_IMBE
++	p25VoiceEnd();	// the block may be lent to NXDN/YSF next: no voice pointer may survive into it
++#endif
+diff --git a/core/radio/radio_nxdn.c b/core/radio/radio_nxdn.c
+--- a/core/radio/radio_nxdn.c
++++ b/core/radio/radio_nxdn.c
+@@ -1,6 +1,8 @@
+ void radio_nxdn_init(void)
+ {
++	radio_nxdn_end();	// re-init must not orphan the engine in the shared block
+ 	set = defaults;
+ 	quick_mask = 0;
+ 	eng = NULL;
++	trunked = false;
+ }
+diff --git a/core/radio/radio_ysf.c b/core/radio/radio_ysf.c
+--- a/core/radio/radio_ysf.c
++++ b/core/radio/radio_ysf.c
+@@ -1,5 +1,6 @@
+ void radio_ysf_init(void)
+ {
++	radio_ysf_end();	// re-init must not orphan the engine or VW voice in the shared block
+ 	set = defaults;
+ 	quick_mask = 0;
+ 	eng = NULL;
