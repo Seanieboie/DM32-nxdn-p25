@@ -3,7 +3,9 @@ members 33-64 in RFKV key 0x1F00+list-1 (u16 list check + u16 contact numbers), 
 P25_LIST_BASE format (snap-channelmodes.js). Placement: prepare() tail after
 rfkv-tag-continuation.patch, before apply_color_patches() (rename-contact's codeplug.h/.c
 anchors are untouched by this patch). CODEPLUG_LIST_LEN 32->64, new CODEPLUG_LIST_BASE_LEN 32.
-Cards/About/Phase I RX-TX/Phase II receive-only/FM TSQL untouched: no UI, P25 or radio file here.
+Sean tree already has dec02 CODEPLUG_KEY_P25_LIST at the same 0x1F00 key/format; LIST_EXTRA is its alias.
+The dec02 radioCoreTest fake/setup use CODEPLUG_LIST_BASE_LEN so the 32-entry extra cannot overflow.
+Cards/About/Phase I RX-TX/Phase II receive-only/FM TSQL/AUTO VFO untouched: no UI or radio file here.
 
 diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
 index 19ff461..2f48c16 100644
@@ -146,14 +148,38 @@ diff --git a/core/codeplug/codeplug_kv.h b/core/codeplug/codeplug_kv.h
 index 78baf20..f5d72ed 100644
 --- a/core/codeplug/codeplug_kv.h
 +++ b/core/codeplug/codeplug_kv.h
-@@ -41,8 +41,10 @@
+@@ -41,10 +41,12 @@
  #define CODEPLUG_KEY_TLIST	0x1800u		// receive lists of call targets (0x1800-0x18FF)
  #define CODEPLUG_KEY_TRAFFIC	0x1900u		// traffic keys, each a system's (0x1900-0x1CFF)
  #define CODEPLUG_KEY_SCAN_ZONES 0x000Au	// multi-zone scan mode and bitmap of physical zone slots
  #define CODEPLUG_KEY_ZONE_PRIORITY 0x1E00u	// little-endian channel number, keyed by physical zone slot
  #define CODEPLUG_KEY_ZONE_TAG	0x1D00u		// reserved: per-zone mode records, 0x1D00 + zone (0x1D00-0x1DFF)
-+#define CODEPLUG_KEY_LIST_EXTRA	0x1F00u		// RX list members 33-64, key = base + list - 1 (0x1F00-0x1F4B):
+ 
+ #define CODEPLUG_KEY_P25_LIST 0x1F00u	// optional P25 members 33 through 64, one record per RX list
++#define CODEPLUG_KEY_LIST_EXTRA	0x1F00u		// same key/format as P25_LIST above, generalized to every RX list:
 +						// u16 list check, then u16 contact numbers (rx64-list.patch)
  
  // How a key's value is encoded (docs/spec/codeplug-settings.md 3.1): the encoding, never a width. A type is never
  // redefined, only grown by appending bytes
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -935,6 +935,6 @@ bool codeplug_listen_list(uint16_t index, listen_list_t *out)
+ 	if (index == 3) {
+ 		strcpy(out->name, "Extended");
+-		out->count = CODEPLUG_LIST_LEN;
++		out->count = CODEPLUG_LIST_BASE_LEN;
+ 		for (unsigned i = 0; i < out->count; i++)
+ 			out->contacts[i] = 1;
+ 		return true;
+@@ -8542,8 +8542,8 @@ static void test_p25_trunk(void)
+ 	// A 64-member list: only its last position references TG 9. A stale binding must not admit it.
+ 	uint8_t extra[66] = {0};
+ 	uint16_t check = codeplug_name_check("Extended");
+-	for (unsigned i = 0; i < CODEPLUG_LIST_LEN; i++) {
++	for (unsigned i = 0; i < CODEPLUG_LIST_BASE_LEN; i++) {
+ 		check = (uint16_t)(31u * check + 1u);
+-		extra[2 + 2*i] = i == CODEPLUG_LIST_LEN - 1 ? 3 : 1;
++		extra[2 + 2*i] = i == CODEPLUG_LIST_BASE_LEN - 1 ? 3 : 1;
+ 	}
+ 	extra[0] = (uint8_t)(check ^ 1u);
