@@ -45,7 +45,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -3055,39 +3055,65 @@ static void trunk_card_checks(void)
+@@ -3055,39 +3055,66 @@ static void trunk_card_checks(void)
  	// About in Mr513 (Sean, Dec 15, 2026: "Respoa" -- the text page's theme
  	// sync wrote the palette over About's scratch text at byte 200). The full
  	// Responsible line and the Maintainers below it must survive and scroll.
@@ -55,7 +55,8 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	// Exact layout (Sean, Dec 24, 2026), in order: Firmware:/Build:/Date:,
 +	// ----------------------, Fork version: MR513 V2.0, Responsible: Sean
 +	// WW4EOC, ----------------------, then RadioFoundry/Radio:/License:/
-+	// Maintainers:/Contributors:/FreeRTOS-Kernel: and every other existing
++	// Maintainers:/Contributors:/FreeRTOS-Kernel:/Spleen/DVSI tail; sim
++	// board name is "fake", so Radio: stands in for Radio: DM-32UV (CI #241)
 +	// line below the second divider. Stage-gated while scrolling; the
 +	// second divider is only accepted where Fork version: has scrolled
 +	// off (160x128, 14 rows: at 240x320 About nearly fits one screen and
@@ -76,11 +77,11 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +			"expect:shows=Fork_version:", "expect:shows=MR513_V2.0",
 +			"expect:shows=Responsible:", "expect:shows=Sean_WW4EOC",
 +			"expect:shows=---------------------- expect:hides=Fork_version:",
-+			"expect:shows=RadioFoundry", "expect:shows=DM-32UV",
++			"expect:shows=RadioFoundry", "expect:shows=Radio:",
 +			"expect:shows=License:", "expect:shows=Maintainers:",
 +			"expect:shows=Spencer", "expect:shows=Alan",
-+			"expect:shows=Lyra", "expect:shows=Contributors:",
-+			"expect:shows=FreeRTOS-Kernel:",
++			"expect:shows=Lyra", "expect:shows=Contributors:", "expect:shows=github.com/radiofoundry",
++			"expect:shows=FreeRTOS-Kernel:", "expect:shows=Spleen", "expect:shows=DVSI",
 +		};
 +		unsigned stage = 0;
 +		bool preset = false, old_version = false, long_divider = false;
