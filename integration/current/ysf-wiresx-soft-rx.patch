@@ -529,27 +529,21 @@ index 2f00b8e..55d807a 100644
  	view.ysf.wx_state = RADIO_WX_WAITING;
  	view.state = RS_TX;
  	view.tx_auto = true;
-@@ -3156,6 +3160,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
- 	view.battery_pct = 84;
- 	now_ms = 1000;
- #if CONFIG_YSF
+@@ -3159,1 +3159,4 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
++#if CONFIG_YSF
 +	memset(&wx_info, 0, sizeof(wx_info));
++#endif
  	wx_tx_due = wx_timeout_due = 0;
- #endif
- 	load_channel();
-@@ -4060,6 +4065,12 @@ static bool run_token(char *t, char *err, size_t len)
- 		return true;
- 	}
- #if CONFIG_YSF
+@@ -4063,1 +4063,9 @@ static bool run_token(char *t, char *err, size_t len)
++#if CONFIG_YSF
 +	if (strcmp(t, "wxpartial") == 0 && view.ysf.wx_state == RADIO_WX_WAITING) {
 +		wx_info.rx_kind = YSF_DT_DATA_FR + 1;
 +		wx_info.received = 1;
 +		wx_info.total = 4;
 +		return true;
 +	}
++#endif
  	if ((strcmp(t, "ysfrx") == 0 && arg != NULL) || strcmp(t, "ysfrxend") == 0) {
- 		if (arg != NULL) {
- 			view.state = RS_RX;
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 index 7f38c18..b43ca36 100644
 --- a/tests/host/uiFlowTest.c
