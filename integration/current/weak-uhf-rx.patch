@@ -6,6 +6,9 @@
 # Copyright header hunks dropped Dec 25 2026 (#203): Sean tree already
 # carries the lyra line in fd6818.c/.h and fd6818Test.c, so git apply
 # refused all three @@ -1,2 hunks as already applied.
+# Blank context lines restored Dec 25 2026 (#205): reduced-context
+# transcription dropped the blank line between functions in the
+# fd6818.c:141/156 and fd6818Test.c:873 hunks, so context never matched.
 # Board anchor adapted to Sean's weak-FM rf-setup-A calibration in
 # status() (fm-weak-squelch-calibration.patch); that calibration and
 # its thresholds are unchanged. See notes-fm-keys-weak.md.
@@ -24,8 +27,9 @@ diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
  	dev->state = 0;
 +	dev->weak_rx_saved = 0;
  	dev->r24 = 0;
-@@ -141,4 +141,15 @@
+@@ -141,5 +141,16 @@
  }
+ 
 +static void restore_rx_gain(fd6818_t *dev)
 +{
 +	if (dev->weak_rx_saved != 0) {
@@ -40,9 +44,10 @@ diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
 +	if (reg == FD6818_REG_STATE && val != FD6818_STATE_RX)
 +		restore_rx_gain(dev);
  	rfbus_write(dev->bus, reg, val);
-@@ -156,3 +156,26 @@
+@@ -156,4 +156,27 @@
  	return rfbus_read(dev->bus, reg);
  }
+ 
 +// Experimental thresholds. Leave room for the gain change between switching points.
 +// Only change the known FM/digital gain words. Leave the other AGC entries, RSSI calibration
 +// and the demodulator alone. The gain table is not a sensitivity measurement in this band.
@@ -94,9 +99,10 @@ diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
 diff --git a/tests/host/fd6818Test.c b/tests/host/fd6818Test.c
 --- a/tests/host/fd6818Test.c
 +++ b/tests/host/fd6818Test.c
-@@ -873,5 +873,79 @@
+@@ -873,6 +873,80 @@
  	CHECK(chip.protocol_errors == 0);
  }
+ 
 +static void check_weak_rx(const fd6818_variant_t *v, uint16_t normal, uint16_t raised)
 +{
 +	fd6818_t dev;

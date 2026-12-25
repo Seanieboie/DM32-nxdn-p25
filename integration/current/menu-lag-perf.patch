@@ -73,8 +73,9 @@ diff --git a/core/ui/ui.c b/core/ui/ui.c
 diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
 --- a/drivers/rf/fd6818/fd6818.c
 +++ b/drivers/rf/fd6818/fd6818.c
-@@ -141,8 +141,14 @@
+@@ -141,9 +141,15 @@
  }
+ 
 +// Menu-lag fix (Dec 24, 2026): polls that cannot raise the gain (PLL unlocked or an
 +// unknown gain word) used to re-read the RF bus on every ~25 ms status poll, in the
 +// radio task, for as long as a weak 600-900 MHz channel stayed up. Probe at most
