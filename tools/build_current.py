@@ -559,7 +559,7 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=
 	# Sean mic 1-20 byte/menu/CPS fields unchanged (M17/D-STAR AGC-on bypass manual).
 	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES + BATCH2_POST_COLOR_PATCHES + \
 		(DSTAR_BATCH1_PATCHES + ('voice-mic-agc.patch',) if dstar else ()) + \
-		(('ram-reclaim.patch',) if phase2 else ()) + ('ui-stack.patch', 'nxdn-state-idle-fix.patch')
+		(('ram-reclaim.patch',) if phase2 else ()) + ('shared-engine-voice-end.patch', 'ui-stack.patch', 'nxdn-state-idle-fix.patch')
 	stamp = '\n'.join(
 		'%s %s' % (name, hashlib.sha256((PATCH_DIR / name).read_bytes()).hexdigest())
 		for name in names) + '\n'
