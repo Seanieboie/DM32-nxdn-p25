@@ -514,14 +514,6 @@ diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 index 2f00b8e..55d807a 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -34,6 +34,7 @@
- //   airdst:<name>       the contact name the radio found for the P25 or NXDN call's talk group or unit (_ = space;
- //                       no name: none stored)
- //   ysfrx:<call> / ysfrxend   start / end a YSF reception with a decoded source call sign
-+//   wxpartial         simulate one of four WIRES-X message frames
- //   ysfdt:<dt>         configure the TX data type of the simulated YSF view
- //   chkind:<n>,p25|nxdn|ysf|dstar|m17 sets the kind of stored channel n (as enabled in the build)
- //   p25t:<state>[,<tg>,<cc_hz>,<voice_hz>,<hex_nac>] a P25 trunk follower in state
 @@ -2443,11 +2444,14 @@ bool ui_svc_air_target(uint32_t id)
  
  #if CONFIG_YSF
