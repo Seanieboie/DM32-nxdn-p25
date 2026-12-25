@@ -631,3 +631,67 @@ diff --git a/core/dstar/dstar_codeplug.h b/core/dstar/dstar_codeplug.h
 +	suffix[n < 0 ? 0 : n > (int)DSTAR_SUFFIX_CHARS ? DSTAR_SUFFIX_CHARS : (unsigned)n] = '\0';
 +}
  
+diff --git a/core/dstar/dv_stream.h b/core/dstar/dv_stream.h
+--- a/core/dstar/dv_stream.h
++++ b/core/dstar/dv_stream.h
+@@ -40,3 +40,4 @@
+ 	void (*message)(const char text[DSTAR_MESSAGE_CHARS + 1], void *ctx);
+ 	void (*data)(const uint8_t *line, unsigned length, void *ctx);
++	void (*late_header)(const dstar_header_t *header, void *ctx); // repeated slow-data header after late entry
+ } dstar_stream_ops_t;
+@@ -66,3 +67,5 @@
+ 	uint8_t data[DSTAR_SLOW_LINE_BYTES];
+ 	uint8_t frame[DSTAR_HEADER_AIR_BYTES];
++	uint16_t header_mask;
++	uint8_t header_raw[DSTAR_HEADER_WITH_FCS];
+ } dstar_stream_t;
+diff --git a/core/dstar/dv_stream.c b/core/dstar/dv_stream.c
+--- a/core/dstar/dv_stream.c
++++ b/core/dstar/dv_stream.c
+@@ -115,4 +115,5 @@
+ 	r->late = h == NULL;
+ 	r->message_mask = 0;
++	r->header_mask = 0;
+ 	r->data_used = 0;
+ 	r->data_discard = false;
+@@ -197,3 +198,4 @@
+ 	unsigned sequence = r->since_sync / DSTAR_FRAME_BITS;
+-	if ((!r->ops.message && !r->ops.data) || sequence == 0 || sequence >= DSTAR_SUPERFRAME_FRAMES)
++	if ((!r->ops.message && !r->ops.data && !(r->late && r->ops.late_header)) ||
++	    sequence == 0 || sequence >= DSTAR_SUPERFRAME_FRAMES)
+ 		return;
+@@ -245,5 +247,34 @@
+ 		return;
+ 	}
+ 
++	// JARL 6.4: the repeated header arrives as 0x50|count five-byte fragments.
++	if ((type & 0xF0u) == 0x50u) {
++		unsigned count = type & 15u;
++		unsigned slot = (sequence - 1u) / 2u;
++		unsigned offset = slot * 5u;
++		if (!r->late || !r->ops.late_header || offset >= DSTAR_HEADER_WITH_FCS)
++			return;
++		unsigned want = DSTAR_HEADER_WITH_FCS - offset;
++		if (want > 5)
++			want = 5;
++		if (count != want)
++			return;
++		memcpy(r->header_raw + offset, r->slow_first + 1, count < 2 ? count : 2);
++		if (count > 2)
++			memcpy(r->header_raw + offset + 2, slow, count - 2);
++		r->header_mask |= 1u << slot;
++		if (r->header_mask == 0x1FFu) {
++			uint16_t fcs = r->header_raw[DSTAR_HEADER_BYTES] |
++			    ((uint16_t)r->header_raw[DSTAR_HEADER_BYTES + 1] << 8);
++			r->header_mask = 0;
++			if (dstar_fcs(r->header_raw, DSTAR_HEADER_BYTES) == fcs &&
++			    !(r->header_raw[0] & 0x80u)) {
++				r->late = false;
++				r->ops.late_header((const dstar_header_t *)r->header_raw, r->ctx);
++			}
++		}
++		return;
++	}
++
+ 	if (!r->ops.message || type < 0x40 || type > 0x43)
+ 		return;
