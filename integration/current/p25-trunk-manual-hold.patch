@@ -153,9 +153,7 @@ index 33ded35..178a613 100644
 +
  // The signal strength also counts on digital modes, whose noise reading can stay high on a burst. Only use it
  // after the settle: a reading right after a retune can belong to the previous frequency (gotchas 17.3–17.4).
-@@ -6203,5 +6213,6 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
- }
- #endif
+@@ -6203,3 +6213,4 @@ static void scan_service(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 -	scan_pause(sc, sm->view.monitor, now_ms);
 +	// Keep the zone scan and its skip list alive while the trunk follower retunes for replies.
 +	scan_pause(sc, sm->view.monitor || scan_group_held(sm), now_ms);
@@ -216,9 +214,8 @@ diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 index 16318a6..da7f0f2 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -1464,5 +1464,19 @@ bool ui_home_key(const input_event_t *ev)
+@@ -1464,4 +1464,18 @@ bool ui_home_key(const input_event_t *ev)
  	}
- 
  	if (d >= 0 && ev->gesture == GESTURE_LONG && !view->vfo) {
 +#if CONFIG_P25_TRUNK
 +		if (d == 9 && !view->hotspot && view->ch.mode == RADIO_MODE_P25 &&

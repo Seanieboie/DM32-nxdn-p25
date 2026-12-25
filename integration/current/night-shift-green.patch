@@ -325,7 +325,7 @@ diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTe
 +	CHECK(dl_set_clamp(theme, 2) == 0 && dl_set_clamp(theme, 4) == 0 && dl_set_clamp(theme, 99) == 5 &&
 +		      dl_set_clamp(theme, -1) == 0 && dl_set_clamp(theme, 1) == 1 && dl_set_clamp(theme, 3) == 3 &&
 +		      dl_set_clamp(theme, 5) == 5,
- 		      "theme clamp");
+ 	      "theme clamp");
 diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
 --- a/docs/spec/debuglink.md
 +++ b/docs/spec/debuglink.md
