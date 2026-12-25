@@ -2,7 +2,7 @@ diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
 index fbe72ca..a9dc9a9 100644
 --- a/boards/dm32/radio_dm32.c
 +++ b/boards/dm32/radio_dm32.c
-@@ -1166,7 +1166,7 @@ const hal_radio_t dm32_radio = {
+@@ -1166,6 +1166,6 @@ const hal_radio_t dm32_radio = {
  	.status = status,
  	.audio = audio,
  #if CONFIG_DSTAR
@@ -10,7 +10,6 @@ index fbe72ca..a9dc9a9 100644
 +	.dstar_mic_preamp_q8 = 8192u,	// D-STAR only, +30 dB before the per-block peak limiter
  #endif
  	.volume = NULL,
- 	.fm_squelch_l1_margin = 2,	// loosen level 1 within the close hysteresis
 diff --git a/core/dstar/ambe2400.c b/core/dstar/ambe2400.c
 index b6a5bb0..b36763b 100644
 --- a/core/dstar/ambe2400.c

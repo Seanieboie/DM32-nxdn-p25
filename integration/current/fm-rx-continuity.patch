@@ -1,18 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 lyra XE1POC (changes)
-# Adapted for Sean's fork (batch2): upstream fm-rx-continuity at 055fd172.
-# Sean's FM TSQL silent tail (fm-tsql.patch, applied earlier in prepare)
-# is preserved: its forced close_count = close_polls()-1 makes the new
-# 2-poll minimum complete on the same poll, so tone+carrier loss still
-# mutes in 1 poll and tone loss on a strong carrier in 2 polls. Monitor,
-# broadcast, dual peek, APRS hold and open squelch stay exempt (see
-# notes-fm-keys-weak.md). Test insertion moved after test_fm_tsql_tail.
-diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
---- a/boards/dm32/radio_dm32.c
-+++ b/boards/dm32/radio_dm32.c
-@@ -1172,1 +1172,2 @@
- 	.fm_squelch_l1_margin = 2,	// loosen level 1 within the close hysteresis
-+	.fm_squelch_min_close_polls = 2,	// an isolated FD6818 noise spike must not cut received FM voice
+# Adapted for Sean's fork (batch2, re-anchored Dec 25 2026 after #200):
+# upstream fm-rx-continuity at 055fd172. Sean's tree has no
+# fm_squelch_l1_margin / fm_squelch_min_close_polls board fields (level-1
+# margin is fm_squelch_open_margin in core), and the docs/hal/board/
+# radioFeaturesTest 1-line anchors do not exist in his snapshot, so those
+# hunks are dropped and the 2-poll minimum is hardcoded for ordinary FM
+# (DM32 board value upstream). Sean's FM TSQL silent tail is preserved:
+# fm-tsql forced close_count = close_polls()-1 makes the 2-poll minimum
+# complete on the same poll. Monitor, broadcast, dual peek, APRS hold and
+# open squelch stay exempt. AUTO mode is not RADIO_MODE_FM, unchanged.
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
@@ -27,55 +24,21 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +	    now_ms - sc->tuned_ms < dwell || now_ms - sc->phase_ms < dwell) {
  		return false;
  	}
-@@ -13068,1 +13068,4 @@
- 	bool holds = !sm->view.am_unavailable && (listening || (sm->view.tone_ok && (sq == 0 || st.noise < close_below)));
+@@ -12499,1 +12499,5 @@
+ 	unsigned close_below = threshold + RADIO_SQL_HYST_DB;
++	// FM continuity (upstream 055fd172, adapted): ordinary FM needs two
++	// consecutive failed hold samples before closing, fast close included.
 +	uint8_t close_after = close_polls();
-+	uint8_t min_close = sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am && !sm->view.bcast ?
-+		board.radio->fm_squelch_min_close_polls : 0;
++	uint8_t min_close = sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am && !sm->view.bcast ? 2 : 0;
 @@ -13085,2 +13085,2 @@
 -	} else if (++sm->close_count >= close_polls() || (sq != 0 && close_polls() == RADIO_SQL_CLOSE_POLLS &&
 -		   st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB)) {
 +	} else if (++sm->close_count >= min_close && (sm->close_count >= close_after ||
 +		   (sq != 0 && close_after == RADIO_SQL_CLOSE_POLLS && st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB))) {
-diff --git a/docs/spec/hardware-dm32.md b/docs/spec/hardware-dm32.md
---- a/docs/spec/hardware-dm32.md
-+++ b/docs/spec/hardware-dm32.md
-@@ -784,1 +784,7 @@
- rules.
-+
-+Normal FM requires two consecutive failed hold samples before closing, including the fast-close path. With the
-+25 ms poll period, a single noise spike no longer interrupts voice; sustained carrier loss still closes after two
-+polls. The opening thresholds and noise scale are unchanged. Host regression tests cover both RF bands and every
-+nonzero squelch level; confirmation on the radio is still needed. Sean's TSQL tail is unchanged: tone and carrier
-+lost together still mute in one poll, tone lost on a strong carrier in two.
-diff --git a/docs/spec/radio-features.md b/docs/spec/radio-features.md
---- a/docs/spec/radio-features.md
-+++ b/docs/spec/radio-features.md
-@@ -392,1 +392,7 @@
- stay the same. Carrier detection for scan and busy-channel lockout uses the adjusted opening line at that level.
-+
-+A board's `fm_squelch_min_close_polls` sets a minimum consecutive failed hold count for ordinary FM, including
-+fast close. Zero keeps the default timing. A value of 2 rejects an isolated noise spike without extending the
-+ordinary two-poll close. A valid holding sample resets the count. AM and broadcast FM do not use this minimum.
-+An FM reply in dual watch whose squelch has opened takes the normal receive hold before the next look at the
-+other channel can start; always-open squelch still requires a carrier for that hold.
-diff --git a/hal/hal_radio.h b/hal/hal_radio.h
---- a/hal/hal_radio.h
-+++ b/hal/hal_radio.h
-@@ -1,2 +1,3 @@
- // SPDX-License-Identifier: MIT
- // Copyright (c) 2026 The RadioFoundry Authors
-+// Copyright (c) 2026 lyra XE1POC (changes)
-@@ -52,2 +52,5 @@
- 	// Extra noise units allowed to open FM at squelch 1. Must be less than the core's close hysteresis.
- 	uint8_t fm_squelch_l1_margin;
-+	// Minimum consecutive failed FM hold samples, including fast close. Zero keeps the core's timing.
-+	// Applies to ordinary FM only, not AM or broadcast FM.
-+	uint8_t fm_squelch_min_close_polls;
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
-@@ -1530,3 +1530,66 @@
+@@ -1530,3 +1530,62 @@
  	setup_codeplug();
  }
 +// FM continuity (upstream 055fd172): one noise spike must not cut FM voice
@@ -85,8 +48,6 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +static void test_fm_squelch_noise_spikes(void)
 +{
 +	static const uint32_t frequencies[] = { 146520000u, 446000000u };
-+	fake_radio.fm_squelch_l1_margin = 2;
-+	fake_radio.fm_squelch_min_close_polls = 2;
 +	for (unsigned band = 0; band < sizeof(frequencies) / sizeof(frequencies[0]); band++) {
 +		for (uint8_t level = 1; level <= RADIO_SQUELCH_MAX; level++) {
 +			setup_codeplug();
@@ -137,8 +98,6 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +	CHECK(sm.view.state == RS_IDLE && sm.view.monitor && hw.audio);
 +	req(RREQ_MONITOR, 0);
 +	CHECK(!hw.audio);
-+	fake_radio.fm_squelch_l1_margin = 0;
-+	fake_radio.fm_squelch_min_close_polls = 0;
 +	setup_codeplug();
 +}
  static void test_tx(void)
@@ -146,94 +105,8 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
  	test_fm_tsql_tail();
 +	test_fm_squelch_noise_spikes();
  	test_channel_squelch();
-@@ -14837,1 +14837,6 @@
-+	// The FM board minimum must preserve tone gating (Sean TSQL tail) and DMR RX.
-+	fake_radio.fm_squelch_min_close_polls = 2;
+@@ -14837,1 +14837,4 @@
++	// The FM minimum must preserve tone gating (Sean TSQL tail) and DMR RX.
 +	test_tone_squelch();
 +	test_dmr_rx();
-+	fake_radio.fm_squelch_min_close_polls = 0;
  	test_dmr_channel_change_view();
-diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
---- a/tests/host/radioFeaturesTest.c
-+++ b/tests/host/radioFeaturesTest.c
-@@ -3025,2 +3025,75 @@
- 	CHECK(sm.set.dual_delay_ms == RADIO_DUAL_DELAY_MS);
- }
-+// A reply which opens just before a look holds the receiver before that look can retune it.
-+static void test_dual_fm_reply_before_peek(void)
-+{
-+	for (uint8_t revisit = 0; revisit < 2; revisit++) {
-+		start();
-+		add(8, "Far", 445900000, RADIO_MODE_FM);
-+		memset(&zone2, 0, sizeof(zone2));
-+		strcpy(zone2.name, "Far zone");
-+		zone2.count = 1;
-+		zone2.channels[0] = 8;
-+		nzones = 2;
-+		const radio_dual_ref_t home = { false, 0, 0 }, far = { false, 1, 0 };
-+		dual(home, far, 0);
-+		CHECK(far_call(far));
-+		if (revisit) {
-+			CHECK(wait_on(home, 500));
-+			CHECK(wait_on(far, 500));
-+		}
-+		bool edge = false;
-+		for (uint32_t elapsed = 0; elapsed < 500; elapsed += RADIO_POLL_MS) {
-+			uint32_t tuned_age = now - sm.scan.tuned_ms, phase_age = now - sm.scan.phase_ms;
-+			uint32_t age = tuned_age < phase_age ? tuned_age : phase_age;
-+			edge = on_ref(far) && !sm.dual_peek && sm.scan.phase == SCAN_PH_RESUME &&
-+			       age + 2u * RADIO_POLL_MS == sm.scan.cfg.dwell_ms;
-+			if (edge)
-+				break;
-+			run(RADIO_POLL_MS);
-+		}
-+		CHECK(edge);
-+		signal_on(0, 445900000, 30, no_tone);
-+		run(RADIO_POLL_MS);
-+		CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio);
-+		int rx_calls = hw.rx_calls;
-+		for (uint32_t elapsed = 0; elapsed < 500; elapsed += RADIO_POLL_MS) {
-+			run(RADIO_POLL_MS);
-+			CHECK(on_ref(far) && sm.view.state == RS_RX && hw.audio && !sm.dual_peek);
-+		}
-+		CHECK(hw.rx_calls == rx_calls && sm.scan.phase == SCAN_PH_HOLD);
-+		hw.sig[0].hz = 0;
-+		CHECK(wait_on(home, 500));
-+		dual_stop();
-+	}
-+}
-+// Always-open FM plays noise without a carrier; only a real reply prevents the scheduled look.
-+static void test_dual_fm_open_squelch_reply_wait(void)
-+{
-+	const radio_dual_ref_t home = { false, 0, 0 }, other = { false, 0, 4 };
-+	for (uint8_t carrier = 0; carrier < 2; carrier++) {
-+		start();
-+		dual(home, other, 0);
-+		req(RREQ_SQUELCH, -RADIO_SQUELCH_MAX);
-+		CHECK(on_ref(home) && sm.view.squelch == 0);
-+		req(RREQ_PTT, 1);
-+		run(300);
-+		CHECK(sm.view.state == RS_TX);
-+		req(RREQ_PTT, 0);
-+		if (carrier)
-+			signal_on(0, 146520000, 30, no_tone);
-+		run(RADIO_POLL_MS);
-+		CHECK(on_ref(home) && sm.view.squelch == 0 && sm.view.state == RS_RX && hw.audio);
-+		if (carrier) {
-+			int rx_calls = hw.rx_calls;
-+			run(500);
-+			CHECK(on_ref(home) && hw.audio && sm.scan.phase == SCAN_PH_HOLD && !sm.dual_peek);
-+			CHECK(hw.rx_calls == rx_calls);
-+		} else {
-+			CHECK(wait_on(other, 500));
-+			CHECK(sm.dual_peek && sm.scan.phase == SCAN_PH_RESUME);
-+			CHECK(wait_on(home, 500) && sm.view.squelch == 0);
-+		}
-+		dual_stop();
-+	}
-+}
-@@ -5641,2 +5641,4 @@
- 	test_dual_dmr_call_during_peek();
-+	test_dual_fm_reply_before_peek();
-+	test_dual_fm_open_squelch_reply_wait();
- 	test_dual_requests();
