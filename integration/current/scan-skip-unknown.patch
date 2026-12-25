@@ -4,7 +4,7 @@ diff --git a/core/radio/monitor_cw.h b/core/radio/monitor_cw.h
 @@ -7,7 +7,7 @@
  #include <stddef.h>
  /* Hardware-independent prototype. The radio task must own tuning and inhibit TX. */
- enum mc_mode { MC_UNKNOWN, MC_FM, MC_DMR, MC_P25, MC_NXDN48, MC_NXDN96, MC_YSF, MC_M17, MC_DSTAR, MC_CW };
+ enum mc_mode { MC_UNKNOWN, MC_FM, MC_DMR, MC_P25, MC_NXDN48, MC_NXDN96, MC_YSF, MC_M17, MC_DSTAR, MC_CW, MC_DPMR };
 -enum mc_filter { MC_ANALOG=1, MC_DIGITAL=2, MC_BOTH=3, MC_MORSE=4 };
 +enum mc_filter { MC_ANALOG=1, MC_DIGITAL=2, MC_BOTH=3, MC_MORSE=4, MC_SKIP_UNKNOWN=16 };
  enum mc_action { MC_IDLE, MC_TUNE, MC_PROBE, MC_FOUND, MC_STOP };

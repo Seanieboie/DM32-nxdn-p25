@@ -10,7 +10,7 @@ index bdcf6db..673f827 100644
 +struct mc_sample { uint32_t tune_id; int16_t rssi; uint8_t evidence; bool valid, carrier; };
  typedef bool (*mc_allowed)(uint32_t hz, void *ctx);
  static inline bool mc_match(const struct mc_cfg *c, unsigned m) {
-     if (m == MC_UNKNOWN || m > MC_CW || !(c->enabled & (1u << m))) return false;
+     if (m == MC_UNKNOWN || m > MC_DPMR || !(c->enabled & (1u << m))) return false;
 @@ -78,20 +78,25 @@ static inline enum mc_action mc_poll(struct mc_scan *s, uint32_t now, struct mc_
      if (s->state==MC_OFF || s->state==MC_HELD || s->state==MC_PAUSED) return MC_IDLE;
      if (s->state==MC_SETTLE) {
