@@ -5,7 +5,12 @@ rfkv-tag-continuation.patch, before apply_color_patches() (rename-contact's code
 anchors are untouched by this patch). CODEPLUG_LIST_LEN 32->64, new CODEPLUG_LIST_BASE_LEN 32.
 Sean tree already has dec02 CODEPLUG_KEY_P25_LIST at the same 0x1F00 key/format; LIST_EXTRA is its alias.
 The dec02 radioCoreTest fake/setup use CODEPLUG_LIST_BASE_LEN so the 32-entry extra cannot overflow.
-Cards/About/Phase I RX-TX/Phase II receive-only/FM TSQL/AUTO VFO untouched: no UI or radio file here.
+Cards/About/Phase I RX-TX/Phase II receive-only/FM TSQL/AUTO VFO untouched.
+#230: dec02 trunk_groups read the extra key only when list.count ==
+CODEPLUG_LIST_LEN; with LIST_LEN now 64 a base-only 32 list (host fake, or a
+reader that has not merged extras) never loaded members 33-64, so TG 9 in
+the extra was not followed. Gate on CODEPLUG_LIST_BASE_LEN: a real merged
+64 list folds/adds all 64 in the loop and does not re-read the extra.
 
 diff --git a/core/codeplug/codeplug.c b/core/codeplug/codeplug.c
 index 19ff461..2f48c16 100644
@@ -183,3 +188,11 @@ diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 +		extra[2 + 2*i] = i == CODEPLUG_LIST_BASE_LEN - 1 ? 3 : 1;
  	}
  	extra[0] = (uint8_t)(check ^ 1u);
+diff --git a/core/radio/radio_p25.c b/core/radio/radio_p25.c
+--- a/core/radio/radio_p25.c
++++ b/core/radio/radio_p25.c
+@@ -413,3 +413,3 @@ static uint8_t trunk_groups(uint16_t index, uint16_t groups[P25_GROUPS_MAX])
+ 	}
+-	if (list.count == CODEPLUG_LIST_LEN) {
++	if (list.count == CODEPLUG_LIST_BASE_LEN) {
+ 		uint8_t extra[2 + CODEPLUG_LIST_LEN * 2];

@@ -14,39 +14,47 @@
 # runs while an air engine runs, so a key refused with no engine (the NXDN
 # rejected-TX test) never got that tick; ptt_release now ends an air-mode
 # denial at release itself (denied display while PTT held unchanged).
+# #230: abort can land in AIR_TX_DONE with the header still queued; clearing
+# air_tx alone blocked the DONE cleanup (tx_clear), leaving tx DONE/qn queued
+# and the next key dead (P25 denied test). Clear a DONE abort at once and
+# keep air_tx only while the provider is still ending.
 # No NXDN/AUTO/Phase/RAM change.
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -11386,6 +11386,7 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+@@ -11386,6 +11386,9 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
  	bool primed = o->tx_prepare();
  	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
  	if (!primed) {
  		o->tx_abort();
-+		sm->air_tx = false;	// refused: no AIR_TX_DONE will follow an abort
++		if (o->tx_state() == AIR_TX_DONE)
++			o->tx_clear();	// abort finished it: clear now, no DONE tick will follow
++		sm->air_tx = o->tx_state() != AIR_TX_IDLE;
  		deny(sm, TXDENY_REFUSED);
  		return;
-@@ -11414,5 +11415,6 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+@@ -11414,5 +11417,8 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
  	outputs(sm);
  	if (!key_air_tx(sm, hz, &none)) {
  		o->tx_abort();
-+		sm->air_tx = false;	// refused (e.g. AUTO receive-only): no AIR_TX_DONE will follow
++		if (o->tx_state() == AIR_TX_DONE)
++			o->tx_clear();	// abort finished it: clear now, no DONE tick will follow
++		sm->air_tx = o->tx_state() != AIR_TX_IDLE;
  		deny(sm, board_refusal());
  		return;
-@@ -11665,4 +11667,4 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
+@@ -11665,4 +11671,4 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 -	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
 +	if (sm->air_tx && (o->tx_state() == AIR_TX_DONE || o->tx_state() == AIR_TX_IDLE)) {
  #if CONFIG_P25_TRUNK
  		bool failed = sm->view.ch.mode == RADIO_MODE_P25 && radio_p25_tdma_failed();
  #endif
-@@ -11692,3 +11694,6 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
+@@ -11692,3 +11698,6 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
 +	if (sm->view.state == RS_TX_DENIED && !sm->ptt && !sm->air_tx) {
 +		fm_tx_end(sm, true, now_ms);	// refused key, PTT up: back to idle, speaker off
 +	}
  	if (sm->air_tx || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED) {
  		return;
  	}
-@@ -12060,5 +12066,9 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
+@@ -12060,5 +12070,9 @@ static void ptt_release(radio_sm_t *sm, bool roger, uint32_t now_ms)
  #if CONFIG_AIR
 +	if (air_mode(sm->view.ch.mode) && sm->view.state == RS_TX_DENIED && !sm->air_tx) {
 +		fm_tx_end(sm, true, now_ms);	// refused key ends at release, even with no engine for air_tick
