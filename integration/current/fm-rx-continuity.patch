@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (c) 2026 lyra XE1POC (changes)
-# Adapted for Sean's fork (batch2, re-anchored Dec 25 2026 after #200/#201):
+# Adapted for Sean's fork (batch2, re-anchored Dec 25 2026 after #200-#202):
+# close-logic continuation is 3 tabs in Sean tree (issue82 form), not 2,
+# and the hunk needs context: zero-context does not apply plain --binary;
 # close_after/min_close insert before fm-tsql's proven listening line;
 # a 1-line preceding-context-only insertion hunk does not apply in git.
 # upstream fm-rx-continuity at 055fd172. Sean's tree has no
@@ -32,11 +34,13 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +	uint8_t close_after = close_polls();
 +	uint8_t min_close = sm->view.ch.mode == RADIO_MODE_FM && !sm->view.am && !sm->view.bcast ? 2 : 0;
  	bool listening = bcast_listening(sm);
-@@ -13085,2 +13085,2 @@
+@@ -13084,4 +13084,4 @@
+ 		sm->close_count = 0;
 -	} else if (++sm->close_count >= close_polls() || (sq != 0 && close_polls() == RADIO_SQL_CLOSE_POLLS &&
--		   st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB)) {
+-			   st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB)) {
 +	} else if (++sm->close_count >= min_close && (sm->close_count >= close_after ||
-+		   (sq != 0 && close_after == RADIO_SQL_CLOSE_POLLS && st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB))) {
++			   (sq != 0 && close_after == RADIO_SQL_CLOSE_POLLS && st.noise >= close_below + RADIO_SQL_FAST_CLOSE_DB))) {
+ 		bool was_rx = sm->view.state == RS_RX;
 diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
 --- a/tests/host/radioCoreTest.c
 +++ b/tests/host/radioCoreTest.c
