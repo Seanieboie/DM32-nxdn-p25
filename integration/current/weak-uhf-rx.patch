@@ -3,6 +3,9 @@
 # restores the saved gain word outside it, so VHF, 446 and GMRS 462 are
 # neutral (host checks added below). It does nothing for GMRS/ham UHF;
 # the benefit, if any, is 700/800 MHz trunk RX. A/B on radio required.
+# Copyright header hunks dropped Dec 25 2026 (#203): Sean tree already
+# carries the lyra line in fd6818.c/.h and fd6818Test.c, so git apply
+# refused all three @@ -1,2 hunks as already applied.
 # Board anchor adapted to Sean's weak-FM rf-setup-A calibration in
 # status() (fm-weak-squelch-calibration.patch); that calibration and
 # its thresholds are unchanged. See notes-fm-keys-weak.md.
@@ -17,10 +20,6 @@ diff --git a/boards/dm32/radio_dm32.c b/boards/dm32/radio_dm32.c
 diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
 --- a/drivers/rf/fd6818/fd6818.c
 +++ b/drivers/rf/fd6818/fd6818.c
-@@ -1,2 +1,3 @@
- // SPDX-License-Identifier: MIT
- // Copyright (c) 2026 The RadioFoundry Authors
-+// Copyright (c) 2026 lyra XE1POC (changes)
 @@ -129,2 +129,3 @@
  	dev->state = 0;
 +	dev->weak_rx_saved = 0;
@@ -82,10 +81,6 @@ diff --git a/drivers/rf/fd6818/fd6818.c b/drivers/rf/fd6818/fd6818.c
 diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
 --- a/drivers/rf/fd6818/fd6818.h
 +++ b/drivers/rf/fd6818/fd6818.h
-@@ -1,2 +1,3 @@
- // SPDX-License-Identifier: MIT
- // Copyright (c) 2026 The RadioFoundry Authors
-+// Copyright (c) 2026 lyra XE1POC (changes)
 @@ -73,2 +73,3 @@
  	uint16_t state;		// last 0x30 value
 +	uint16_t weak_rx_saved;	// original 0x13 during the high-band receive trial, zero otherwise
@@ -99,10 +94,6 @@ diff --git a/drivers/rf/fd6818/fd6818.h b/drivers/rf/fd6818/fd6818.h
 diff --git a/tests/host/fd6818Test.c b/tests/host/fd6818Test.c
 --- a/tests/host/fd6818Test.c
 +++ b/tests/host/fd6818Test.c
-@@ -1,2 +1,3 @@
- // SPDX-License-Identifier: MIT
- // Copyright (c) 2026 The RadioFoundry Authors
-+// Copyright (c) 2026 lyra XE1POC (changes)
 @@ -873,5 +873,79 @@
  	CHECK(chip.protocol_errors == 0);
  }

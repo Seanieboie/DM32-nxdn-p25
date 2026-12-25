@@ -111,9 +111,11 @@ diff --git a/core/settings/settings.h b/core/settings/settings.h
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
-@@ -620,1 +620,1 @@
--	UI_SET_MIC_AGC,	// the vocoder's mic AGC on DMR TX (accent bits 6-7); while on, mic gain is step 10 and dimmed
-+	UI_SET_MIC_AGC,	// Mic AGC (accent bit 7): DMR vocoder + M17/D-STAR software; mic gain step 10, dimmed
+@@ -619,3 +619,3 @@
+ 	UI_SET_NOISE_REDUCTION,	// the vocoder's mic noise reduction on DMR TX (Settings > Talk & listen; accent bits 6-7)
+-	UI_SET_MIC_AGC,		// the vocoder's mic AGC on DMR TX (accent bits 6-7); while on, mic gain is step 10 and dimmed
++	UI_SET_MIC_AGC,		// Mic AGC (accent bit 7): DMR vocoder + M17/D-STAR software; mic gain step 10, dimmed
+ 	UI_SET_SFR_RX,		// what an SFR user channel hears, dmr_sfr_rx_t (Settings > Talk, CONFIG_SFR; radio_settings_t.sfr_rx)
 diff --git a/core/radio/mic_gain.c b/core/radio/mic_gain.c
 --- a/core/radio/mic_gain.c
 +++ b/core/radio/mic_gain.c

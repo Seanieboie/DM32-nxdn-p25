@@ -134,7 +134,8 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
  			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
  		return NULL;
  	}
-@@ -10090,3 +10090,7 @@ static const char *set_why_not(const set_item_t *s)
+@@ -10089,5 +10089,9 @@ static const char *set_why_not(const set_item_t *s)
+ 	case UI_SET_HOME_TEXT_COLOR:
 -		if ((s->id == UI_SET_ACCENT || s->id == UI_SET_HOME_TEXT_COLOR) &&
 -		    ui_svc_setting_get(UI_SET_THEME) == UI_THEME_NIGHT)
 -			return TR(SET_WHY_NIGHT_RED_ONLY, "Night theme: red only");
@@ -145,6 +146,7 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +			if (theme == UI_THEME_NIGHT_GREEN)
 +				return TR(SET_WHY_NIGHT_GREEN_ONLY, "Night theme uses green");
 +		}
+ #if CONFIG_UI_BUBBLES
 @@ -10138,5 +10138,7 @@ static const char *set_why_not(const set_item_t *s)
  	case UI_SET_MR_ACCENT: {
  		// Card rows: Night overrides every card/Bubble style. Density and
@@ -214,10 +216,13 @@ diff --git a/core/debuglink/dl_settings.h b/core/debuglink/dl_settings.h
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -4542,1 +4542,2 @@
+@@ -4541,4 +4541,5 @@
+ 
 -const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "reserved_2", "night", "reserved_4" };	// ui_theme_set's order; 2/4 deleted, read as dark
 +const char *const sim_themes[SIM_THEME_COUNT] = { "dark", "light", "reserved_2", "night", "reserved_4",
 +	"night_green" };	// ui_theme_set's order; 2/4 deleted, read as dark
+ 
+ int sim_theme_find(const char *name)
 diff --git a/tests/host/sim/ui_sim.h b/tests/host/sim/ui_sim.h
 --- a/tests/host/sim/ui_sim.h
 +++ b/tests/host/sim/ui_sim.h
@@ -304,9 +309,11 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTest.c
 --- a/tests/host/debuglinkSettingsTest.c
 +++ b/tests/host/debuglinkSettingsTest.c
-@@ -708,1 +708,1 @@
+@@ -707,3 +707,3 @@
+ 	{ DL_SET_F_VISUAL_STYLE, 0, 29, DL_SET_K_STYLE },
 -	{ DL_SET_F_THEME, 0, 3, DL_SET_K_THEME },
 +	{ DL_SET_F_THEME, 0, 5, DL_SET_K_THEME },
+ 	{ DL_SET_F_CLOCK_TZ_HOURS, -12, 14, DL_SET_K_NORMAL },
 @@ -740,2 +740,3 @@
 -	CHECK(dl_set_valid(theme, 0) && dl_set_valid(theme, 1) && dl_set_valid(theme, 3), "theme valid values");
 +	CHECK(dl_set_valid(theme, 0) && dl_set_valid(theme, 1) && dl_set_valid(theme, 3) && dl_set_valid(theme, 5),
@@ -322,6 +329,8 @@ diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTe
 diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
 --- a/docs/spec/debuglink.md
 +++ b/docs/spec/debuglink.md
-@@ -620,1 +620,1 @@
+@@ -619,3 +619,3 @@
+ | 1 | visual_style | 0 Bubble Red (Default), 5 Custom Tan, 6 Custom Olive, 7 Custom Navy, 8 Custom Dark, 9 Custom Purple, 10 Custom Blue, 11 Custom Gray, 12 Custom Green, 13 Custom Light Blue, 14 Mr513, 15 Mr758, 16 Mr202, 17 Mr349, 18 Mr675, 19 Mr650, 20 Mr600, 21 Mr700, 22 Mr625, 23 Mr725, 24 Bubble Night, 25 Custom, 26 Red, White and Blue, 27 Oklahoma, 28 Matrix, 29 Redline (1-4 reserved: deleted styles) |
 -| 2 | theme | 0 Dark, 1 Light, 3 Night (red) (2 reserved: deleted high contrast) |
 +| 2 | theme | 0 Dark, 1 Light, 3 Night (red), 5 Night Shift Green (2/4 reserved: deleted themes) |
+ | 3 | clock | 0 Off, 1 12-hour, 2 24-hour |
