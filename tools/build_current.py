@@ -238,6 +238,9 @@ BATCH2_POST_COLOR_PATCHES = (
 	# one frame and defers from first-dirty; fd6818 weak-RX probe rate-limited.
 	# Cards/About/TSQL/Phase untouched; see menu-lag-perf.patch header.
 	'menu-lag-perf.patch',
+	# Capsule colors (Sean, Dec 25, 2026): six appended Mr styles 30-35
+	# (Mr846/914/271/308/619/742), palette-only, cards/caller/meter inherited.
+	'capsule-mr-styles.patch',
 )
 
 
