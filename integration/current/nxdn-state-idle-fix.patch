@@ -1,0 +1,47 @@
+# Fix #224: radio state stuck at RS_RX after NXDN voice end.
+# Root cause candidate (code-proven path): air_key() sets sm->air_tx from
+# tx_state() after tx_prepare(), then on key_tx() refusal (the AUTO
+# receive-only PTT interlock, scan_hw_rx_only) it aborts and denies but
+# never clears sm->air_tx. air_tick() only clears air_tx on AIR_TX_DONE;
+# a never-keyed abort may never produce AIR_TX_DONE from the provider, so
+# air_tx stays true forever and air_tick() early-returns before the air_rx()/end_reception() state
+# derivation. Voice hooks still fire (digital_voice/dv_state pass), but
+# view.state never returns to RS_IDLE.
+# Fix: clear air_tx on both refusal paths in air_key(), and let air_tick()
+# treat AIR_TX_IDLE as finished for cleanup. No NXDN/AUTO/Phase/RAM change.
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -11386,11 +11386,13 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+ 	sm->air_tx = o->tx_state() != AIR_TX_IDLE;
+ 
+ 	if (!primed) {
+ 
+ 		o->tx_abort();
+ 
++		sm->air_tx = false;
++
+ 		deny(sm, TXDENY_REFUSED);
+ 
+ 		return;
+ 
+ 	}
+@@ -11414,9 +11416,11 @@ static void air_key(radio_sm_t *sm, uint32_t now_ms, uint32_t hz)
+ 	if (!key_tx(hz, RADIO_BW_12K5, sm->view.power, &none)) {
+ 
+ 		o->tx_abort();
+ 
++		sm->air_tx = false;	// refused (e.g. AUTO receive-only): no AIR_TX_DONE will follow an abort
++
+ 		deny(sm, board_refusal());
+ 
+ 		return;
+ 
+ 	}
+@@ -11665,5 +11669,5 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)
+-	if (sm->air_tx && o->tx_state() == AIR_TX_DONE) {
++	if (sm->air_tx && o->tx_state() == AIR_TX_DONE || o->tx_state() == AIR_TX_IDLE) {
+ 
+ 		if (sm->air_keyed) {
+ 
+ 		sm->air_keyed = false;
