@@ -244,6 +244,10 @@ BATCH2_POST_COLOR_PATCHES = (
 	# APRS radar map (Sean, Dec 26, 2026): Tools > APRS > APRS map, receive/
 	# display only over the stations-heard list; Mr/card colours, RX green.
 	'aprs-radar-map.patch',
+	# Spectrum analyzer (Sean, Dec 26, 2026): optional Tools > Spectrum,
+	# receive/display only sweep reusing the Frequency Scan RX lock/restore;
+	# cards/home/About untouched, PTT locked out while sweeping.
+	'spectrum-analyzer.patch',
 )
 
 
