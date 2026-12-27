@@ -603,7 +603,8 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +	}
 +}
 +
- // Tools > APRS > Stations heard, at every display class:diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+ // Tools > APRS > Stations heard, at every display class: a station with a position shows how far and which way it is
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -3245,2 +3245,3 @@
