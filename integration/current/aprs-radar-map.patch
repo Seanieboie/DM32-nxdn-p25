@@ -1,0 +1,612 @@
+diff --git a/core/ui/aprs_map.h b/core/ui/aprs_map.h
+new file mode 100644
+--- /dev/null
++++ b/core/ui/aprs_map.h
+@@ -0,0 +1,139 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 Sean Norris (changes)
++// APRS radar map math (Tools > APRS > APRS map): pure integer projection,
++// zoom, bearing, selection and label clamping, shared by ui_aprs.c and the
++// host test. Receive/display only; no APRS transmit path uses this.
++#ifndef APRS_MAP_H
++#define APRS_MAP_H
++
++#include <stdint.h>
++#include <stdbool.h>
++
++// Zoom steps, outer ring: 5 / 10 / 25 / 50 in the chosen distance units
++#define APRS_MAP_ZOOMS 4u
++#define APRS_MAP_ZOOM_DEFAULT 2u	// 25
++
++static inline uint32_t aprs_map_zoom_m(uint8_t zoom, bool miles)
++{
++	static const uint32_t km[APRS_MAP_ZOOMS] = { 5000u, 10000u, 25000u, 50000u };
++	static const uint32_t mi[APRS_MAP_ZOOMS] = { 8047u, 16093u, 40234u, 80467u };
++	return (miles ? mi : km)[zoom < APRS_MAP_ZOOMS ? zoom : APRS_MAP_ZOOM_DEFAULT];
++}
++
++static inline uint16_t aprs_map_zoom_label(uint8_t zoom)
++{
++	static const uint16_t v[APRS_MAP_ZOOMS] = { 5u, 10u, 25u, 50u };
++	return v[zoom < APRS_MAP_ZOOMS ? zoom : APRS_MAP_ZOOM_DEFAULT];
++}
++
++// cos(latitude) * 256, latitude in degrees * 1e7
++static inline int32_t aprs_map_cos_q8(int32_t lat_e7)
++{
++	static const uint16_t q[16] = { 256, 255, 250, 243, 234, 222, 207, 190,
++		171, 150, 128, 104, 79, 53, 27, 0 };
++	int32_t deg = lat_e7 / 10000000;
++	if (deg < 0)
++		deg = -deg;
++	if (deg > 90)
++		deg = 90;
++	int32_t i = deg / 6, rem = deg % 6;
++	int32_t v = q[i];
++	if (i < 15)
++		v += ((int32_t)q[i + 1] - v) * rem / 6;
++	return v;
++}
++
++// Local tangent-plane offset in metres east/north of the centre.
++// Longitude wraps the short way across the antimeridian.
++static inline void aprs_map_project(int32_t clat, int32_t clon, int32_t lat, int32_t lon,
++				    int32_t *dx_m, int32_t *dy_m)
++{
++	int64_t dlat = (int64_t)lat - clat;
++	int64_t dlon = (int64_t)lon - clon;
++	if (dlon > 1800000000LL)
++		dlon -= 3600000000LL;
++	else if (dlon < -1800000000LL)
++		dlon += 3600000000LL;
++	*dy_m = (int32_t)(dlat * 111195LL / 10000000LL);
++	*dx_m = (int32_t)(dlon * 111195LL * aprs_map_cos_q8(clat) / (10000000LL * 256LL));
++}
++
++static inline uint32_t aprs_map_dist_m(int32_t dx_m, int32_t dy_m)
++{
++	uint64_t n = (uint64_t)((int64_t)dx_m * dx_m) + (uint64_t)((int64_t)dy_m * dy_m);
++	uint64_t r = n, y = (r + 1u) / 2u;
++	if (!n)
++		return 0;
++	while (y < r) {
++		r = y;
++		y = (r + n / r) / 2u;
++	}
++	return (uint32_t)r;
++}
++
++// Bearing clockwise from north, 0..359 (0 at the centre itself)
++static inline uint16_t aprs_map_bearing_deg(int32_t dx_m, int32_t dy_m)
++{
++	static const uint8_t atan16[17] = { 0, 4, 7, 11, 14, 17, 21, 24, 27,
++		29, 32, 35, 37, 39, 41, 43, 45 };
++	uint32_t ax = dx_m < 0 ? (uint32_t)(-(int64_t)dx_m) : (uint32_t)dx_m;
++	uint32_t ay = dy_m < 0 ? (uint32_t)(-(int64_t)dy_m) : (uint32_t)dy_m;
++	if (!ax && !ay)
++		return 0;
++	uint32_t lo = ax < ay ? ax : ay, hi = ax < ay ? ay : ax;
++	uint32_t scaled = (uint32_t)(((uint64_t)lo << 8) / hi);	// ratio * 256
++	uint32_t i = scaled >> 4, rem = scaled & 15u;
++	if (i > 15u) { i = 15u; rem = 16u; }
++	uint32_t a = atan16[i] + (uint32_t)(atan16[i + 1] - atan16[i]) * rem / 16u;
++	// a = angle from the nearer axis; place it in the quadrant
++	uint32_t deg;
++	if (ay >= ax)
++		deg = dy_m >= 0 ? (dx_m >= 0 ? a : 360u - a) : (dx_m >= 0 ? 180u - a : 180u + a);
++	else
++		deg = dx_m >= 0 ? (dy_m >= 0 ? 90u - a : 90u + a) : (dy_m >= 0 ? 270u + a : 270u - a);
++	return (uint16_t)(deg % 360u);
++}
++
++// Plot offset in pixels for a metre offset at this zoom; clamped to the rim
++// (radius - 2) so a station past the outer ring still shows its direction.
++// Returns true when the station is inside the outer ring.
++static inline bool aprs_map_plot(int32_t dx_m, int32_t dy_m, uint32_t zoom_m, int radius,
++				 int *px, int *py)
++{
++	uint32_t dist = aprs_map_dist_m(dx_m, dy_m);
++	int64_t x = zoom_m ? (int64_t)dx_m * radius / (int64_t)zoom_m : 0;
++	int64_t y = zoom_m ? (int64_t)dy_m * radius / (int64_t)zoom_m : 0;
++	if (dist > zoom_m && dist) {
++		int64_t rim = radius > 2 ? radius - 2 : radius;
++		x = (int64_t)dx_m * rim / (int64_t)dist;
++		y = (int64_t)dy_m * rim / (int64_t)dist;
++	}
++	*px = (int)x;
++	*py = (int)-y;	// north is up
++	return dist <= zoom_m;
++}
++
++// Clamp a label's top-left so the whole label stays on screen
++static inline int aprs_map_clamp(int v, int lo, int hi)
++{
++	if (hi < lo)
++		hi = lo;
++	return v < lo ? lo : v > hi ? hi : v;
++}
++
++// Next selection among count positioned stations, wrapping; -1 when none
++static inline int aprs_map_select_next(int sel, int count, int dir)
++{
++	if (count <= 0)
++		return -1;
++	if (sel < 0 || sel >= count)
++		return dir < 0 ? count - 1 : 0;
++	sel += dir < 0 ? -1 : 1;
++	if (sel < 0)
++		sel = count - 1;
++	else if (sel >= count)
++		sel = 0;
++	return sel;
++}
++
++#endif
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -71,2 +71,2 @@
+-	SCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE,
++	SCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE, SCR_APRS_MAP,
+ #if CONFIG_YSF
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -57,3 +57,4 @@
+ #if CONFIG_APRS_RX
+ extern const ui_scr_def_t ui_aprs_frame_screen, ui_aprs_scope_screen, ui_aprs_sonde_screen;
++extern const ui_scr_def_t ui_aprs_map_screen;
+ #endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10500,3 +10500,4 @@
+ 	[SCR_APRS_SCOPE] = &ui_aprs_scope_screen,
+ 	[SCR_APRS_SONDE] = &ui_aprs_sonde_screen,
++	[SCR_APRS_MAP] = &ui_aprs_map_screen,
+ #endif
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -18,2 +18,3 @@
+ #include "ui_nav.h"
+ #include "ui_svc_aprs.h"
++#include "aprs_map.h"
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -50,2 +50,2 @@
+ enum { AP_SEND, AP_AUTO, AP_FREQ, AP_POWER, AP_PATH, AP_SSID, AP_INTERVAL, AP_SMART, AP_VIA, AP_KISS,
+-	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_COUNT };
++	AP_HEARD, AP_RX_MUTE, AP_DMR_DST, AP_MAP, AP_COUNT };
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -70,4 +70,7 @@
+ 	AP_KISS,
++#if CONFIG_APRS_RX
++	AP_MAP,
++#endif
+ #if CONFIG_APRS_AFSK
+ 	AP_HEARD, AP_SSID,	// set once: last, so the rows above keep their digits
+ #endif
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -254,1 +254,2 @@
+-		TRN(APRS_LABEL_RX_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_DMR_DST, "DMR destination") };
++		TRN(APRS_LABEL_RX_MUTE, "Mute APRS audio"), TRN(APRS_LABEL_DMR_DST, "DMR destination"),
++		TRX(APRS_ROW_MAP, "APRS map") };
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -264,4 +264,6 @@
+-	if (i == AP_RX_MUTE || i == AP_DMR_DST)
++	if (i == AP_RX_MUTE || i == AP_DMR_DST || i == AP_MAP)
+ 		shortcut = 10;
+-	else if (i == AP_KISS || i == AP_HEARD || i == AP_SSID)
++	else if (i == AP_KISS)
+ 		shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX;
++	else if (i == AP_HEARD || i == AP_SSID)
++		shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX + CONFIG_APRS_RX;
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -326,2 +326,8 @@
+ 	case AP_RX_MUTE: sb_str(&b, c.rx_mute ? TR(VALUE_ON, "On") : TR(VALUE_OFF, "Off")); break;
++	case AP_MAP:
++		if (!CONFIG_APRS_RX)
++			it->flags |= UI_ITEM_DIM;
++		else
++			sb_u32(&b, v.stations, 1);
++		break;
+ 	case AP_HEARD:
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -401,2 +401,8 @@
+ 	case AP_RX_MUTE: c.rx_mute = !c.rx_mute; break;
++	case AP_MAP:
++		if (!CONFIG_APRS_RX)
++			ui_toast(TR(APRS_WHY_CANT_RECEIVE, "This radio can't receive APRS"));
++		else
++			ui_push(SCR_APRS_MAP, 0);
++		return;
+ 	case AP_HEARD:
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -470,1 +470,2 @@
+ static uint32_t scope_seq, scope_tick_ms;
++static uint32_t map_tick_ms;	// APRS map 1 s refresh (ui_aprs_scope_tick)
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -486,4 +486,8 @@
+ 		scope_tick_ms = now_ms;
+ 		ui_dirty();
+ 	}
++	if (ui_frame()->scr == SCR_APRS_MAP && now_ms - map_tick_ms >= 1000u) {
++		map_tick_ms = now_ms;
++		ui_dirty();
++	}
+ }
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -641,6 +641,217 @@
+ 	.name = "aprs-sonde", .flags = SF_LIST | SF_FIELD, .prefix = TRN(SONDE_TITLE, "Weather sonde"),
+ 	.hint = TRN(HINT_BACK, "Back"), .body = sonde_body, .count = sonde_count, .item = sonde_item,
+ };
++
++// --- APRS radar map (Sean, Dec 26, 2026): Tools > APRS > APRS map ---
++// Receive/display only: plots the bounded stations-heard list (APRS_STATIONS)
++// around our own position (GPS/fixed/computer, the position service) or, with
++// no position of ours, around the first station that sent one, labelled as
++// the centre. No beacon/TX change; cards, About and styles untouched, colours
++// are the current Mr/card palette through ui_col, RX green.
++static uint8_t map_zoom = APRS_MAP_ZOOM_DEFAULT;
++static int8_t map_sel;
++
++static void map_circle(int cx, int cy, int radius, color_t color)
++{
++	int x = radius, y = 0, error = 1 - radius;
++	while (x >= y) {
++		gfx_pixel(cx + x, cy + y, color); gfx_pixel(cx - x, cy + y, color);
++		gfx_pixel(cx + x, cy - y, color); gfx_pixel(cx - x, cy - y, color);
++		gfx_pixel(cx + y, cy + x, color); gfx_pixel(cx - y, cy + x, color);
++		gfx_pixel(cx + y, cy - x, color); gfx_pixel(cx - y, cy - x, color);
++		y++;
++		if (error < 0)
++			error += 2 * y + 1;
++		else {
++			x--;
++			error += 2 * (y - x) + 1;
++		}
++	}
++}
++
++// Positioned stations only, newest first as heard; nth < 0 just counts
++static int map_positioned(int nth, aprs_station_t *out)
++{
++	int n = 0;
++	uint8_t count = ui_svc_aprs_station_count();
++	for (uint8_t i = 0; i < count; i++) {
++		aprs_station_t s;
++		if (!ui_svc_aprs_station(i, &s) || !s.has_pos)
++			continue;
++		if (n == nth && out)
++			*out = s;
++		n++;
++	}
++	return n;
++}
++
++// Centre: 1 = our position, 2 = first positioned station, 0 = none
++static int map_centre(int32_t *lat, int32_t *lon, char *label, size_t label_max)
++{
++	aprs_view_t v;
++	if (ui_svc_aprs_view(&v) && v.pos_valid) {
++		*lat = v.lat;
++		*lon = v.lon;
++		str_copy(label, label_max, v.call[0] ? v.call : TRX(APRS_MAP_YOU, "You"));
++		return 1;
++	}
++	aprs_station_t s;
++	if (map_positioned(0, &s) > 0) {
++		*lat = s.lat;
++		*lon = s.lon;
++		str_copy(label, label_max, s.call);
++		return 2;
++	}
++	str_copy(label, label_max, TR(APRS_BODY_NO_POSITION, "No position"));
++	return 0;
++}
++
++static void map_enter(void)
++{
++	map_sel = 0;
++}
++
++static bool map_key(const input_event_t *ev)
++{
++	int count = map_positioned(-1, NULL);
++	if (ev->action == ACT_NAV_DOWN || ev->action == ACT_NAV_UP) {
++		if (ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT) {
++			map_sel = (int8_t)aprs_map_select_next(map_sel, count,
++				ev->action == ACT_NAV_DOWN ? 1 : -1);
++			ui_dirty();
++		}
++		return true;
++	}
++	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_PRESS) {
++		map_zoom = (uint8_t)((map_zoom + 1u) % APRS_MAP_ZOOMS);
++		ui_dirty();
++		return true;
++	}
++	if (ev->action == ACT_SELECT && ev->gesture == GESTURE_LONG) {
++		map_zoom = (uint8_t)((map_zoom + APRS_MAP_ZOOMS - 1u) % APRS_MAP_ZOOMS);
++		ui_dirty();
++		return true;
++	}
++	return false;
++}
++
++static void map_draw(void)
++{
++	static char zoom_text[12], centre_label[16], line[48];
++	bool miles = ui_distance_miles();
++	uint32_t zoom_m = aprs_map_zoom_m(map_zoom, miles);
++	sbuf_t b;
++	sb_init(&b, zoom_text, sizeof zoom_text);
++	sb_u32(&b, aprs_map_zoom_label(map_zoom), 1);
++	sb_str(&b, miles ? " mi" : " km");
++	int32_t clat = 0, clon = 0;
++	int centre = map_centre(&clat, &clon, centre_label, sizeof centre_label);
++	int count = centre ? map_positioned(-1, NULL) : 0;
++	if (map_sel < 0 || map_sel >= count)
++		map_sel = 0;
++	gfx_clear(ui_col.bg);
++	int top = ui_draw_top(ui_view(), &ui_st, TRX(APRS_MAP_TITLE, "APRS map"), zoom_text) + 2;
++	const font_t *tiny = ui_layout.tiny, *small = ui_layout.small;
++	gfx_text(tiny, 2, top, "RX", ui_col.rx);
++	int label_w = gfx_text_width(tiny, centre_label);
++	gfx_text(tiny, aprs_map_clamp(gfx_width() - label_w - 2, 24, gfx_width() - label_w),
++		 top, centre_label, centre == 1 ? ui_col.fg : ui_col.warn);
++	top += tiny->h + 2;
++	int card_h = small->h + tiny->h + 8;
++	int plot_bottom = ui_layout.hint_y - card_h - 2;
++	int side = gfx_width() - 8;
++	if (side > plot_bottom - top)
++		side = plot_bottom - top;
++	if (side >= 40) {
++		int radius = side / 2 - 2, cx = gfx_width() / 2, cy = top + side / 2;
++		for (uint8_t z = 0; z <= map_zoom; z++) {
++			int r = (int)((uint64_t)radius * aprs_map_zoom_m(z, miles) / zoom_m);
++			if (r < 4)
++				continue;
++			map_circle(cx, cy, r, ui_col.line);
++			if (r > 14) {
++				char ring[4];
++				sbuf_t rb;
++				sb_init(&rb, ring, sizeof ring);
++				sb_u32(&rb, aprs_map_zoom_label(z), 1);
++				gfx_text(tiny, cx + 2, aprs_map_clamp(cy - r, top, plot_bottom - tiny->h),
++					 ring, ui_col.dim);
++			}
++		}
++		gfx_hline(cx - radius, cy, 2 * radius + 1, ui_col.line);
++		gfx_vline(cx, cy - radius, 2 * radius + 1, ui_col.line);
++		gfx_text(tiny, cx - 2, top, "N", ui_col.dim);
++		gfx_text(tiny, cx - 2, plot_bottom - tiny->h, "S", ui_col.dim);
++		gfx_text(tiny, 1, cy - tiny->h / 2, "W", ui_col.dim);
++		gfx_text(tiny, gfx_width() - 8, cy - tiny->h / 2, "E", ui_col.dim);
++		// Stations under the centre marker, selected last so its ring shows
++		for (int pass = 0; pass < 2; pass++) {
++			for (int i = 0; i < count; i++) {
++				if ((i == map_sel) != (pass == 1))
++					continue;
++				aprs_station_t s;
++				if (!map_positioned(i, &s))
++					continue;
++				int32_t dx, dy;
++				aprs_map_project(clat, clon, s.lat, s.lon, &dx, &dy);
++				int px, py;
++				bool inside = aprs_map_plot(dx, dy, zoom_m, radius, &px, &py);
++				int x = cx + px, y = cy + py;
++				color_t dot = !inside || !s.direct ? ui_col.dim : ui_col.rx;
++				if (i == map_sel)
++					map_circle(x, y, 6, ui_col.warn);
++				gfx_fill(x - 1, y - 1, 3, 3, i == map_sel ? ui_col.warn : dot);
++				int tw = gfx_text_width(tiny, s.call);
++				int lx = aprs_map_clamp(x + 5, 0, gfx_width() - tw);
++				if (x + 5 + tw > gfx_width())
++					lx = aprs_map_clamp(x - 5 - tw, 0, gfx_width() - tw);
++				int ly = aprs_map_clamp(y - tiny->h / 2, top, plot_bottom - tiny->h);
++				gfx_text(tiny, lx, ly, s.call, i == map_sel ? ui_col.fg : dot);
++			}
++		}
++		gfx_fill(cx - 2, cy - 2, 5, 5, ui_col.warn);
++		int tw = gfx_text_width(tiny, centre_label);
++		gfx_text(tiny, aprs_map_clamp(cx - tw / 2, 0, gfx_width() - tw),
++			 aprs_map_clamp(cy + 4, top, plot_bottom - tiny->h),
++			 centre_label, ui_col.fg);
++	}
++	// Selected station card
++	int card_y = ui_layout.hint_y - card_h;
++	gfx_hline(0, card_y, gfx_width(), ui_col.line);
++	aprs_station_t sel;
++	if (count > 0 && map_positioned(map_sel, &sel)) {
++		int32_t dx, dy;
++		aprs_map_project(clat, clon, sel.lat, sel.lon, &dx, &dy);
++		gfx_text(small, 4, card_y + 3, sel.call, ui_col.rx);
++		sb_init(&b, line, sizeof line);
++		sb_range(&b, aprs_map_dist_m(dx, dy), aprs_map_bearing_deg(dx, dy));
++		int tw = gfx_text_width(small, line);
++		gfx_text(small, aprs_map_clamp(gfx_width() - tw - 4, 0, gfx_width() - tw),
++			 card_y + 3, line, ui_col.fg);
++		sb_init(&b, line, sizeof line);
++		sb_str(&b, TRX(APRS_MAP_LAST_HEARD, "Last heard "));
++		sb_age(&b, ui_st.now_ms - sel.heard_ms);
++		if (centre == 2)
++			sb_str(&b, TRX(APRS_MAP_FROM_CENTRE, " from centre"));
++		gfx_text(tiny, 4, card_y + 5 + small->h, line, ui_col.dim);
++	} else {
++		gfx_text(small, 4, card_y + 3,
++			 centre ? TRX(APRS_MAP_NO_STATIONS, "No stations with position") :
++				  TR(APRS_BODY_NO_POSITION, "No position"), ui_col.fg);
++		sb_init(&b, line, sizeof line);
++		sb_str(&b, TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"));
++		sb_chr(&b, ' ');
++		sb_u32(&b, ui_svc_aprs_station_count(), 1);
++		gfx_text(tiny, 4, card_y + 5 + small->h, line, ui_col.dim);
++	}
++	ui_draw_bottom(&ui_st, TRX(APRS_MAP_HINT, "Up/Dn station  OK zoom  Back"));
++	ui_draw_banner(&ui_st);
++}
++
++const ui_scr_def_t ui_aprs_map_screen = {
++	.name = "aprs-map", .flags = SF_FIELD, .prefix = TRX(APRS_MAP_TITLE, "APRS map"),
++	.draw = map_draw, .key = map_key, .enter = map_enter,
++};
+ #endif
+ 
+ // --- Stations heard (receive builds) ---
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -285,1 +285,1 @@
+-TESTS   += aprsTest
++TESTS   += aprsTest aprsMapTest
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -291,2 +291,6 @@
+ aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)
+ 	$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm
++
++# APRS radar map math (projection, zoom, bearing, clamps, selection)
++aprsMapTest: aprsMapTest.c $(CORE)/ui/aprs_map.h
++	$(CC) $(CFLAGS) -o $@ aprsMapTest.c
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -344,2 +344,3 @@
+ 	./aprsTest
++	./aprsMapTest
+ 	./mdc1200Test
+diff --git a/tests/host/aprsMapTest.c b/tests/host/aprsMapTest.c
+new file mode 100644
+--- /dev/null
++++ b/tests/host/aprsMapTest.c
+@@ -0,0 +1,69 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 Sean Norris (changes)
++// APRS radar map math: projection, zoom, bearing, rim clamp, label clamp,
++// selection wrap and the no-position selection.
++#include <stdio.h>
++#include <string.h>
++#include "ui/aprs_map.h"
++
++static int fails;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #cond); fails++; } } while (0)
++static int near(int32_t a, int32_t b, int32_t tol) { int32_t d = a - b; return (d < 0 ? -d : d) <= tol; }
++
++int main(void)
++{
++	// Zoom steps in both unit systems, default 25, out-of-range falls back
++	CHECK(aprs_map_zoom_m(0, true) == 8047u && aprs_map_zoom_m(3, true) == 80467u);
++	CHECK(aprs_map_zoom_m(2, false) == 25000u && aprs_map_zoom_label(2) == 25u);
++	CHECK(aprs_map_zoom_m(9, true) == aprs_map_zoom_m(APRS_MAP_ZOOM_DEFAULT, true));
++
++	// Projection: 0.1 degree north is about 11.1 km; east shrinks with cos(lat)
++	int32_t dx, dy;
++	aprs_map_project(270000000, -810000000, 271000000, -810000000, &dx, &dy);
++	CHECK(dx == 0 && near(dy, 11120, 30));
++	aprs_map_project(270000000, -810000000, 270000000, -809000000, &dx, &dy);
++	CHECK(dy == 0 && near(dx, 9900, 120));	// cos(27 deg) ~ 0.891
++	aprs_map_project(0, 1799000000, 0, -1799000000, &dx, &dy);
++	CHECK(dx > 0 && near(dx, 22240, 60));	// antimeridian wraps east, short way
++	aprs_map_project(270000000, -810000000, 270000000, -810000000, &dx, &dy);
++	CHECK(dx == 0 && dy == 0 && aprs_map_dist_m(dx, dy) == 0);
++	CHECK(near((int32_t)aprs_map_dist_m(3000, 4000), 5000, 1));
++
++	// Bearings: cardinals, diagonals and the centre
++	CHECK(aprs_map_bearing_deg(0, 1000) == 0);
++	CHECK(aprs_map_bearing_deg(1000, 0) == 90);
++	CHECK(aprs_map_bearing_deg(0, -1000) == 180);
++	CHECK(aprs_map_bearing_deg(-1000, 0) == 270);
++	CHECK(near(aprs_map_bearing_deg(1000, 1000), 45, 1));
++	CHECK(near(aprs_map_bearing_deg(1000, -1000), 135, 1));
++	CHECK(near(aprs_map_bearing_deg(-1000, -1000), 225, 1));
++	CHECK(near(aprs_map_bearing_deg(-1000, 1000), 315, 1));
++	CHECK(aprs_map_bearing_deg(0, 0) == 0);
++
++	// Plot: inside scales with zoom, outside clamps to the rim, north is up
++	int px, py;
++	CHECK(aprs_map_plot(0, 40234, 40234, 100, &px, &py) && px == 0 && py == -100);
++	CHECK(aprs_map_plot(20117, 0, 40234, 100, &px, &py) && px == 50 && py == 0);
++	CHECK(!aprs_map_plot(0, 200000, 40234, 100, &px, &py) && px == 0 && py == -98);
++	CHECK(!aprs_map_plot(-200000, 0, 8047, 96, &px, &py) && px == -94 && py == 0);
++
++	// Label clamp keeps the whole label on a 240-wide screen
++	CHECK(aprs_map_clamp(230, 0, 240 - 60) == 180);
++	CHECK(aprs_map_clamp(-5, 0, 180) == 0);
++	CHECK(aprs_map_clamp(50, 0, 180) == 50);
++	CHECK(aprs_map_clamp(50, 10, 5) == 10);	// label wider than the screen
++
++	// Selection wraps both ways; no positioned stations selects nothing
++	CHECK(aprs_map_select_next(0, 3, 1) == 1);
++	CHECK(aprs_map_select_next(2, 3, 1) == 0);
++	CHECK(aprs_map_select_next(0, 3, -1) == 2);
++	CHECK(aprs_map_select_next(-1, 3, 1) == 0);
++	CHECK(aprs_map_select_next(0, 0, 1) == -1);
++
++	if (fails) {
++		printf("# FAILED aprsMapTest %d\n", fails);
++		return 1;
++	}
++	printf("# PASSED aprsMapTest\n");
++	return 0;
++}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -2220,1 +2220,31 @@
++
++// Tools > APRS > APRS map: the positioned station plots and is selected, OK
++// zooms the outer ring, and with no position of ours the first positioned
++// station is the labelled centre. The map row sits above Stations heard, so
++// the heard key paths (up up) are unchanged and the map is one more up.
++static void map_checks(void)
++{
++	char err[300];
++	for (int g = 0; g < sim_geom_count; g++) {
++		sim_reset(&sim_geoms[g], SIM_MAP_K);
++		if (!sim_run("ok 6 " SIM_TOOLS_APRS " up up up ok expect:screen=aprs-map "
++			     "expect:shows=Q4WABC-15 down expect:shows=Q4WABC-15", err, sizeof err)) {
++			printf("FAIL aprs map [%s]: %s\n", sim_geoms[g].name, err);
++			fails++;
++		}
++	}
++	sim_reset(&sim_geoms[0], SIM_MAP_K);
++	if (!sim_run("ok 6 " SIM_TOOLS_APRS " up up up ok expect:shows=25_km ok expect:shows=50_km "
++		     "expect:shows=14.5_km_NE", err, sizeof err)) {
++		printf("FAIL aprs map zoom [%s]: %s\n", sim_geoms[0].name, err);
++		fails++;
++	}
++	sim_reset(&sim_geoms[0], SIM_MAP_K);
++	if (!sim_run("aprs:nopos ok 6 " SIM_TOOLS_APRS " up up up ok expect:screen=aprs-map "
++		     "expect:shows=Q4WABC-15 expect:shows=from_centre", err, sizeof err)) {
++		printf("FAIL aprs map no position [%s]: %s\n", sim_geoms[0].name, err);
++		fails++;
++	}
++}
++
+ // Tools > APRS > Stations heard, at every display class:diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3245,2 +3245,3 @@
++	map_checks();
+ 	heard_checks();
+ 	station_checks();
