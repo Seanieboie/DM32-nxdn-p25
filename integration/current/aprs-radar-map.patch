@@ -184,12 +184,12 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
 @@ -70,4 +70,7 @@
  	AP_KISS,
-+#if CONFIG_APRS_RX
-+	AP_MAP,
-+#endif
  #if CONFIG_APRS_AFSK
  	AP_HEARD, AP_SSID,	// set once: last, so the rows above keep their digits
  #endif
++#if CONFIG_APRS_RX
++	AP_MAP,	// appended last: every existing APRS key path/digit unchanged
++#endif
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
@@ -200,15 +200,12 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
-@@ -264,4 +264,6 @@
+@@ -264,4 +264,4 @@
 -	if (i == AP_RX_MUTE || i == AP_DMR_DST)
 +	if (i == AP_RX_MUTE || i == AP_DMR_DST || i == AP_MAP)
  		shortcut = 10;
--	else if (i == AP_KISS || i == AP_HEARD || i == AP_SSID)
-+	else if (i == AP_KISS)
+ 	else if (i == AP_KISS || i == AP_HEARD || i == AP_SSID)
  		shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX;
-+	else if (i == AP_HEARD || i == AP_SSID)
-+		shortcut -= CONFIG_APRS_DMR + CONFIG_APRS_RX + CONFIG_APRS_RX;
 diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 --- a/core/ui/ui_aprs.c
 +++ b/core/ui/ui_aprs.c
@@ -572,31 +569,32 @@ new file mode 100644
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -2220,1 +2220,31 @@
+@@ -2220,1 +2220,32 @@
 +
 +// Tools > APRS > APRS map: the positioned station plots and is selected, OK
 +// zooms the outer ring, and with no position of ours the first positioned
-+// station is the labelled centre. The map row sits above Stations heard, so
-+// the heard key paths (up up) are unchanged and the map is one more up.
++// station is the labelled centre. The map row is appended below every
++// existing APRS row, so all existing key paths/digits (KISS, Mute, heard
++// up up) are unchanged and one up wraps from the top row to the map.
 +static void map_checks(void)
 +{
 +	char err[300];
 +	for (int g = 0; g < sim_geom_count; g++) {
 +		sim_reset(&sim_geoms[g], SIM_MAP_K);
-+		if (!sim_run("ok 6 " SIM_TOOLS_APRS " up up up ok expect:screen=aprs-map "
++		if (!sim_run("ok 6 " SIM_TOOLS_APRS " up ok expect:screen=aprs-map "
 +			     "expect:shows=Q4WABC-15 down expect:shows=Q4WABC-15", err, sizeof err)) {
 +			printf("FAIL aprs map [%s]: %s\n", sim_geoms[g].name, err);
 +			fails++;
 +		}
 +	}
 +	sim_reset(&sim_geoms[0], SIM_MAP_K);
-+	if (!sim_run("ok 6 " SIM_TOOLS_APRS " up up up ok expect:shows=25_km ok expect:shows=50_km "
++	if (!sim_run("ok 6 " SIM_TOOLS_APRS " up ok expect:shows=25_km ok expect:shows=50_km "
 +		     "expect:shows=14.5_km_NE", err, sizeof err)) {
 +		printf("FAIL aprs map zoom [%s]: %s\n", sim_geoms[0].name, err);
 +		fails++;
 +	}
 +	sim_reset(&sim_geoms[0], SIM_MAP_K);
-+	if (!sim_run("aprs:nopos ok 6 " SIM_TOOLS_APRS " up up up ok expect:screen=aprs-map "
++	if (!sim_run("aprs:nopos ok 6 " SIM_TOOLS_APRS " up ok expect:screen=aprs-map "
 +		     "expect:shows=Q4WABC-15 expect:shows=from_centre", err, sizeof err)) {
 +		printf("FAIL aprs map no position [%s]: %s\n", sim_geoms[0].name, err);
 +		fails++;
