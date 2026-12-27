@@ -617,7 +617,7 @@ diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -1346,4 +1346,8 @@
 +#if CONFIG_APRS_RX
-+	{ "A KISS on USB", "ok 6 " SIM_TOOLS_APRS, "up up up up ok", "aprs_kiss=1", 4, false },
++	{ "A KISS on USB", "ok 6 " SIM_TOOLS_APRS, "up up up up ok", "aprs_kiss=1", 5, false },
 +#else
  	{ "A KISS on USB", "ok 6 " SIM_TOOLS_APRS, "up up up ok", "aprs_kiss=1", 4, false },
 +#endif
