@@ -241,6 +241,9 @@ BATCH2_POST_COLOR_PATCHES = (
 	# Capsule colors (Sean, Dec 25, 2026): six appended Mr styles 30-35
 	# (Mr846/914/271/308/619/742), palette-only, cards/caller/meter inherited.
 	'capsule-mr-styles.patch',
+	# APRS radar map (Sean, Dec 26, 2026): Tools > APRS > APRS map, receive/
+	# display only over the stations-heard list; Mr/card colours, RX green.
+	'aprs-radar-map.patch',
 )
 
 
