@@ -131,20 +131,18 @@ new file mode 100644
 diff --git a/core/radio/radio.h b/core/radio/radio.h
 --- a/core/radio/radio.h
 +++ b/core/radio/radio.h
-@@ -306,3 +306,5 @@
+@@ -306,2 +306,4 @@
  #if CONFIG_MONITOR_SCAN
- 
  #include "radio/monitor_cw.h"
 +
 +#include "radio/spectrum.h"
 diff --git a/core/radio/radio.h b/core/radio/radio.h
 --- a/core/radio/radio.h
 +++ b/core/radio/radio.h
-@@ -330,5 +330,18 @@
+@@ -330,3 +330,16 @@
  	char source[11];
- 
  } radio_monitor_view_t;
- 
++
 +// Spectrum analyzer sweep (Tools > Spectrum): the radio steps the receiver
 +// across the span in FM receive-only and publishes one encoded RSSI sample
 +// per bin (spectrum_encode; 0 = no sample). seq counts finished sweeps.
@@ -157,7 +155,6 @@ diff --git a/core/radio/radio.h b/core/radio/radio.h
 +	uint8_t bins[SPECTRUM_BINS];
 +
 +} radio_spectrum_view_t;
-+
  #endif
 diff --git a/core/radio/radio.h b/core/radio/radio.h
 --- a/core/radio/radio.h
