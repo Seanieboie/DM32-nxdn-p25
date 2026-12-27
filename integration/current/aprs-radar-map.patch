@@ -309,7 +309,7 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 +	if (ui_svc_aprs_view(&v) && v.pos_valid) {
 +		*lat = v.lat;
 +		*lon = v.lon;
-+		str_copy(label, label_max, v.call[0] ? v.call : TRX(APRS_MAP_YOU, "You"));
++		str_copy(label, label_max, v.call[0] ? v.call : tr(TRX(APRS_MAP_YOU, "You")));
 +		return 1;
 +	}
 +	aprs_station_t s;
@@ -367,7 +367,7 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 +	if (map_sel < 0 || map_sel >= count)
 +		map_sel = 0;
 +	gfx_clear(ui_col.bg);
-+	int top = ui_draw_top(ui_view(), &ui_st, TRX(APRS_MAP_TITLE, "APRS map"), zoom_text) + 2;
++	int top = ui_draw_top(ui_view(), &ui_st, tr(TRX(APRS_MAP_TITLE, "APRS map")), zoom_text) + 2;
 +	const font_t *tiny = ui_layout.tiny, *small = ui_layout.small;
 +	gfx_text(tiny, 2, top, "RX", ui_col.rx);
 +	int label_w = gfx_text_width(tiny, centre_label);
@@ -446,22 +446,22 @@ diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
 +		gfx_text(small, aprs_map_clamp(gfx_width() - tw - 4, 0, gfx_width() - tw),
 +			 card_y + 3, line, ui_col.fg);
 +		sb_init(&b, line, sizeof line);
-+		sb_str(&b, TRX(APRS_MAP_LAST_HEARD, "Last heard "));
++		sb_str(&b, tr(TRX(APRS_MAP_LAST_HEARD, "Last heard ")));
 +		sb_age(&b, ui_st.now_ms - sel.heard_ms);
 +		if (centre == 2)
-+			sb_str(&b, TRX(APRS_MAP_FROM_CENTRE, " from centre"));
++			sb_str(&b, tr(TRX(APRS_MAP_FROM_CENTRE, " from centre")));
 +		gfx_text(tiny, 4, card_y + 5 + small->h, line, ui_col.dim);
 +	} else {
 +		gfx_text(small, 4, card_y + 3,
-+			 centre ? TRX(APRS_MAP_NO_STATIONS, "No stations with position") :
++			 centre ? tr(TRX(APRS_MAP_NO_STATIONS, "No stations with position")) :
 +				  TR(APRS_BODY_NO_POSITION, "No position"), ui_col.fg);
 +		sb_init(&b, line, sizeof line);
-+		sb_str(&b, TRN(APRS_ROW_STATIONS_HEARD, "Stations heard"));
++		sb_str(&b, tr(TRN(APRS_ROW_STATIONS_HEARD, "Stations heard")));
 +		sb_chr(&b, ' ');
 +		sb_u32(&b, ui_svc_aprs_station_count(), 1);
 +		gfx_text(tiny, 4, card_y + 5 + small->h, line, ui_col.dim);
 +	}
-+	ui_draw_bottom(&ui_st, TRX(APRS_MAP_HINT, "Up/Dn station  OK zoom  Back"));
++	ui_draw_bottom(&ui_st, tr(TRX(APRS_MAP_HINT, "Up/Dn station  OK zoom  Back")));
 +	ui_draw_banner(&ui_st);
 +}
 +
