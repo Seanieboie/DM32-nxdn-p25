@@ -1,0 +1,994 @@
+diff --git a/core/radio/spectrum.h b/core/radio/spectrum.h
+new file mode 100644
+--- /dev/null
++++ b/core/radio/spectrum.h
+@@ -0,0 +1,125 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 Sean Norris (changes)
++// Spectrum analyzer math (Tools > Spectrum): pure integer span, bin,
++// peak, waterfall and marker helpers shared by the radio sweep, the UI
++// screen and the host test. Receive/display only; nothing here transmits.
++#ifndef SPECTRUM_H
++#define SPECTRUM_H
++
++#include <stdint.h>
++#include <stdbool.h>
++#include <string.h>
++
++#define SPECTRUM_BINS 56u
++#define SPECTRUM_SPANS 5u
++#define SPECTRUM_SPAN_DEFAULT 3u	// 1 MHz
++#define SPECTRUM_WATERFALL_ROWS 8u
++#define SPECTRUM_FLOOR_DBM (-150)
++#define SPECTRUM_CEIL_DBM (-30)
++
++static inline uint32_t spectrum_span_hz(uint8_t span)
++{
++	static const uint32_t hz[SPECTRUM_SPANS] = { 100000u, 250000u, 500000u, 1000000u, 2000000u };
++	return hz[span < SPECTRUM_SPANS ? span : SPECTRUM_SPAN_DEFAULT];
++}
++
++// Centre frequency of bin i: bins tile the span, centre bin pair straddles
++// the centre frequency, so the marker reads the tuned channel at mid-span.
++static inline uint32_t spectrum_bin_hz(uint32_t centre_hz, uint8_t span, uint8_t bin)
++{
++	int64_t offset = ((int64_t)(bin < SPECTRUM_BINS ? bin : SPECTRUM_BINS - 1u) * 2 - (SPECTRUM_BINS - 1)) *
++		(int64_t)spectrum_span_hz(span) / (2 * SPECTRUM_BINS);
++	int64_t hz = (int64_t)centre_hz + offset;
++	return hz > 0 ? (uint32_t)hz : 0u;
++}
++
++// RSSI sample encoding shared radio -> UI: 0 = no sample, else dBm + 160
++static inline uint8_t spectrum_encode(int16_t dbm)
++{
++	if (dbm >= 0)
++		return 0;
++	int v = (int)dbm + 160;
++	return (uint8_t)(v < 1 ? 1 : v > 255 ? 255 : v);
++}
++
++static inline int16_t spectrum_decode(uint8_t sample)
++{
++	return sample ? (int16_t)((int)sample - 160) : 0;
++}
++
++// Bar height in pixels for a sample in a plot of the given height,
++// fixed -150..-30 dBm scale (the RSSI graph's fixed scale)
++static inline int spectrum_bar_px(uint8_t sample, int plot_h)
++{
++	if (!sample || plot_h <= 0)
++		return 0;
++	int dbm = spectrum_decode(sample);
++	if (dbm <= SPECTRUM_FLOOR_DBM)
++		return 1;
++	if (dbm >= SPECTRUM_CEIL_DBM)
++		return plot_h;
++	return 1 + (dbm - SPECTRUM_FLOOR_DBM) * (plot_h - 1) / (SPECTRUM_CEIL_DBM - SPECTRUM_FLOOR_DBM);
++}
++
++// Waterfall level 0..15 for a sample (0 = no sample / floor)
++static inline uint8_t spectrum_level(uint8_t sample)
++{
++	int px = spectrum_bar_px(sample, 16);
++	return (uint8_t)(px > 15 ? 15 : px);
++}
++
++// Peak hold: fold one sweep into the peak trace; decay lowers every bin
++// toward the latest sweep so a gone signal fades instead of sticking.
++static inline void spectrum_peak_fold(uint8_t *peak, const uint8_t *bins, bool decay)
++{
++	for (unsigned i = 0; i < SPECTRUM_BINS; i++) {
++		if (bins[i] > peak[i])
++			peak[i] = bins[i];
++		else if (decay && peak[i] > bins[i] && peak[i] > 1)
++			peak[i]--;
++	}
++}
++
++// Waterfall history, newest row first, two 4-bit levels per byte:
++// SPECTRUM_WATERFALL_ROWS * SPECTRUM_BINS / 2 bytes total.
++static inline void spectrum_waterfall_push(uint8_t *rows, const uint8_t *bins)
++{
++	unsigned row_bytes = SPECTRUM_BINS / 2u;
++	memmove(rows + row_bytes, rows, row_bytes * (SPECTRUM_WATERFALL_ROWS - 1u));
++	for (unsigned i = 0; i < SPECTRUM_BINS; i++) {
++		uint8_t level = spectrum_level(bins[i]);
++		if (i & 1u)
++			rows[i / 2u] = (uint8_t)((rows[i / 2u] & 0xF0u) | level);
++		else
++			rows[i / 2u] = (uint8_t)((rows[i / 2u] & 0x0Fu) | (level << 4));
++	}
++}
++
++static inline uint8_t spectrum_waterfall_at(const uint8_t *rows, unsigned row, unsigned bin)
++{
++	uint8_t packed = rows[row * (SPECTRUM_BINS / 2u) + bin / 2u];
++	return (bin & 1u) ? (uint8_t)(packed & 0x0Fu) : (uint8_t)(packed >> 4);
++}
++
++// Marker movement, clamped to the bins (no wrap: the edges are real)
++static inline uint8_t spectrum_marker_move(uint8_t marker, int dir)
++{
++	int next = (int)marker + dir;
++	if (next < 0)
++		next = 0;
++	if (next >= (int)SPECTRUM_BINS)
++		next = (int)SPECTRUM_BINS - 1;
++	return (uint8_t)next;
++}
++
++// Strongest bin in a sweep, or -1 when every bin is empty
++static inline int spectrum_peak_bin(const uint8_t *bins)
++{
++	int best = -1;
++	for (unsigned i = 0; i < SPECTRUM_BINS; i++)
++		if (bins[i] && (best < 0 || bins[i] > bins[best]))
++			best = (int)i;
++	return best;
++}
++
++#endif
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -306,3 +306,5 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+ #include "radio/monitor_cw.h"
++
++#include "radio/spectrum.h"
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -330,5 +330,18 @@
+ 	char source[11];
+ 
+ } radio_monitor_view_t;
+ 
++// Spectrum analyzer sweep (Tools > Spectrum): the radio steps the receiver
++// across the span in FM receive-only and publishes one encoded RSSI sample
++// per bin (spectrum_encode; 0 = no sample). seq counts finished sweeps.
++typedef struct {
++
++	bool active;
++
++	uint32_t centre_hz, span_hz, seq;
++
++	uint8_t bins[SPECTRUM_BINS];
++
++} radio_spectrum_view_t;
++
+ #endif
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -443,5 +443,7 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+ 	radio_monitor_view_t monitor_scan;
+ 
++	radio_spectrum_view_t spectrum;
++
+ #endif
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -614,3 +614,7 @@
+ void radio_req_monitor_scan(uint8_t cmd);
+ 
++// Spectrum sweep: arg 0..SPECTRUM_SPANS-1 starts (centre = tuned RX) or
++// changes span; arg < 0 stops and restores the channel it took over.
++void radio_req_spectrum(int32_t arg);
++
+ #endif
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -195,3 +195,5 @@
+ 	RREQ_MONITOR_SCAN,	// arg: RADIO_MONITOR_*
+ 
++	RREQ_SPECTRUM,		// arg: span index to start/change, < 0 stop/restore
++
+ #endif
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -282,9 +282,17 @@
+ #if CONFIG_CW
+ 
+ 	struct cw_rx monitor_cw;
+ 
+ 	uint8_t monitor_wpm;
+ 
+ #endif
+ 
++	// Spectrum sweep session: shares monitor_saved_* and the board RX-only
++	// lock with Frequency Scan; the two sessions never own RX together.
++	bool spectrum_active;
++
++	uint8_t spectrum_span, spectrum_bin;
++
++	uint32_t spectrum_centre_hz, spectrum_bin_ms;
++
+ #endif
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -2092,3 +2092,3 @@
+ 	if (board.radio->monitor_tx_blocked != NULL && board.radio->monitor_tx_blocked() &&
+ 
+-	    req->type != RREQ_MONITOR_SCAN && req->type != RREQ_SETTINGS &&
++	    req->type != RREQ_MONITOR_SCAN && req->type != RREQ_SPECTRUM && req->type != RREQ_SETTINGS &&
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -2188,3 +2188,5 @@
+ void radio_req_monitor_scan(uint8_t cmd) { post(RREQ_MONITOR_SCAN, cmd, pdMS_TO_TICKS(50)); }
+ 
++void radio_req_spectrum(int32_t arg) { post(RREQ_SPECTRUM, arg, pdMS_TO_TICKS(50)); }
++
+ #endif
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1540,7 +1540,7 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+-	if (mc_session_tx_blocked(&sm->monitor_session))
++	if (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)
+ 
+ 		return false;
+ 
+ #else
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1609,7 +1609,7 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+-	if (mc_session_tx_blocked(&sm->monitor_session))
++	if (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)
+ 
+ 		return TXDENY_INHIBIT;
+ 
+ #endif
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1504,5 +1504,162 @@
+ 	monitor_view_update(sm);
+ 
+ }
+ 
++// --- Spectrum analyzer (Sean, Dec 26, 2026): Tools > Spectrum ---
++// Receive/display only. The sweep borrows the Frequency Scan session's
++// safety machinery: the board RX-only lock (monitor_rx_only) blocks every
++// TX path while it owns the receiver, the saved channel/mode in
++// monitor_saved_* is restored exactly on stop, and requests other than
++// stop/power/standby/settings are discarded while it runs, PTT included:
++// PTT can never key a swept frequency. Normal receive pauses while the
++// screen is open; Back (or power/standby) restores the channel first.
++#define SPECTRUM_DWELL_MS 20u	// per bin: 56 bins, about 1.1 s a sweep
++
++static bool spectrum_tune_bin(radio_sm_t *sm, uint32_t now_ms)
++{
++	uint32_t hz = spectrum_bin_hz(sm->spectrum_centre_hz, sm->spectrum_span, sm->spectrum_bin);
++	dmr_end(sm);
++	sm->view.ch = (channel_t){ .rx_hz = hz, .tx_hz = hz, .bw = RADIO_BW_12K5,
++		.mode = RADIO_MODE_FM, .rx_only = true,
++		.vfo_digital = CODEPLUG_MONITOR_PROBE, .no_beep = true };
++	sm->view.monitor = false;
++#if CONFIG_DMR
++	sm->hear_all_latch = false;
++#endif
++	sm->spectrum_bin_ms = now_ms;
++	return tune(sm, now_ms);
++}
++
++static void spectrum_publish(radio_sm_t *sm)
++{
++	radio_spectrum_view_t *v = &sm->view.spectrum;
++	v->active = sm->spectrum_active;
++	v->centre_hz = sm->spectrum_centre_hz;
++	v->span_hz = spectrum_span_hz(sm->spectrum_span);
++	changed(sm);
++}
++
++static bool spectrum_start(radio_sm_t *sm, uint8_t span, uint32_t now_ms)
++{
++	if (sm->spectrum_active) {	// span change on a running sweep
++		sm->spectrum_span = span < SPECTRUM_SPANS ? span : SPECTRUM_SPAN_DEFAULT;
++		memset(sm->view.spectrum.bins, 0, sizeof sm->view.spectrum.bins);
++		sm->spectrum_bin = 0;
++		(void)spectrum_tune_bin(sm, now_ms);
++		spectrum_publish(sm);
++		return true;
++	}
++	if (sm->monitor_session.owns_rx || sm->view.state != RS_IDLE || sm->ptt || sm->hotspot ||
++	    sm->standby || sm->power_off_req || BENCH_HELD(sm) || radio_listen_band(sm->view.ch.rx_hz) ||
++	    board.radio->monitor_rx_only == NULL)
++		return false;
++#if CONFIG_CW
++	if (sm->view.cw.active || sm->view.cw.preview || sm->view.cw.key_armed)
++		return false;
++#endif
++#if CONFIG_SCAN
++	if (scan_on(&sm->scan))
++		return false;
++#endif
++#if CONFIG_DMR
++	if (sm->dmr_keyed || sm->sfr_rpt || sm->view.dmr.state != RDMR_IDLE || sm->view.dmr.reply_active)
++		return false;
++#endif
++#if CONFIG_DMR_TRUNK
++	if (sm->t3_on)
++		return false;
++#endif
++#if AIR_TRUNK
++	if (trunk_ops() != NULL)
++		return false;
++#endif
++#if CONFIG_AIR
++	if (sm->air_tx || sm->air_permit_ms)
++		return false;
++#endif
++#if CONFIG_APRS_AFSK
++	if (sm->aprs_phase != APRS_RF_OFF)
++		return false;
++#endif
++#if CONFIG_DMR_ROAMING
++	if (roam_searching(&sm->roam))
++		return false;
++#endif
++	if (!board.radio->monitor_rx_only(true))
++		return false;
++	sm->monitor_saved_ch = sm->view.ch;
++	sm->monitor_saved_number = sm->view.channel_number;
++	sm->monitor_saved_vfo = sm->view.vfo;
++	sm->monitor_saved_open = sm->view.monitor;
++#if CONFIG_DMR
++	sm->monitor_saved_hear_all = sm->hear_all_latch;
++	sm->monitor_saved_manual = sm->manual;
++	sm->monitor_saved_one_shot = sm->one_shot;
++#endif
++	sm->spectrum_centre_hz = sm->view.ch.rx_hz;
++	sm->spectrum_span = span < SPECTRUM_SPANS ? span : SPECTRUM_SPAN_DEFAULT;
++	sm->spectrum_bin = 0;
++	memset(sm->view.spectrum.bins, 0, sizeof sm->view.spectrum.bins);
++	sm->view.spectrum.seq = 0;
++	sm->view.vfo = false;
++	sm->view.channel_number = 0;
++#if CONFIG_APRS_RX
++	aprs_rx_stop();
++#endif
++#if RADIO_MDC_RX
++	mdc_rx_stop(sm);
++#endif
++	sm->spectrum_active = true;
++	board.radio->audio(false);	// no sweep noise in the speaker
++	(void)spectrum_tune_bin(sm, now_ms);
++	spectrum_publish(sm);
++	return true;
++}
++
++static bool spectrum_stop(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (!sm->spectrum_active)
++		return true;
++	sm->spectrum_active = false;
++	dmr_end(sm);
++	sm->view.ch = sm->monitor_saved_ch;
++	sm->view.channel_number = sm->monitor_saved_number;
++	sm->view.vfo = sm->monitor_saved_vfo;
++	sm->view.monitor = sm->monitor_saved_open;
++#if CONFIG_DMR
++	sm->hear_all_latch = sm->monitor_saved_hear_all;
++	sm->manual = sm->monitor_saved_manual;
++	sm->one_shot = sm->monitor_saved_one_shot;
++#endif
++	bool ok = tune(sm, now_ms);
++	(void)board.radio->monitor_rx_only(false);
++	activity(sm, now_ms);
++	spectrum_publish(sm);
++	return ok;
++}
++
++static void spectrum_tick(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (now_ms - sm->spectrum_bin_ms < SPECTRUM_DWELL_MS)
++		return;
++	radio_status_t st;
++	board.radio->status(&st);
++	sm->view.spectrum.bins[sm->spectrum_bin] = spectrum_encode(st.rssi_dbm);
++	sm->spectrum_bin++;
++	if (sm->spectrum_bin >= SPECTRUM_BINS) {
++		sm->spectrum_bin = 0;
++		sm->view.spectrum.seq++;
++	}
++	(void)spectrum_tune_bin(sm, now_ms);
++	spectrum_publish(sm);
++}
++
++static void spectrum_command(radio_sm_t *sm, int32_t arg, uint32_t now_ms)
++{
++	if (arg < 0)
++		(void)spectrum_stop(sm, now_ms);
++	else
++		(void)spectrum_start(sm, (uint8_t)arg, now_ms);
++}
++
+ static uint8_t monitor_evidence
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1828,23 +1828,35 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+ 	if (req->type == RREQ_MONITOR_SCAN) {
+ 
+ 		monitor_command(sm, req->arg, now_ms);
+ 
+ 		return;
+ 
+ 	}
+ 
+-	if (sm->monitor_session.owns_rx) {
++	if (req->type == RREQ_SPECTRUM) {
+ 
+-		if (req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY)
++		spectrum_command(sm, req->arg, now_ms);
++
++		return;
++
++	}
++
++	if (sm->monitor_session.owns_rx || sm->spectrum_active) {
++
++		if (req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY && req->type != RREQ_SETTINGS)
+ 
+ 			return; // discard retunes and every pending TX producer under RX ownership
+ 
+-		if (!monitor_stop(sm, now_ms))
++		if (sm->monitor_session.owns_rx && !monitor_stop(sm, now_ms))
++
++			return;
++
++		if (sm->spectrum_active && !spectrum_stop(sm, now_ms))
+ 
+ 			return;
+ 
+ 	}
+ 
+ #endif
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1866,15 +1866,15 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+-	if (sm->monitor_session.owns_rx) {
++	if (sm->monitor_session.owns_rx || sm->spectrum_active) {
+ 
+ 		sm->led_now = now_ms;
+ 
+ 		follow_volume(sm);
+ 
+ 		battery_poll(sm, now_ms);
+ 
+ 		return;
+ 
+ 	}
+ 
+ #endif
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1896,11 +1896,19 @@
+ #if CONFIG_MONITOR_SCAN
+ 
+ 	if (sm->monitor_session.owns_rx) {
+ 
+ 		monitor_tick(sm, now_ms);
+ 
+ 		return;
+ 
+ 	}
+ 
++	if (sm->spectrum_active) {
++
++		spectrum_tick(sm, now_ms);
++
++		return;
++
++	}
++
+ #endif
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -71,1 +71,1 @@
+-	SCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE, SCR_APRS_MAP,
++	SCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE, SCR_APRS_MAP, SCR_SPECTRUM,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -130,7 +130,13 @@
+ extern const ui_scr_def_t ui_rssi_graph_screen;
+ 
+ void ui_rssi_reset(void);
+ 
+ void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
+ 
++#if CONFIG_MONITOR_SCAN
++
++extern const ui_scr_def_t ui_spectrum_screen;
++
+ #endif
++
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7034,1 +7034,2 @@
+-       T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW, T_COUNT };
++       T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW,
++       T_SPECTRUM, T_COUNT };
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7062,13 +7062,17 @@
+ 	if (i == T_CW) {
+ 
+ #if CONFIG_CW
+ 
+ 		return true;
+ 
+ #else
+ 
+ 		return false;
+ 
+ #endif
+ 
+ 	}
++
++	if (i == T_SPECTRUM)
++
++		return CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH;
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -8008,5 +8008,11 @@
+ #if CONFIG_CW
+ 
+ 		[T_CW] = TRN(MORSE_TOOL_TITLE, "Morse"),
+ 
+ #endif
++
++#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
++
++		[T_SPECTRUM] = TRX(SPECTRUM_TITLE, "Spectrum"),
++
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -7281,5 +7281,11 @@
+ #if CONFIG_CW
+ 
+ 	case T_CW: ui_push(SCR_MORSE, 0); break;
+ 
+ #endif
++
++#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
++
++	case T_SPECTRUM: ui_push(SCR_SPECTRUM, 0); break;
++
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -10500,3 +10500,9 @@
+ 	[SCR_APRS_MAP] = &ui_aprs_map_screen,
+ 
+ #endif
++
++#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
++
++	[SCR_SPECTRUM] = &ui_spectrum_screen,
++
++#endif
+diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
+--- a/core/ui/ui_rssi.c
++++ b/core/ui/ui_rssi.c
+@@ -1150,9 +1150,186 @@
+ const ui_scr_def_t ui_rssi_graph_screen = {
+ 
+ 	.name = "rssi-graph", .flags = SF_FIELD, .prefix = TRN(RSSI_GRAPH_TITLE, "RSSI graph"),
+ 
+ 	.draw = graph_draw, .key = graph_key, .enter = graph_enter,
+ 
+ };
+ 
++#if CONFIG_MONITOR_SCAN
++
++// --- Spectrum analyzer (Sean, Dec 26, 2026): Tools > Spectrum ---
++// Optional screen, never replaces the cards/home. Bars + white peak line +
++// marker + packed-nibble waterfall over the radio sweep's 56 bins, Mr/card
++// colours through ui_col, RX green. Normal receive pauses while open and
++// PTT is locked out by the sweep session; Back restores the channel.
++static uint8_t spec_span = SPECTRUM_SPAN_DEFAULT;
++static uint8_t spec_marker = SPECTRUM_BINS / 2u;
++static bool spec_hold;
++static uint8_t spec_peak[SPECTRUM_BINS];
++static uint8_t spec_fall[SPECTRUM_WATERFALL_ROWS * SPECTRUM_BINS / 2u];
++static uint32_t spec_seq;
++static bool spec_seq_valid;
++
++static void spec_enter(void)
++{
++	spec_marker = SPECTRUM_BINS / 2u;
++	spec_hold = false;
++	spec_seq_valid = false;
++	memset(spec_peak, 0, sizeof spec_peak);
++	memset(spec_fall, 0, sizeof spec_fall);
++	radio_req_spectrum(spec_span);
++}
++
++static void spec_leave(void)
++{
++	radio_req_spectrum(-1);	// stop the sweep, restore the channel
++}
++
++static bool spec_key(const input_event_t *ev)
++{
++	if ((ev->gesture == GESTURE_PRESS || ev->gesture == GESTURE_REPEAT) &&
++	    (ev->action == ACT_NAV_UP || ev->action == ACT_NAV_DOWN)) {
++		spec_marker = spectrum_marker_move(spec_marker, ev->action == ACT_NAV_UP ? 1 : -1);
++	} else if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
++		spec_span = (uint8_t)((spec_span + 1u) % SPECTRUM_SPANS);
++		memset(spec_peak, 0, sizeof spec_peak);
++		memset(spec_fall, 0, sizeof spec_fall);
++		spec_seq_valid = false;
++		radio_req_spectrum(spec_span);
++	} else if (ev->gesture == GESTURE_LONG && ev->action == ACT_SELECT) {
++		spec_hold = !spec_hold;
++		if (!spec_hold)
++			memset(spec_peak, 0, sizeof spec_peak);
++	} else {
++		return false;
++	}
++	ui_dirty();
++	return true;
++}
++
++static void spec_span_text(char *out, size_t len)
++{
++	static const char *names[SPECTRUM_SPANS] = { "100 kHz", "250 kHz", "500 kHz", "1 MHz", "2 MHz" };
++	str_copy(out, len, names[spec_span < SPECTRUM_SPANS ? spec_span : SPECTRUM_SPAN_DEFAULT]);
++}
++
++static void spec_draw(void)
++{
++	const radio_view_t *v = ui_view();
++	const radio_spectrum_view_t *s = &v->spectrum;
++	const font_t *font = ui_layout.small, *tick = ui_layout.tiny;
++	char text[32];
++	sbuf_t b;
++	if (s->active && (!spec_seq_valid || s->seq != spec_seq)) {
++		spec_seq = s->seq;
++		spec_seq_valid = true;
++		spectrum_peak_fold(spec_peak, s->bins, !spec_hold);
++		spectrum_waterfall_push(spec_fall, s->bins);
++	}
++	spec_span_text(text, sizeof text);
++	gfx_clear(ui_col.bg);
++	int y = ui_draw_top(v, &ui_st, tr(TRX(SPECTRUM_TITLE, "Spectrum")), text) + 2;
++	gfx_text(tick, 2, y, "RX", ui_col.rx);
++	int w = gfx_width();
++	int card_h = font->h + tick->h + 8;
++	int fall_h = (int)SPECTRUM_WATERFALL_ROWS * 3 + 4;
++	int labels_y = ui_layout.hint_y - card_h - fall_h - tick->h - 4;
++	int top = y + tick->h + 4, bottom = labels_y - 2;
++	if (bottom > top + 20) {
++		int plot_h = bottom - top;
++		for (int i = 1; i < 4; i++)
++			gfx_hline(4, top + plot_h * i / 4, w - 8, ui_col.line);
++		int bin_w = (w - 8) / (int)SPECTRUM_BINS;
++		if (bin_w < 1)
++			bin_w = 1;
++		int x0 = (w - bin_w * (int)SPECTRUM_BINS) / 2;
++		int last_x = -1, last_y = 0;
++		for (unsigned i = 0; i < SPECTRUM_BINS; i++) {
++			int x = x0 + (int)i * bin_w;
++			int bar = spectrum_bar_px(s->bins[i], plot_h);
++			if (bar > 0)
++				gfx_fill(x, bottom - bar, bin_w > 1 ? bin_w - 1 : 1, bar,
++					 s->bins[i] >= spectrum_encode(-80) ? ui_col.warn : ui_col.rx);
++			int peak_y = bottom - spectrum_bar_px(spec_peak[i], plot_h);
++			if (spec_peak[i]) {
++				if (last_x >= 0) {
++					gfx_hline(last_x, last_y, x - last_x + 1, ui_col.fg);
++					int first = peak_y < last_y ? peak_y : last_y;
++					int last = peak_y > last_y ? peak_y : last_y;
++					gfx_vline(x, first, last - first + 1, ui_col.fg);
++				} else {
++					gfx_pixel(x, peak_y, ui_col.fg);
++				}
++				last_x = x;
++				last_y = peak_y;
++			} else {
++				last_x = -1;
++			}
++		}
++		int mx = x0 + (int)spec_marker * bin_w + bin_w / 2;
++		gfx_vline(mx, top, plot_h, ui_col.tx);
++		gfx_fill(mx - 2, top, 5, 3, ui_col.tx);
++		// Frequency labels: span edges and centre
++		uint32_t centre = s->active ? s->centre_hz : v->ch.rx_hz;
++		sb_init(&b, text, sizeof text);
++		sb_freq(&b, spectrum_bin_hz(centre, spec_span, 0));
++		gfx_text(tick, 2, labels_y, text, ui_col.dim);
++		sb_init(&b, text, sizeof text);
++		sb_freq(&b, centre);
++		gfx_text(tick, (w - gfx_text_width(tick, text)) / 2, labels_y, text, ui_col.fg);
++		sb_init(&b, text, sizeof text);
++		sb_freq(&b, spectrum_bin_hz(centre, spec_span, SPECTRUM_BINS - 1u));
++		gfx_text(tick, w - gfx_text_width(tick, text) - 2, labels_y, text, ui_col.dim);
++		// Waterfall, newest row on top
++		int fall_y = labels_y + tick->h + 2;
++		for (unsigned row = 0; row < SPECTRUM_WATERFALL_ROWS; row++)
++			for (unsigned i = 0; i < SPECTRUM_BINS; i++) {
++				uint8_t level = spectrum_waterfall_at(spec_fall, row, i);
++				if (level)
++					gfx_fill(x0 + (int)i * bin_w, fall_y + (int)row * 3,
++						 bin_w > 1 ? bin_w - 1 : 1, 2,
++						 level >= 11 ? ui_col.warn : level >= 6 ? ui_col.rx : ui_col.line);
++			}
++	}
++	// Marker card: frequency + honest dBm (raw sample, RSSI graph scale)
++	int card_y = ui_layout.hint_y - card_h;
++	gfx_hline(0, card_y, w, ui_col.line);
++	uint32_t centre = s->active ? s->centre_hz : v->ch.rx_hz;
++	sb_init(&b, text, sizeof text);
++	sb_freq(&b, spectrum_bin_hz(centre, spec_span, spec_marker));
++	gfx_text(font, 4, card_y + 3, text, ui_col.rx);
++	sb_init(&b, text, sizeof text);
++	if (s->bins[spec_marker]) {
++		sb_i32(&b, spectrum_decode(s->bins[spec_marker]));
++		sb_str(&b, " dBm");
++	} else {
++		sb_str(&b, "-- dBm");
++	}
++	gfx_text(font, w - gfx_text_width(font, text) - 4, card_y + 3, text, ui_col.fg);
++	sb_init(&b, text, sizeof text);
++	sb_str(&b, spec_hold ? tr(TRX(SPECTRUM_HOLD_ON, "Peak hold  ")) : tr(TRX(SPECTRUM_PEAK, "Peak  ")));
++	int peak_bin = spectrum_peak_bin(s->bins);
++	if (peak_bin >= 0) {
++		char freq[16];
++		sbuf_t fb;
++		sb_init(&fb, freq, sizeof freq);
++		sb_freq(&fb, spectrum_bin_hz(centre, spec_span, (uint8_t)peak_bin));
++		sb_str(&b, freq);
++	}
++	if (!s->active)
++		sb_str(&b, tr(TRX(SPECTRUM_STARTING, "Starting sweep")));
++	else
++		sb_str(&b, tr(TRX(SPECTRUM_TX_LOCKED, "  TX locked")));
++	gfx_text(tick, 4, card_y + 5 + font->h, text, ui_col.dim);
++	ui_draw_bottom(&ui_st, tr(TRX(SPECTRUM_HINT, "Up/Dn marker OK span Hold OK hold Back")));
++	ui_draw_banner(&ui_st);
++}
++
++const ui_scr_def_t ui_spectrum_screen = {
++	.name = "spectrum", .flags = SF_FIELD, .prefix = TRX(SPECTRUM_TITLE, "Spectrum"),
++	.draw = spec_draw, .key = spec_key, .enter = spec_enter, .leave = spec_leave,
++};
++
+ #endif
++
++#endif
+diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
+--- a/core/ui/ui_rssi.c
++++ b/core/ui/ui_rssi.c
+@@ -746,3 +746,9 @@
+ #include "ui_nav.h"
+ 
+ #include "fmt.h"
++
++#if CONFIG_MONITOR_SCAN
++
++#include "radio/spectrum.h"
++
++#endif
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2765,7 +2765,15 @@
+ #if CONFIG_RSSI_GRAPH
+ 
+ 	if (ui_app_rssi_graph_open())
+ 
+ 		ui_rssi_tick(v, now_ms);
+ 
++#if CONFIG_MONITOR_SCAN
++
++	if (!soft_off && stack[sp].scr == SCR_SPECTRUM)
++
++		ui_dirty();	// sweep bins land about every 20 ms; frame gate caps redraws
++
+ #endif
++
++#endif
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -285,1 +285,1 @@
+-TESTS   += aprsTest aprsMapTest
++TESTS   += aprsTest aprsMapTest spectrumTest
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -291,3 +291,7 @@
+ # APRS radar map math (projection, zoom, bearing, clamps, selection)
+ aprsMapTest: aprsMapTest.c $(CORE)/ui/aprs_map.h
+ 	$(CC) $(CFLAGS) -o $@ aprsMapTest.c
++
++# Spectrum analyzer math (span, bins, peak, waterfall, marker)
++spectrumTest: spectrumTest.c $(CORE)/radio/spectrum.h
++	$(CC) $(CFLAGS) -o $@ spectrumTest.c
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -344,3 +344,4 @@
+ 	./aprsTest
+ 	./aprsMapTest
++	./spectrumTest
+ 	./mdc1200Test
+diff --git a/tests/host/spectrumTest.c b/tests/host/spectrumTest.c
+new file mode 100644
+--- /dev/null
++++ b/tests/host/spectrumTest.c
+@@ -0,0 +1,85 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 Sean Norris (changes)
++// Spectrum analyzer math: span steps, bin mapping, sample encoding, bar
++// scale, peak fold/decay, waterfall shift and marker clamping.
++#include <stdio.h>
++#include <string.h>
++#include "radio/spectrum.h"
++
++static int fails;
++#define CHECK(cond) do { if (!(cond)) { printf("FAIL %s:%d %s\n", __FILE__, __LINE__, #cond); fails++; } } while (0)
++
++int main(void)
++{
++	// Span steps and the 1 MHz default, out-of-range falls back
++	CHECK(spectrum_span_hz(0) == 100000u && spectrum_span_hz(4) == 2000000u);
++	CHECK(spectrum_span_hz(SPECTRUM_SPAN_DEFAULT) == 1000000u);
++	CHECK(spectrum_span_hz(9) == 1000000u);
++
++	// Bin mapping at 462.675 MHz, 1 MHz span: edges and centre straddle
++	uint32_t centre = 462675000u;
++	CHECK(spectrum_bin_hz(centre, 3, 0) > centre - 500000u && spectrum_bin_hz(centre, 3, 0) < centre - 490000u);
++	CHECK(spectrum_bin_hz(centre, 3, SPECTRUM_BINS - 1u) < centre + 500000u &&
++	      spectrum_bin_hz(centre, 3, SPECTRUM_BINS - 1u) > centre + 490000u);
++	CHECK(spectrum_bin_hz(centre, 3, 27) < centre && spectrum_bin_hz(centre, 3, 28) > centre);
++	CHECK(spectrum_bin_hz(centre, 3, 28) - spectrum_bin_hz(centre, 3, 27) >= 1000000u / SPECTRUM_BINS - 1u);
++	CHECK(spectrum_bin_hz(centre, 0, 0) > centre - 50000u);	// 100 kHz span stays narrow
++	CHECK(spectrum_bin_hz(1000u, 4, 0) == 0u);		// never wraps below zero
++
++	// Encoding: 0 = no sample, dBm round-trips, extremes clamp
++	CHECK(spectrum_encode(0) == 0 && spectrum_encode(5) == 0);
++	CHECK(spectrum_decode(spectrum_encode(-62)) == -62);
++	CHECK(spectrum_decode(spectrum_encode(-150)) == -150);
++	CHECK(spectrum_encode(-200) == 1);
++
++	// Bar scale: floor is a stub, ceiling is full, -90 dBm is mid-plot
++	CHECK(spectrum_bar_px(0, 100) == 0);
++	CHECK(spectrum_bar_px(spectrum_encode(-150), 100) == 1);
++	CHECK(spectrum_bar_px(spectrum_encode(-30), 100) == 100);
++	int mid = spectrum_bar_px(spectrum_encode(-90), 100);
++	CHECK(mid > 45 && mid < 56);
++	CHECK(spectrum_level(spectrum_encode(-30)) == 15);
++	CHECK(spectrum_level(0) == 0);
++
++	// Peak fold with and without decay
++	uint8_t bins[SPECTRUM_BINS] = {0}, peak[SPECTRUM_BINS] = {0};
++	bins[10] = spectrum_encode(-70);
++	bins[20] = spectrum_encode(-50);
++	spectrum_peak_fold(peak, bins, false);
++	CHECK(peak[10] == bins[10] && peak[20] == bins[20]);
++	bins[20] = spectrum_encode(-90);
++	spectrum_peak_fold(peak, bins, false);	// hold: peak stays
++	CHECK(peak[20] == spectrum_encode(-50));
++	spectrum_peak_fold(peak, bins, true);	// decay: one step down
++	CHECK(peak[20] == spectrum_encode(-50) - 1);
++	CHECK(spectrum_peak_bin(bins) == 10);
++	memset(bins, 0, sizeof bins);
++	CHECK(spectrum_peak_bin(bins) == -1);
++
++	// Waterfall: newest row on top, older rows shift down, nibbles pack
++	uint8_t rows[SPECTRUM_WATERFALL_ROWS * SPECTRUM_BINS / 2u];
++	memset(rows, 0, sizeof rows);
++	bins[0] = spectrum_encode(-30);
++	bins[1] = spectrum_encode(-90);
++	bins[SPECTRUM_BINS - 1u] = spectrum_encode(-60);
++	spectrum_waterfall_push(rows, bins);
++	CHECK(spectrum_waterfall_at(rows, 0, 0) == 15);
++	CHECK(spectrum_waterfall_at(rows, 0, 1) == spectrum_level(bins[1]));
++	CHECK(spectrum_waterfall_at(rows, 0, SPECTRUM_BINS - 1u) == spectrum_level(bins[SPECTRUM_BINS - 1u]));
++	memset(bins, 0, sizeof bins);
++	spectrum_waterfall_push(rows, bins);
++	CHECK(spectrum_waterfall_at(rows, 0, 0) == 0);
++	CHECK(spectrum_waterfall_at(rows, 1, 0) == 15);	// shifted down intact
++
++	// Marker clamps at both edges, moves freely inside
++	CHECK(spectrum_marker_move(0, -1) == 0);
++	CHECK(spectrum_marker_move(SPECTRUM_BINS - 1u, 1) == SPECTRUM_BINS - 1u);
++	CHECK(spectrum_marker_move(28, 1) == 29 && spectrum_marker_move(28, -1) == 27);
++
++	if (fails) {
++		printf("# FAILED spectrumTest %d\n", fails);
++		return 1;
++	}
++	printf("# PASSED spectrumTest\n");
++	return 0;
++}
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -36,5 +36,15 @@
+-#if CONFIG_RSSI_GRAPH
++// Spectrum is the last visible tool when it is in the build, so every
++// up-wrap path to an existing tool presses Up once more.
++#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
++#define TOOLS_SPECTRUM_UP "up "
++#define TOOLS_SPECTRUM_N 1
++#define TOOLS_LAST_EXISTING "ok 6 up up up"
++#elif CONFIG_RSSI_GRAPH
++#define TOOLS_SPECTRUM_UP ""
++#define TOOLS_SPECTRUM_N 0
+ #define TOOLS_LAST_EXISTING "ok 6 up up"
+ #else
++#define TOOLS_SPECTRUM_UP ""
++#define TOOLS_SPECTRUM_N 0
+ #define TOOLS_LAST_EXISTING "ok 6 up"
+ #endif
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -312,6 +312,6 @@
+-	{ "RSSI graph from Tools", "", "ok 6 up ok rssi:-113 expect:screen=rssi-graph expect:shows=-113 up ok rssi:-72",
++	{ "RSSI graph from Tools", "", "ok 6 " TOOLS_SPECTRUM_UP "up ok rssi:-113 expect:screen=rssi-graph expect:shows=-113 up ok rssi:-72",
+-	  "screen=rssi-graph shows=-72 shows=10_s shows=Auto", 6, false },
++	  "screen=rssi-graph shows=-72 shows=10_s shows=Auto", 6 + TOOLS_SPECTRUM_N, false },
+-	{ "RSSI graph shows a gap for unavailable measurements", "ok 6 up ok rssi:-113", "rssi:0",
++	{ "RSSI graph shows a gap for unavailable measurements", "ok 6 " TOOLS_SPECTRUM_UP "up ok rssi:-113", "rssi:0",
+ 	  "screen=rssi-graph shows=--_dBm", 0, false },
+-	{ "RSSI graph exits with Back", "ok 6 up ok", "back", "screen=tools", 1, false },
++	{ "RSSI graph exits with Back", "ok 6 " TOOLS_SPECTRUM_UP "up ok", "back", "screen=tools", 1, false },
+ #endif
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1221,6 +1221,6 @@
+-	{ "S NXDN trunk table: add a voice channel", "nxdn vfokey quick 4 4 4 back", "ok 6 up ok ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok",
++	{ "S NXDN trunk table: add a voice channel", "nxdn vfokey quick 4 4 4 back", "ok 6 " TOOLS_SPECTRUM_UP "up ok ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok",
+-	  "screen=trunk-table shows=748 shows=464.678125 toast=Saved", 19, false },
++	  "screen=trunk-table shows=748 shows=464.678125 toast=Saved", 19 + TOOLS_SPECTRUM_N, false },
+-	{ "S NXDN trunk table: # deletes a row", "nxdn vfokey quick 4 4 4 back", "ok 6 up ok ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok ctx",
++	{ "S NXDN trunk table: # deletes a row", "nxdn vfokey quick 4 4 4 back", "ok 6 " TOOLS_SPECTRUM_UP "up ok ok 7 4 8 ok 4 6 4 6 7 8 1 2 5 ok ctx",
+-	  "screen=trunk-table hides=748 toast=Deleted", 20, false },
++	  "screen=trunk-table hides=748 toast=Deleted", 20 + TOOLS_SPECTRUM_N, false },
+-	{ "S NXDN trunk table: a short frequency is refused", "nxdn vfokey quick 4 4 4 back", "ok 6 up ok ok 9 ok 1 2 ok",
++	{ "S NXDN trunk table: a short frequency is refused", "nxdn vfokey quick 4 4 4 back", "ok 6 " TOOLS_SPECTRUM_UP "up ok ok 9 ok 1 2 ok",
+-	  "screen=trunk-table hides=Ch_9 toast=Type_MHz_and_decimals,_no_point", 10, false },
++	  "screen=trunk-table hides=Ch_9 toast=Type_MHz_and_decimals,_no_point", 10 + TOOLS_SPECTRUM_N, false },
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -375,3 +375,3 @@
+ #if CONFIG_TONE_SCAN
+-	{ "11 tone search opens on FM", "down tone-search", TOOLS_LAST_EXISTING " ok", "screen=tonescan shows=Search_CTCSS", 4 + CONFIG_RSSI_GRAPH, false },
++	{ "11 tone search opens on FM", "down tone-search", TOOLS_LAST_EXISTING " ok", "screen=tonescan shows=Search_CTCSS", 4 + CONFIG_RSSI_GRAPH + TOOLS_SPECTRUM_N, false },
+ 	{ "11 tone search shows the detected DCS code", "down tone-search " TOOLS_LAST_EXISTING " ok", "down ok",
