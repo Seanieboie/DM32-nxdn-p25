@@ -159,20 +159,16 @@ diff --git a/core/radio/radio.h b/core/radio/radio.h
 diff --git a/core/radio/radio.h b/core/radio/radio.h
 --- a/core/radio/radio.h
 +++ b/core/radio/radio.h
-@@ -443,5 +443,7 @@
- #if CONFIG_MONITOR_SCAN
- 
+@@ -477,2 +477,4 @@
  	radio_monitor_view_t monitor_scan;
- 
 +	radio_spectrum_view_t spectrum;
 +
  #endif
 diff --git a/core/radio/radio.h b/core/radio/radio.h
 --- a/core/radio/radio.h
 +++ b/core/radio/radio.h
-@@ -614,3 +614,7 @@
+@@ -710,2 +710,6 @@
  void radio_req_monitor_scan(uint8_t cmd);
- 
 +// Spectrum sweep: arg 0..SPECTRUM_SPANS-1 starts (centre = tuned RX) or
 +// changes span; arg < 0 stops and restores the channel it took over.
 +void radio_req_spectrum(int32_t arg);
@@ -181,24 +177,17 @@ diff --git a/core/radio/radio.h b/core/radio/radio.h
 diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
 --- a/core/radio/radio_sm.h
 +++ b/core/radio/radio_sm.h
-@@ -195,3 +195,5 @@
+@@ -220,2 +220,4 @@
  	RREQ_MONITOR_SCAN,	// arg: RADIO_MONITOR_*
- 
 +	RREQ_SPECTRUM,		// arg: span index to start/change, < 0 stop/restore
 +
  #endif
 diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
 --- a/core/radio/radio_sm.h
 +++ b/core/radio/radio_sm.h
-@@ -282,9 +282,17 @@
- #if CONFIG_CW
- 
- 	struct cw_rx monitor_cw;
- 
+@@ -318,3 +318,11 @@
  	uint8_t monitor_wpm;
- 
  #endif
- 
 +	// Spectrum sweep session: shares monitor_saved_* and the board RX-only
 +	// lock with Frequency Scan; the two sessions never own RX together.
 +	bool spectrum_active;
@@ -211,50 +200,41 @@ diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
 diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
 --- a/core/radio/radio_task.c
 +++ b/core/radio/radio_task.c
-@@ -2092,3 +2092,3 @@
- 	if (board.radio->monitor_tx_blocked != NULL && board.radio->monitor_tx_blocked() &&
- 
+@@ -2092,2 +2092,2 @@
+ 	    !(__atomic_load_n(&auto_navigation_enabled, __ATOMIC_ACQUIRE) && radio_auto_navigation(req->type)) &&
 -	    req->type != RREQ_MONITOR_SCAN && req->type != RREQ_SETTINGS &&
 +	    req->type != RREQ_MONITOR_SCAN && req->type != RREQ_SPECTRUM && req->type != RREQ_SETTINGS &&
 diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
 --- a/core/radio/radio_task.c
 +++ b/core/radio/radio_task.c
-@@ -2188,3 +2188,5 @@
+@@ -2188,2 +2188,4 @@
  void radio_req_monitor_scan(uint8_t cmd) { post(RREQ_MONITOR_SCAN, cmd, pdMS_TO_TICKS(50)); }
- 
 +void radio_req_spectrum(int32_t arg) { post(RREQ_SPECTRUM, arg, pdMS_TO_TICKS(50)); }
 +
  #endif
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1540,7 +1540,7 @@
+@@ -1540,4 +1540,4 @@
  #if CONFIG_MONITOR_SCAN
- 
 -	if (mc_session_tx_blocked(&sm->monitor_session))
 +	if (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)
- 
  		return false;
- 
  #else
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1609,7 +1609,7 @@
+@@ -1609,4 +1609,4 @@
  #if CONFIG_MONITOR_SCAN
- 
 -	if (mc_session_tx_blocked(&sm->monitor_session))
 +	if (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)
- 
  		return TXDENY_INHIBIT;
- 
  #endif
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1504,5 +1504,162 @@
+@@ -10750,4 +10750,161 @@
  	monitor_view_update(sm);
- 
  }
  
 +// --- Spectrum analyzer (Sean, Dec 26, 2026): Tools > Spectrum ---
@@ -414,83 +394,65 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +		(void)spectrum_start(sm, (uint8_t)arg, now_ms);
 +}
 +
- static uint8_t monitor_evidence
+ static uint8_t monitor_evidence(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1828,23 +1828,35 @@
+@@ -10990,17 +10990,30 @@
  #if CONFIG_MONITOR_SCAN
- 
  	if (req->type == RREQ_MONITOR_SCAN) {
- 
  		monitor_command(sm, req->arg, now_ms);
- 
  		return;
- 
  	}
- 
--	if (sm->monitor_session.owns_rx) {
 +	if (req->type == RREQ_SPECTRUM) {
- 
--		if (req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY)
++
 +		spectrum_command(sm, req->arg, now_ms);
 +
 +		return;
 +
 +	}
 +
+-	if (sm->monitor_session.owns_rx) {
 +	if (sm->monitor_session.owns_rx || sm->spectrum_active) {
-+
-+		if (req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY && req->type != RREQ_SETTINGS)
- 
+-		if (req->type == RREQ_MONITOR) {
++		if (req->type == RREQ_MONITOR && sm->monitor_session.owns_rx) {
+ 			monitor_listen_key(sm, req->arg == 1, now_ms);
+ 			return;
+ 		}
+ 		bool navigate = sm->view.monitor_scan.auto_digital && radio_auto_navigation(req->type);
+-		if (!navigate && req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY)
++		if ((!navigate || sm->spectrum_active) && req->type != RREQ_POWER_OFF &&
++		    req->type != RREQ_STANDBY && req->type != RREQ_SETTINGS)
  			return; // discard retunes and every pending TX producer under RX ownership
- 
 -		if (!monitor_stop(sm, now_ms))
 +		if (sm->monitor_session.owns_rx && !monitor_stop(sm, now_ms))
 +
 +			return;
 +
 +		if (sm->spectrum_active && !spectrum_stop(sm, now_ms))
- 
  			return;
- 
  	}
- 
  #endif
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1866,15 +1866,15 @@
+@@ -11160,8 +11160,8 @@
  #if CONFIG_MONITOR_SCAN
- 
 -	if (sm->monitor_session.owns_rx) {
 +	if (sm->monitor_session.owns_rx || sm->spectrum_active) {
- 
  		sm->led_now = now_ms;
- 
  		follow_volume(sm);
- 
  		battery_poll(sm, now_ms);
- 
  		return;
- 
  	}
- 
  #endif
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -1896,11 +1896,19 @@
- #if CONFIG_MONITOR_SCAN
- 
- 	if (sm->monitor_session.owns_rx) {
- 
+@@ -12570,4 +12570,12 @@
  		monitor_tick(sm, now_ms);
- 
  		return;
- 
  	}
- 
 +	if (sm->spectrum_active) {
 +
 +		spectrum_tick(sm, now_ms);
@@ -499,7 +461,7 @@ diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
 +
 +	}
 +
- #endif
+ 	if (sm->view.ch.mode == RADIO_MODE_AUTO && !sm->auto_suspended && !sm->view.scan &&
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
@@ -509,13 +471,10 @@ diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
 diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
 --- a/core/ui/ui_nav.h
 +++ b/core/ui/ui_nav.h
-@@ -130,7 +130,13 @@
+@@ -174,4 +174,10 @@
  extern const ui_scr_def_t ui_rssi_graph_screen;
- 
  void ui_rssi_reset(void);
- 
  void ui_rssi_tick(const radio_view_t *v, uint32_t now_ms);
- 
 +#if CONFIG_MONITOR_SCAN
 +
 +extern const ui_scr_def_t ui_spectrum_screen;
@@ -526,26 +485,20 @@ diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -7034,1 +7034,2 @@
--       T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW, T_COUNT };
-+       T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW,
-+       T_SPECTRUM, T_COUNT };
+@@ -8249,2 +8249,2 @@
+        T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW,
+-       T_SATELLITE, T_NXDN_CHMAP, T_COUNT };
++       T_SATELLITE, T_NXDN_CHMAP, T_SPECTRUM, T_COUNT };
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -7062,13 +7062,17 @@
+@@ -8281,7 +8281,11 @@
  	if (i == T_CW) {
- 
  #if CONFIG_CW
- 
  		return true;
- 
  #else
- 
  		return false;
- 
  #endif
- 
  	}
 +
 +	if (i == T_SPECTRUM)
@@ -554,11 +507,9 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -8008,5 +8008,11 @@
+@@ -8350,4 +8350,10 @@
  #if CONFIG_CW
- 
  		[T_CW] = TRN(MORSE_TOOL_TITLE, "Morse"),
- 
  #endif
 +
 +#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
@@ -566,14 +517,13 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +		[T_SPECTRUM] = TRX(SPECTRUM_TITLE, "Spectrum"),
 +
 +#endif
+ #if CONFIG_SATELLITE_TLE
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -7281,5 +7281,11 @@
+@@ -8489,4 +8489,10 @@
  #if CONFIG_CW
- 
  	case T_CW: ui_push(SCR_MORSE, 0); break;
- 
  #endif
 +
 +#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
@@ -581,12 +531,12 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 +	case T_SPECTRUM: ui_push(SCR_SPECTRUM, 0); break;
 +
 +#endif
+ 	case T_POSITION:
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -10500,3 +10500,9 @@
+@@ -11690,2 +11690,8 @@
  	[SCR_APRS_MAP] = &ui_aprs_map_screen,
- 
  #endif
 +
 +#if CONFIG_MONITOR_SCAN && CONFIG_RSSI_GRAPH
@@ -597,15 +547,12 @@ diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
 --- a/core/ui/ui_rssi.c
 +++ b/core/ui/ui_rssi.c
-@@ -1150,9 +1150,186 @@
+@@ -576,5 +576,183 @@
  const ui_scr_def_t ui_rssi_graph_screen = {
- 
  	.name = "rssi-graph", .flags = SF_FIELD, .prefix = TRN(RSSI_GRAPH_TITLE, "RSSI graph"),
- 
  	.draw = graph_draw, .key = graph_key, .enter = graph_enter,
- 
  };
- 
++
 +#if CONFIG_MONITOR_SCAN
 +
 +// --- Spectrum analyzer (Sean, Dec 26, 2026): Tools > Spectrum ---
@@ -787,9 +734,10 @@ diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
 diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
 --- a/core/ui/ui_rssi.c
 +++ b/core/ui/ui_rssi.c
-@@ -746,3 +746,9 @@
+@@ -374,4 +374,10 @@
+ #include "config.h"
+ #if CONFIG_RSSI_GRAPH
  #include "ui_nav.h"
- 
  #include "fmt.h"
 +
 +#if CONFIG_MONITOR_SCAN
@@ -800,13 +748,10 @@ diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -2765,7 +2765,15 @@
+@@ -3360,4 +3360,12 @@
  #if CONFIG_RSSI_GRAPH
- 
  	if (ui_app_rssi_graph_open())
- 
  		ui_rssi_tick(v, now_ms);
- 
 +#if CONFIG_MONITOR_SCAN
 +
 +	if (!soft_off && stack[sp].scr == SCR_SPECTRUM)
