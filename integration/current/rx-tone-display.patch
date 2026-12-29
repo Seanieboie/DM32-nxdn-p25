@@ -1,8 +1,8 @@
 diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
-index 1c7c4e1..d8f59a8 100644
+index 217b3a9..4306f90 100644
 --- a/core/radio/radio_sm.c
 +++ b/core/radio/radio_sm.c
-@@ -994,6 +994,43 @@
+@@ -1067,6 +1067,43 @@ static void tone_scan_end(radio_sm_t *sm, uint8_t phase)
  		changed(sm);
  	}
  }
@@ -46,15 +46,15 @@ index 1c7c4e1..d8f59a8 100644
  #endif
  
  #if CONFIG_SATELLITE_TLE
-@@ -1139,6 +1176,7 @@
- 
+@@ -1119,6 +1156,7 @@ static bool tune(radio_sm_t *sm, uint32_t now_ms)
+ #endif
  #if CONFIG_TONE_SCAN
  	tone_scan_end(sm, RADIO_TSCAN_IDLE);
 +	rx_tone_disp_end(sm);
  #endif
  	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
- 
-@@ -1394,6 +1432,69 @@
+ #if CONFIG_SFR_CWID
+@@ -1809,6 +1847,69 @@ static void tone_scan_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t no
  		}
  	}
  }
@@ -124,27 +124,28 @@ index 1c7c4e1..d8f59a8 100644
  #endif
  
  // Busy channel lockout (FM): refuse while the channel is in use (by anyone, or by a group with another tone)
-@@ -10998,6 +11099,8 @@ static bool bcl_busy(const radio_sm_t *sm)
- 
- 
+@@ -11862,6 +11963,8 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 		return;	// a rapid re-key waits until no practice PCM is queued
+ #endif
  #if CONFIG_TONE_SCAN
 +	if (req->type == RREQ_TONE_SCAN || (req->type == RREQ_PTT && req->arg != 0))
 +		rx_tone_disp_end(sm);
  	if (!alert && req->type != RREQ_TONE_SCAN && req->type != RREQ_DMR_FOCUS && req->type != RREQ_SETTINGS &&
  	    sm->view.tone_scan_phase != RADIO_TSCAN_IDLE) {
  		bool stop_ptt = tone_scan_active(sm) && req->type == RREQ_PTT && req->arg != 0;
-@@ -12504,5 +12607,6 @@ static bool bcl_busy(const radio_sm_t *sm)
+@@ -13173,6 +13276,7 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
  		tone_scan_poll(sm, &st, now_ms);
  		return;
  	}
 +	rx_tone_disp_poll(sm, &st, now_ms);
  #endif
  #if CONFIG_DMR
+ 	// The modem may not report a level per burst: then the call's level is the held one while a call is heard. A
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
-index 7877ed7..6c91fc1 100644
+index 5d2d4ae..95f02d2 100644
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -361,5 +361,12 @@
+@@ -370,6 +370,13 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
  				sb_str(&b, " R");
  				sb_tone(&b, &v->ch.rx_tone);
  			}
@@ -157,11 +158,12 @@ index 7877ed7..6c91fc1 100644
 +#endif
  		}
  		rx = receiving;
+ #if CONFIG_MDC1200
 diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
-index 612052b..c19ae88 100644
+index 68bcf8e..db28cd6 100644
 --- a/core/ui/custom_ui.inc
 +++ b/core/ui/custom_ui.inc
-@@ -1361,5 +1361,12 @@
+@@ -1485,6 +1485,13 @@ static __attribute__((noinline)) bool cu_home(const radio_view_t *v, const ui_st
  				sb_str(&b, " R");
  				sb_tone(&b, &v->ch.rx_tone);
  			}
@@ -174,11 +176,12 @@ index 612052b..c19ae88 100644
 +#endif
  		}
  		rx = receiving;
+ #if CONFIG_MDC1200
 diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
-index 3ac93c3..d3cb371 100644
+index a187793..45f8df9 100644
 --- a/tests/host/radioFeaturesTest.c
 +++ b/tests/host/radioFeaturesTest.c
-@@ -1521,6 +1521,30 @@
+@@ -1953,6 +1953,30 @@ static void test_tone_scan(void)
  	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
  	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
  }
@@ -209,10 +212,11 @@ index 3ac93c3..d3cb371 100644
  #endif
  
  static void test_vfo_scan(void)
-@@ -4499,5 +4523,6 @@ static void test_vfo_scan(void)
- 
+@@ -5517,6 +5541,7 @@ int main(void)
+ 	test_fast_dmr_scan();
  #if CONFIG_TONE_SCAN
  	test_tone_scan();
 +	test_rx_tone_display();
  #endif
  	test_vfo_scan();
+ 	test_scan_boundaries_and_leds();

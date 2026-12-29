@@ -32,7 +32,7 @@ index d70bf5b..254d2c4 100644
  };
  
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 44e3ca1..f1905cf 100644
+index 7afede6..c4105fb 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
 @@ -261,7 +261,8 @@ typedef struct {
@@ -69,10 +69,10 @@ index 44e3ca1..f1905cf 100644
  #define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
  #define SETTINGS_PAGE_BYTES	236u
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
-index 5d2d4ae..63c79d7 100644
+index 95f02d2..71b4645 100644
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -551,6 +551,315 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+@@ -558,6 +558,315 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
  	return true;
  }
  
@@ -412,10 +412,10 @@ index fb1fb5b..77e943a 100644
  	case UI_SET_THEME:
  		ui_theme_set((uint8_t)v);
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 74b715e..532e433 100644
+index 0199e00..e408121 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -9935,6 +9935,12 @@ static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12
+@@ -9912,6 +9912,12 @@ static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12
  	TRX(SET_VALUE_CLOCK_24H, "24-hour") };
  static const int16_t v_dist[] = { 0, 1 };
  static const tr_id_t n_dist[] = { TRX(SET_VALUE_DIST_KM, "km"), TRX(SET_VALUE_DIST_MI, "miles") };
@@ -428,7 +428,7 @@ index 74b715e..532e433 100644
  #endif
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
-@@ -9979,9 +9985,14 @@ static const set_item_t s_display[] = {
+@@ -9956,9 +9962,14 @@ static const set_item_t s_display[] = {
  	NUMBER(TRX(SET_LABEL_CLOCK_TZ, "Clock UTC offset"), "utc timezone", UI_SET_CLOCK_TZ, -12, 14, 1, "h"),
  	LIST(TRX(SET_LABEL_DISTANCE_UNITS, "Distance units"), "km miles aprs distance", UI_SET_DISTANCE_UNITS, v_dist, n_dist),
  #endif
@@ -444,8 +444,8 @@ index 74b715e..532e433 100644
 +#endif
  };
  #if CONFIG_DSTAR_TX_EQ
- static const int16_t v_dstar_tx_eq[] = { DSTAR_TX_EQ_NORMAL, DSTAR_TX_EQ_LOW_CUT, DSTAR_TX_EQ_BRIGHT,
-@@ -10267,7 +10278,7 @@ static bool set_hidden(const set_item_t *s)
+ static const int16_t v_dstar_tx_eq[] = { DSTAR_TX_EQ_NORMAL, DSTAR_TX_EQ_LOW_CUT, DSTAR_TX_EQ_BRIGHT };
+@@ -10242,7 +10253,7 @@ static bool set_hidden(const set_item_t *s)
  		return hwopt_visible() == 0;	// none, or every one detected
  #endif
  #if CONFIG_UI_KAWAII
@@ -454,7 +454,7 @@ index 74b715e..532e433 100644
  		return !ui_style_available();
  #endif
  #if CONFIG_KEY_ASSIGN
-@@ -10621,6 +10632,11 @@ static const char *set_why_not(const set_item_t *s)
+@@ -10591,6 +10602,11 @@ static const char *set_why_not(const set_item_t *s)
  			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
  		return NULL;
  	}
@@ -513,7 +513,7 @@ index f9497b1..bc6498d 100644
  // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
  // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
-index e00ca38..bd0f740 100644
+index b866de5..da4ac08 100644
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
 @@ -527,6 +527,8 @@ typedef enum {
@@ -526,7 +526,7 @@ index e00ca38..bd0f740 100644
  } ui_setting_t;
  
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
-index 4aedbce..5866394 100644
+index de5f151..55f3517 100644
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
 @@ -382,7 +382,10 @@ int32_t ui_svc_setting_get(uint8_t id)
@@ -635,10 +635,10 @@ index 9ba99f8..64a42a2 100644
  	test_startup_pin();
  #endif
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index 68e422c..14e7892 100644
+index ad1caa6..0cb31dc 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -4463,6 +4463,13 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4460,6 +4460,13 @@ static bool run_token(char *t, char *err, size_t len)
  		return true;
  	}
  #endif
@@ -653,7 +653,7 @@ index 68e422c..14e7892 100644
  		board.bands = extended_bands;
  		board.band_count = sizeof extended_bands / sizeof extended_bands[0];
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 4e93df2..ae8d615 100644
+index 846ac28..da3a4c2 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -346,7 +346,7 @@ static const flow_t flows[] = {
@@ -692,7 +692,7 @@ index 4e93df2..ae8d615 100644
  #endif
  #if CONFIG_AM_RX && CONFIG_VFO
  	{ "S AM airband step on a radio that receives AM", "am", "ok 7 3 down down down down", "shows=AM_airband_step", 7, false },
-@@ -2687,10 +2688,13 @@ static void scan_channel_number_checks(void)
+@@ -2686,10 +2687,13 @@ static void scan_channel_number_checks(void)
  			continue;
  		}
  		int name_height = sim_text_height(name);
@@ -708,7 +708,7 @@ index 4e93df2..ae8d615 100644
  #else
  			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
  #endif
-@@ -3038,6 +3042,122 @@ static void lock_persistence_checks(void)
+@@ -3037,6 +3041,122 @@ static void lock_persistence_checks(void)
  	printf("# Lock persistence checked\n");
  }
  
@@ -831,7 +831,7 @@ index 4e93df2..ae8d615 100644
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
  // Trunk following as cards (Mr/Bubble/Default), plus scan/entry in cards
  static void trunk_card_checks(void)
-@@ -3640,7 +3760,7 @@ int main(int argc, char **argv)
+@@ -3639,7 +3759,7 @@ int main(int argc, char **argv)
  {
      (void)argc; (void)argv;
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
@@ -840,7 +840,7 @@ index 4e93df2..ae8d615 100644
  #endif
  #if CONFIG_UI_COLOR
      if (argc > 1 && !strcmp(argv[1], "--deleted-styles")) { deleted_style_theme_checks(); return fails != 0; }
-@@ -3648,6 +3768,7 @@ int main(int argc, char **argv)
+@@ -3647,6 +3767,7 @@ int main(int argc, char **argv)
  #endif
  	lock_persistence_checks();
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
