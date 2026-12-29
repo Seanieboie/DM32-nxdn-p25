@@ -253,6 +253,7 @@ BATCH2_POST_COLOR_PATCHES = (
 	'ram-reclaim2.patch',
 	'rx-tone-display.patch',
 	'displays-advanced-stage1-pro.patch',
+	'displays-advanced-stage2-dual.patch',
 )
 
 
