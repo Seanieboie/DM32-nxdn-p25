@@ -433,6 +433,31 @@ index 0ed8197..a59fd13 100644
  #if CONFIG_DUAL_WATCH
  // Dual watch in the same cards/palette, TX included: the transmitting pane gets a red
  // outline and TX badge, the bottom bar carries the timer. Same fallbacks as cu_home_dual,
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index db28cd6..3da4057 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1225,7 +1225,11 @@
+ 	}
+ }
+ 
+-// "45s AGO", "1m AGO" (or just "45s"): the seconds, minutes, hours or days since a call
++#endif
++
++// "45s AGO", "1m AGO" (or just "45s"): the seconds, minutes, hours or days since a call.
++// Outside the BUBBLE_FONT guard above: trunk_home (card_home.inc) calls it in
++// the Compact font too, where cu_heard below is not compiled (CI #275).
+ static void cu_age(char *out, size_t cap, uint32_t ms, bool ago)
+ {
+ 	uint32_t sec = ms / 1000u, n = sec;
+@@ -1241,6 +1245,7 @@
+ 		sb_str(&b, " AGO");
+ }
+ 
++#if CONFIG_UI_BUBBLE_FONT
+ // The last calls heard, newest first, for every mode that keeps them (Sean,
+ // Dec 18, 2026: history list on all modes): DMR/P25/NXDN rows from the
+ // recent list, YSF/M17/D-STAR the one classic_recent caller, FM the last
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
 index 238dd83..0c16b4f 100644
 --- a/core/ui/ui_menus.c
