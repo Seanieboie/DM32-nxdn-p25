@@ -1355,15 +1355,20 @@ def main():
 	# variants and the experimental Phase 2 / bench images keep the stack, unchanged.
 	network_options = ('CONFIG_DMR_IP_GATEWAY=n', 'CONFIG_NET_PPP=n') \
 		if args.variant == 'full' and not args.p25_phase2 and not args.bench_tx_1p25m else ()
-	if network_options and picker_features is None:
+	features_mk = tree / 'config/features.mk'
+	if network_options and picker_features is None and features_mk.is_file():
 		# Persist the plain network-off defaults in the prepared tree:
 		# the workflow's D-STAR TX EQ disabled step is a bare make in
 		# this tree and does not repeat the options above, so it built
 		# network-on and overflowed by 14,692 B in #287. A makefile
 		# assignment is overridden by any command-line CONFIG_ (plain
 		# passes =n, picker gateway-on passes =y), so the plain image
-		# is unchanged and extra makes in this tree mirror it.
-		with open(tree / 'config/features.mk', 'a') as f:
+		# is unchanged and extra makes in this tree mirror it. Guarded
+		# on the file existing (#289): signal-tools tests drive main()
+		# with prepare() mocked and no prepared tree, so there is no
+		# config/features.mk to append to -- and no bare make follows
+		# there either. A real plain build always has it after prepare().
+		with open(features_mk, 'a') as f:
 			f.write('\n# MR513 plain build: network stack off (Sean, Dec 28, 2026)\n'
 			        'CONFIG_DMR_IP_GATEWAY = n\nCONFIG_NET_PPP = n\n')
 	eq_options = ('CONFIG_DSTAR_TX_EQ=n', 'BUILD=build/dm32-no-dstar-tx-eq') \
