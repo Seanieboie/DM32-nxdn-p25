@@ -49,10 +49,10 @@ index 64ac0fb..0cbed1d 100644
  #define SETTINGS_HOME_LAYOUT_MASK	(0x03u << SETTINGS_HOME_LAYOUT_SHIFT)
  static inline uint8_t settings_home_layout(const settings_t *s)
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
-index 0ed8197..82eb01e 100644
+index 0ed8197..a59fd13 100644
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -1085,6 +1085,379 @@ static __attribute__((noinline)) bool dual_home(const radio_view_t *v, const ui_
+@@ -1085,6 +1085,380 @@ static __attribute__((noinline)) bool dual_home(const radio_view_t *v, const ui_
  }
  #endif
  
@@ -157,12 +157,6 @@ index 0ed8197..82eb01e 100644
 +#else
 +		sb_nac(&b, receiving ? p->nac : p->rx_nac);
 +#endif
-+		if (vc_hz) {
-+			sb_str(&b, "  VC ");
-+			sb_u32(&b, vc_hz / 1000000u, 1);
-+			sb_chr(&b, '.');
-+			sb_u32(&b, (vc_hz % 1000000u) / 100u, 4);
-+		}
 +	}
 +#endif
 +#if CONFIG_DMR_TRUNK
@@ -245,7 +239,14 @@ index 0ed8197..82eb01e 100644
 +		sb_u32(&b, (cc_hz % 1000000u) / 100u, 4);
 +	} else
 +		sb_str(&b, "NO CONTROL CHANNEL");
-+	if (state_word[0]) {
++	if (vc_hz) {
++		// VC rides the CC line: the phase/NAC line below is full at the
++		// stock 8px face, and the header already carries the state word
++		sb_str(&b, "  VC ");
++		sb_u32(&b, vc_hz / 1000000u, 1);
++		sb_chr(&b, '.');
++		sb_u32(&b, (vc_hz % 1000000u) / 100u, 4);
++	} else if (state_word[0]) {
 +		sb_str(&b, "  ");
 +		sb_str(&b, state_word);
 +	}
@@ -292,7 +293,7 @@ index 0ed8197..82eb01e 100644
 +	// Cards share the room above the pinned lower meter; density and large
 +	// text drop detail rows first, the caller and meter never drop.
 +	int meter_y = h - CU_BAR_H - CU_STRIP_Y - (lg ? 36 : 44);
-+	int heard_h = lg ? 36 : 52, tg_h = lg ? 84 : 72;
++	int heard_h = lg ? 36 : 44, tg_h = lg ? 84 : 68;
 +	int site_h = meter_y - CU_GAP - heard_h - CU_GAP - tg_h - CU_GAP - y;
 +	if (site_h < 40)
 +		site_h = 40;
@@ -307,8 +308,8 @@ index 0ed8197..82eb01e 100644
 +		sb_str(&b, "HOLD TG ");
 +		sb_u32(&b, held, 1);
 +		int cw = cu_tw(L->small, frame->rest) + 16;
-+		if (cw > bw / 2)
-+			cw = bw / 2;
++		if (cw > bw * 3 / 5)
++			cw = bw * 3 / 5;	// "HOLD TG 65001" whole at the stock 8px face too
 +		ch_chip(x0 + bw - 8 - cw, y + 5, 22, frame->rest, CU_AMBER, CU_ONCOL, cw);
 +		name_room = bw - cw - 32;
 +	}
@@ -624,7 +625,7 @@ index 865bbe6..60a895c 100644
  	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
  	ui_svc_setting_set(UI_SET_TOT_S, 180);
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index ca5bdfa..cfe22bc 100644
+index ca5bdfa..d22ed89 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -3085,14 +3085,14 @@ static void pro_layout_checks(void)
@@ -774,9 +775,9 @@ index ca5bdfa..cfe22bc 100644
 +		     "expect:shows=TG_65001 expect:shows=RID_3101234 "
 +		     "expect:shows=VC_852.3500", err, sizeof err)
 +#if CONFIG_UI_BUBBLE_FONT
-+	    || sim_text_height("RID 3101234") < 19
++	    || sim_text_height("RID 3101234") < 12
 +#endif
-+	    || gfx_get_pixel(120, 180) != RGB565(0, 255, 0)) {
++	    || gfx_get_pixel(120, 188) != RGB565(0, 255, 0)) {
 +		printf("FAIL Trunk caller main: %s (height %d)\n", err,
 +		       sim_text_height("RID 3101234"));
 +		fails++;
@@ -815,7 +816,7 @@ index ca5bdfa..cfe22bc 100644
 +	ui_apply_setting(UI_SET_HOME_LAYOUT, 3);
 +	if (!sim_run("t3 dlpos:3 t3state:follow pttdown wait:300 expect:shows=TRUNK_BOARD "
 +		     "expect:shows=TX", err, sizeof err) ||
-+	    gfx_get_pixel(120, 180) != RGB565(255, 0, 0) ||
++	    gfx_get_pixel(120, 188) != RGB565(255, 0, 0) ||
 +	    !sim_run("pttup wait:200", err, sizeof err)) {
 +		printf("FAIL Trunk DMR TX: %s\n", err);
 +		fails++;
