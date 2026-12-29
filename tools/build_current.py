@@ -250,6 +250,9 @@ BATCH2_POST_COLOR_PATCHES = (
 	'spectrum-analyzer.patch',
 	'streamline-1a-gfx-palette.patch',
 	'streamline-1b-spectrum-throttle.patch',
+	'ram-reclaim2.patch',
+	'rx-tone-display.patch',
+	'displays-advanced-stage1-pro.patch',
 )
 
 
