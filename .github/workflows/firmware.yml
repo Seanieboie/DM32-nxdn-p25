@@ -92,11 +92,14 @@ jobs:
 
       - name: Build D-STAR with transmit EQ disabled
         run: |
-          # build/current is the plain full build (tools/build_current.py): P25 Phase 2 plus
-          # DMR call replay back on (Sean, Dec 14, 2026); mirror that config here
-          make -C build/current -j4 BOARD=dm32 CROSS="$GITHUB_WORKSPACE/toolchain/bin/csky-elf-" \
-            BUILD=build/dm32-no-dstar-tx-eq CONFIG_DSTAR=y CONFIG_DSTAR_TX_EQ=n CONFIG_M17=y \
-            CONFIG_MDC1200=y CONFIG_NET_HTTP=n CONFIG_SFR=n CONFIG_DMR_REPLAY=y CONFIG_AIR_RAW=n all stack-check
+          # Own prepared tree via build_current.py (#291): it mirrors the plain
+          # config (Phase 2, replay, network stack off) on the make command line
+          # and adds CONFIG_DSTAR_TX_EQ=n, excluding dPMR. A bare make in
+          # build/current cannot do this: appending network-off assignments to
+          # config/features.mk lands after FEATURE_DEFS is expanded, so C code
+          # saw the network on while source selection saw it off (undefined
+          # network symbols). build/current stays untouched for the tests below.
+          python3 tools/build_current.py --tree build/no-dstar-tx-eq --no-dstar-tx-eq --jobs 4
 
       - name: Check digital voice and the MMDVM modem interface
         run: |
