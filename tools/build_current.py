@@ -79,12 +79,13 @@ PICKER_PATCH_SKIPS = {
 	'dual-layout': ('displays-advanced-stage2-dual.patch',),
 	'trunk-layout': ('displays-advanced-stage3-trunk.patch',),
 	'rx-tone-display': ('rx-tone-display.patch',),
+	'dpmr': ('dpmr-rx-tx.patch',),
 }
 # Not built in the plain tree: selecting one is a clear error, never a
-# silent no-op. dPMR/TETRA/SSTV exist upstream only as separate variants.
-# (Dual/trunk layouts shipped green #272/#276 and are real features.)
+# silent no-op. TETRA/SSTV exist upstream only as separate variants.
+# (Dual/trunk layouts shipped green #272/#276; dPMR RX+TX ham bands
+# is patch-level dpmr-rx-tx.patch stacked after Trunk.)
 PICKER_PLANNED = {
-	'dpmr': 'dPMR is a separate upstream variant, not in the plain MR513 stack',
 	'tetra': 'TETRA RX is a separate upstream variant, not in the plain MR513 stack',
 	'sstv': 'SSTV is in the upstream Signal Tools variant, not in the plain MR513 stack',
 }
@@ -101,17 +102,17 @@ PICKER_STAGED = ()
 # dmr=off is refused until a CONFIG_DMR=n build is proven.
 PICKER_PRESETS = {
 	'mr513-full': frozenset((
-		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17',
+		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr',
 		'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
 		'rx-tone-display', 'mdc1200', 'caller-history')),
 	'lite': frozenset((
 		'dmr', 'p25', 'nxdn', 'aprs-map',
 		'rx-tone-display', 'mdc1200', 'caller-history')),
 	'trunk-listener': frozenset((
-		'dmr', 'p25', 'nxdn', 'pro-layout', 'dual-layout', 'trunk-layout',
+		'dmr', 'p25', 'nxdn', 'dpmr', 'pro-layout', 'dual-layout', 'trunk-layout',
 		'rx-tone-display', 'caller-history')),
 	'digital-ham': frozenset((
-		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17',
+		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr',
 		'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
 		'rx-tone-display', 'caller-history')),
 	'analog-aprs': frozenset((
@@ -195,6 +196,12 @@ def picker_resolve(preset, features_arg):
 	if features['trunk-layout'] and not features['dual-layout']:
 		raise SystemExit('feature picker: trunk-layout=on needs dual-layout=on '
 		                 '(the Trunk patch stacks on the Dual patch)')
+	if features['dpmr'] and not features['nxdn']:
+		raise SystemExit('feature picker: dpmr=on needs nxdn=on '
+		                 '(dPMR rides the NXDN engine)')
+	if features['dpmr'] and not features['pro-layout']:
+		raise SystemExit('feature picker: dpmr=on needs pro-layout=on '
+		                 '(the dPMR patch stacks on the Pro patch)')
 	if not features['caller-history']:
 		raise SystemExit('feature picker: caller-history=off is not supported: caller/'
 		                 'last-heard history is patch-level inside card-home-ui.patch '
@@ -486,6 +493,7 @@ BATCH2_POST_COLOR_PATCHES = (
 	'displays-advanced-stage1-pro.patch',
 	'displays-advanced-stage2-dual.patch',
 	'displays-advanced-stage3-trunk.patch',
+	'dpmr-rx-tx.patch',
 )
 
 

@@ -1,0 +1,1362 @@
+diff --git a/core/codeplug/codeplug.h b/core/codeplug/codeplug.h
+index d775c85..36e93e0 100644
+--- a/core/codeplug/codeplug.h
++++ b/core/codeplug/codeplug.h
+@@ -81,7 +81,7 @@ enum { CP_DMR_PRIV_DEFAULT, CP_DMR_PRIV_AES, CP_DMR_PRIV_BASIC, CP_DMR_PRIV_ENHA
+ #define CODEPLUG_ANI_POST	0x02u	// send it when PTT is released
+ #define CODEPLUG_ANI_DECODE	0x04u	// decode the IDs received on the channel and show the caller's
+ 
+-#define VFO_DIG_NXDN_MASK	0x03u	// 0 default, 1 NXDN48, 2 NXDN96
++#define VFO_DIG_NXDN_MASK	0x03u	// 0 default, 1 NXDN48, 2 NXDN96, 3 dPMR
+ #define VFO_DIG_YSF_MASK		0x0Cu	// 0 default, 1 YSF Wide, 2 YSF Narrow (shifted by 2)
+ #define VFO_DIG_P25_AES		0x10u	// P25 KID 0 is valid
+ #define VFO_DIG_DMR_OFF		0x20u	// DMR privacy explicitly disabled on this VFO
+@@ -100,7 +100,8 @@ enum { CP_DMR_PRIV_DEFAULT, CP_DMR_PRIV_AES, CP_DMR_PRIV_BASIC, CP_DMR_PRIV_ENHA
+ #define VFO_DMR_TYPE_LEGACY	0u
+ #define VFO_DMR_TYPE_BASIC	1u
+ #define VFO_DMR_TYPE_ENHANCED	2u
+-enum { VFO_VARIANT_DEFAULT, VFO_VARIANT_FIRST, VFO_VARIANT_SECOND, VFO_VARIANT_AM };
++enum { VFO_VARIANT_DEFAULT, VFO_VARIANT_FIRST, VFO_VARIANT_SECOND, VFO_VARIANT_AM, VFO_VARIANT_DPMR };
++// VFO_VARIANT_DPMR (RREQ_MODE arg2) is stored as VFO_DIG_NXDN_MASK value 3; AM keeps 3 in the arg2 namespace
+ 
+ 
+ // channel_t.alias_tx: what the channel sends as talker alias on each timeslot (text = our radio name)
+diff --git a/core/codeplug/codeplug_modes.h b/core/codeplug/codeplug_modes.h
+index 72f8670..4b1df88 100644
+--- a/core/codeplug/codeplug_modes.h
++++ b/core/codeplug/codeplug_modes.h
+@@ -65,7 +65,7 @@ bool radio_dstar_fits(void);
+ 	X(3, P25_TRUNK, "P25T", CONFIG_P25_TRUNK && CODEPLUG_RUNS_P25)	/* P25 trunked, receive only (radio_p25.c) */ \
+ 	X(4, NXDN, "NXDN", CODEPLUG_RUNS_NXDN)	/* NXDN conventional: the radio core runs it (core/radio/radio_nxdn.c) */ \
+ 	X(5, AM, "AM", CONFIG_AM_RX)	/* AM, receive only, on any frequency the receiver tunes; a board whose receiver can't parks it (radio_sm.c) */ \
+-	X(10, DPMR, "dPMR", CODEPLUG_RUNS_NXDN)	/* conventional voice RX */ \
++	X(10, DPMR, "dPMR", CODEPLUG_RUNS_NXDN)	/* Mode 1 conventional voice, TX ham bands only */ \
+ 	X(6, YSF, "YSF", CODEPLUG_RUNS_YSF)	/* YSF conventional: the radio core runs it (core/radio/radio_ysf.c) */ \
+ 	X(7, M17, "M17", CODEPLUG_RUNS_M17)	/* M17 stream mode voice: the radio core runs it (core/radio/radio_m17.c) */ \
+ 	X(8, NXDN_SCRAMBLER, "NXDN-S", CONFIG_NXDN_SCRAMBLER && CODEPLUG_RUNS_NXDN)	/* conventional NXDN, 15-bit voice scrambler */ \
+diff --git a/core/nxdn/nxdn_engine.c b/core/nxdn/nxdn_engine.c
+index cafe724..aaeb270 100644
+--- a/core/nxdn/nxdn_engine.c
++++ b/core/nxdn/nxdn_engine.c
+@@ -141,11 +141,96 @@ static void on_end(void *ctx)
+ 	e->played = false;
+ }
+ 
+-// ETSI TS 102 658 §§7.1–7.5, 11.1. Each 80 ms traffic frame carries six shortened
+-// Hamming(12,8) words, column-interleaved and whitened with PN9, followed by four AMBE+2 frames.
+-static bool dpmr_voice_cch(const uint8_t *air, uint8_t *fn)
++// ETSI TS 102 658 Mode 1 dPMR on this engine: receive (late entry from the CCH) and transmit (preamble,
++// Communications_Start header, voice superframes, End frame). Framing adapted from the M17Forge project's
++// dPMR Mode 1 reference (MIT, Copyright (c) 2026 M17Forge contributors; clauses 5, 6.1, 7, 11.1 and annex A),
++// clear voice only: no AES, no manufacturer-specific content. Each 80 ms traffic frame carries a 72-bit CCH
++// (six shortened Hamming(12,8) words, column-interleaved, PN9 whitened) and four AMBE+2 frames.
++static const uint8_t DPMR_FS1[6] = { 0x57, 0xFF, 0x5F, 0x75, 0xD5, 0x77 };
++static const uint8_t DPMR_FS2[3] = { 0x5F, 0xF7, 0x7D };
++static const uint8_t DPMR_FS3[3] = { 0x7D, 0xDF, 0xF5 };
++#define DPMR_ID_ALL 0xF833A6u	// "*******", All Talkgroup (table A.4)
++// Table 6.1: the channel-code sync words
++static const uint8_t DPMR_CC_TABLE[64][3] = {
++	{0x57,0x5F,0x77},{0x57,0x75,0x77},{0x57,0xDD,0x75},{0x57,0xF7,0x75},{0x55,0x57,0x7D},{0x55,0x7D,0x7D},
++	{0x55,0xD5,0x7F},{0x55,0xFF,0x7F},{0x5F,0x55,0x5F},{0x5F,0x7F,0x5F},{0x5F,0xD7,0x5D},{0x5F,0xFD,0x5D},
++	{0x5D,0x5D,0x55},{0x5D,0x77,0x55},{0x5D,0xDF,0x57},{0x5D,0xF5,0x57},{0x77,0x5D,0xD7},{0x77,0x77,0xD7},
++	{0x77,0xDF,0xD5},{0x77,0xF5,0xD5},{0x75,0x55,0xDD},{0x75,0x7F,0xDD},{0x75,0xD7,0xDF},{0x75,0xFD,0xDF},
++	{0x7F,0x57,0xFF},{0x7F,0x7D,0xFF},{0x7F,0xD5,0xFD},{0x7F,0xFF,0xFD},{0x7D,0x5F,0xF5},{0x7D,0x75,0xF5},
++	{0x7D,0xDD,0xF7},{0x7D,0xF7,0xF7},{0xD7,0x55,0xF7},{0xD7,0x7F,0xF7},{0xD7,0xD7,0xF5},{0xD7,0xFD,0xF5},
++	{0xD5,0x5D,0xFD},{0xD5,0x77,0xFD},{0xD5,0xDF,0xFF},{0xD5,0xF5,0xFF},{0xDF,0x5F,0xDF},{0xDF,0x75,0xDF},
++	{0xDF,0xDD,0xDD},{0xDF,0xF7,0xDD},{0xDD,0x57,0xD5},{0xDD,0x7D,0xD5},{0xDD,0xD5,0xD7},{0xDD,0xFF,0xD7},
++	{0xF7,0x57,0x57},{0xF7,0x7D,0x57},{0xF7,0xD5,0x55},{0xF7,0xFF,0x55},{0xF5,0x5F,0x5D},{0xF5,0x75,0x5D},
++	{0xF5,0xDD,0x5F},{0xF5,0xF7,0x5F},{0xFF,0x5D,0x7F},{0xFF,0x77,0x7F},{0xFF,0xDF,0x7D},{0xFF,0xF5,0x7D},
++	{0xFD,0x55,0x75},{0xFD,0x7F,0x75},{0xFD,0xD7,0x77},{0xFD,0xFD,0x77},
++};
++// Table 7.2: the parity nibble each data bit (X7 first) adds; the syndrome of a single error in bit j
++static const uint8_t DPMR_HAM_COL[12] = { 14, 7, 10, 5, 11, 12, 6, 3, 8, 4, 2, 1 };
++
++uint32_t dpmr_id_from_dial(const char *s)
++{
++	static const uint32_t w[7] = { 1464100, 146410, 14641, 1331, 121, 11, 1 };
++	if (s == NULL || strlen(s) != 7)
++		return 0;
++	if (strcmp(s, "*******") == 0)
++		return DPMR_ID_ALL;
++	if (s[0] >= '0' && s[0] <= '9' && strcmp(s + 1, "******") == 0)
++		return 0xF8339Cu + (uint32_t)(s[0] - '0');	// all call within a prefix (table A.3)
++	uint32_t id = 0;
++	for (unsigned i = 0; i < 7; i++) {
++		unsigned v;
++		if (s[i] >= '0' && s[i] <= '9')
++			v = (unsigned)(s[i] - '0');
++		else if (s[i] == '*' && i >= 3)
++			v = 10;
++		else
++			return 0;
++		id += v * w[i];
++	}
++	return id & 0xFFFFFFu;
++}
++
++bool dpmr_dial_from_id(uint32_t id, char out[8])
++{
++	static const uint32_t w[7] = { 1464100, 146410, 14641, 1331, 121, 11, 1 };
++	if (id == DPMR_ID_ALL) {
++		memcpy(out, "*******", 8);
++		return true;
++	}
++	if (id >= 0xF8339Cu && id < 0xF8339Cu + 10u) {
++		out[0] = (char)('0' + (id - 0xF8339Cu));
++		memcpy(out + 1, "******", 7);
++		return true;
++	}
++	for (unsigned i = 0; i < 7; i++) {
++		uint32_t v = id / w[i];
++		if (v > 10u || (v == 10u && i < 3))
++			return false;
++		out[i] = v == 10u ? '*' : (char)('0' + v);
++		id -= v * w[i];
++	}
++	out[7] = 0;
++	return true;
++}
++
++uint8_t dpmr_cc_from_hz(uint32_t hz, bool raster_6k25)
++{
++	uint32_t r = hz % 400000u;
++	if (raster_6k25)
++		r = r >= 3125u ? r - 3125u : r + 400000u - 3125u;
++	return (uint8_t)(((r + 3125u) / 6250u) & 63u);
++}
++
++bool dpmr_tx_ham_hz(uint32_t hz)
++{
++	return (hz >= 144000000u && hz <= 148000000u) || (hz >= 222000000u && hz <= 225000000u) ||
++	       (hz >= 420000000u && hz <= 450000000u) || (hz >= 902000000u && hz <= 928000000u);
++}
++
++// The CCH of a payload frame: frame number and that frame's 12-bit ID half (frames 0/1 called, 2/3 calling).
++// Standard voice or voice with slow data only; manufacturer-specific content is not played
++static bool dpmr_voice_cch(const uint8_t *air, uint8_t *fn, uint16_t *id12)
+ {
+-	static const uint8_t syndrome[12] = {14,7,10,5,11,12,6,3,8,4,2,1};
+ 	uint16_t words[6] = {0}, pn = 0x1FF;
+ 	uint8_t data[6], crc = 0;
+ 	for (unsigned i = 0; i < 72; i++) {
+@@ -157,10 +242,10 @@ static bool dpmr_voice_cch(const uint8_t *air, uint8_t *fn)
+ 		uint8_t err = 0;
+ 		for (unsigned j = 0; j < 12; j++)
+ 			if (words[i] & (0x800u >> j))
+-				err ^= syndrome[j];
++				err ^= DPMR_HAM_COL[j];
+ 		if (err) {
+ 			unsigned j = 0;
+-			while (j < 12 && syndrome[j] != err) j++;
++			while (j < 12 && DPMR_HAM_COL[j] != err) j++;
+ 			if (j == 12) return false;
+ 			words[i] ^= 0x800u >> j;
+ 		}
+@@ -171,36 +256,58 @@ static bool dpmr_voice_cch(const uint8_t *air, uint8_t *fn)
+ 		}
+ 	}
+ 	*fn = data[0] >> 6;
++	*id12 = (uint16_t)(((data[0] & 0x3Fu) << 6) | (data[1] >> 2));
+ 	unsigned mode = ((data[1] & 3u) << 1) | (data[2] >> 7);
+-	return crc == 0 && mode <= 1 && (data[2] & 0x60u) == 0; // standard voice or voice with slow data
++	return crc == 0 && mode <= 1 && (data[2] & 0x60u) == 0;
+ }
+ 
+ static uint16_t dpmr_head(const air_frame_t *f, void *ctx)
+ {
+ 	uint8_t fn;
++	uint16_t id12;
+ 	(void)ctx;
+-	return dpmr_voice_cch(f->hard + 3, &fn) && !(fn & 1u) ? 384 : 0;
++	return dpmr_voice_cch(f->hard + 3, &fn, &id12) && !(fn & 1u) ? 384 : 0;
+ }
+ 
+ static void dpmr_frame(const air_frame_t *f, void *ctx)
+ {
+ 	nxdn_engine_t *e = ctx;
+ 	uint8_t fn;
+-	if (f->nsyms != 192 || !dpmr_voice_cch(f->hard + 3, &fn) ||
++	uint16_t id12;
++	if (f->nsyms != 192 || !dpmr_voice_cch(f->hard + 3, &fn, &id12) ||
+ 	    (f->offset ? fn != e->dpmr_next_fn : (fn & 1u) != 0)) {
+ 		on_end(e);
+ 		return;
+ 	}
+ 	e->dpmr_next_fn = (uint8_t)((fn + 1u) & 3u);
+ 	if (!e->played) {
++		e->dpmr_id_have = 0;
++		e->dpmr_id_part[0] = e->dpmr_id_part[1] = 0;
+ 		view_begin(e);
+ 		e->view.rx_active = e->view.rx_played = true;
+ 		e->view.rx_calls++;
++		e->view.dpmr_src = e->view.dpmr_dst = 0;
+ 		view_end(e);
+ 		e->played = true;
+ 		if (e->hooks.rx_start)
+ 			e->hooks.rx_start(&e->view.rx, e->ctx);
+ 	}
++	// Half an ID per frame: both halves of an ID before it is shown (late entry, clause 11.1)
++	unsigned who = fn < 2 ? 0 : 1;	// 0 called, 1 calling
++	if (fn & 1u)
++		e->dpmr_id_part[who] = (e->dpmr_id_part[who] & 0xFFF000u) | id12;
++	else
++		e->dpmr_id_part[who] = (e->dpmr_id_part[who] & 0xFFFu) | ((uint32_t)id12 << 12);
++	e->dpmr_id_have = (uint8_t)(e->dpmr_id_have | (1u << fn));
++	if ((e->dpmr_id_have & 0xFu) == 0xFu &&
++	    (e->view.dpmr_dst != e->dpmr_id_part[0] || e->view.dpmr_src != e->dpmr_id_part[1])) {
++		view_begin(e);
++		e->view.dpmr_dst = e->dpmr_id_part[0];
++		e->view.dpmr_src = e->dpmr_id_part[1];
++		view_end(e);
++		if (e->hooks.rx_update)
++			e->hooks.rx_update(&e->view.rx, e->ctx);
++	}
+ 	if (e->hooks.rx_voice) {
+ 		for (unsigned i = 0; i < 4; i++)
+ 			e->hooks.rx_voice(f->hard + 12 + i * NXDN_EHR_BYTES, e->ctx);
+@@ -217,14 +324,250 @@ const air_mode_t dpmr_rx_mode = {
+ 	.head = dpmr_head, .rx_frame = dpmr_frame, .rx_lost = on_end,
+ };
+ 
++// ── dPMR transmit framing (clauses 6.1, 7, 11.1), bits MSB first into the block ──
++static unsigned dpmr_get_bit(const uint8_t *b, unsigned i) { return (b[i >> 3] >> (7 - (i & 7))) & 1u; }
++static void dpmr_put_bit(uint8_t *b, unsigned i, unsigned v)
++{
++	uint8_t m = (uint8_t)(0x80u >> (i & 7));
++	b[i >> 3] = v ? (uint8_t)(b[i >> 3] | m) : (uint8_t)(b[i >> 3] & ~m);
++}
++static void dpmr_put_bits(uint8_t *b, unsigned *pos, uint32_t v, unsigned n)
++{
++	while (n--)
++		dpmr_put_bit(b, (*pos)++, (v >> n) & 1u);
++}
++static void dpmr_copy(uint8_t *out, unsigned *pos, const uint8_t *in, unsigned nbytes)
++{
++	for (unsigned i = 0; i < nbytes; i++)
++		dpmr_put_bits(out, pos, in[i], 8);
++}
++// CRC7 X^7+X^3+1 / CRC8 X^8+X^2+X+1 from zero (clause 7)
++static uint8_t dpmr_crc(const uint8_t *b, unsigned nbits, unsigned width, uint8_t poly)
++{
++	uint8_t top = (uint8_t)(1u << (width - 1)), mask = (uint8_t)((1u << width) - 1u), r = 0;
++	for (unsigned i = 0; i < nbits; i++) {
++		unsigned fb = ((r & top) ? 1u : 0u) ^ dpmr_get_bit(b, i);
++		r = (uint8_t)((r << 1) & mask);
++		if (fb)
++			r ^= poly;
++	}
++	return r;
++}
++static uint16_t dpmr_ham_encode(uint8_t d)
++{
++	uint8_t p = 0;
++	for (unsigned j = 0; j < 8; j++)
++		if (d & (0x80u >> j))
++			p ^= DPMR_HAM_COL[j];
++	return (uint16_t)(((uint16_t)d << 4) | p);
++}
++// PN9 X^9+X^5+1, preset to all ones at the start of each field
++static void dpmr_scramble(uint8_t *b, unsigned start, unsigned nbits)
++{
++	uint16_t pn = 0x1FF;
++	for (unsigned i = 0; i < nbits; i++) {
++		dpmr_put_bit(b, start + i, dpmr_get_bit(b, start + i) ^ (pn & 1u));
++		pn = (uint16_t)((pn >> 1) | (((pn ^ (pn >> 4)) & 1u) << 8));
++	}
++}
++// Data bytes to Hamming words, column-interleaved (tables 7.3, 7.4): air bit k is bit k/nbytes of word k%nbytes
++static void dpmr_ham_interleave(uint8_t *out, unsigned pos, const uint8_t *data, unsigned nbytes)
++{
++	uint16_t w[10];
++	for (unsigned i = 0; i < nbytes; i++)
++		w[i] = dpmr_ham_encode(data[i]);
++	for (unsigned k = 0; k < 12 * nbytes; k++)
++		dpmr_put_bit(out, pos + k, (w[k % nbytes] >> (11 - k / nbytes)) & 1u);
++}
++
++// The header's MI: Communications_Start, standard voice, clear (MI_TYPE/MI_DET not applicable)
++static void dpmr_put_mi(uint8_t *out, unsigned pos, const nxdn_engine_cfg_t *cfg)
++{
++	uint8_t d[10] = {0};
++	unsigned p = 0;
++	dpmr_put_bits(d, &p, 0, 4);					// message type
++	dpmr_put_bits(d, &p, cfg->dpmr_called & 0xFFFFFFu, 24);		// ID0+1 called
++	dpmr_put_bits(d, &p, cfg->dpmr_calling & 0xFFFFFFu, 24);	// ID2+3 calling
++	dpmr_put_bits(d, &p, 0, 3);					// mode: standard voice
++	dpmr_put_bits(d, &p, 0, 2);					// version: standard
++	dpmr_put_bits(d, &p, cfg->dpmr_all_call ? 0u : 1u, 2);		// format
++	dpmr_put_bits(d, &p, cfg->emergency ? 1u : 0u, 1);
++	dpmr_put_bits(d, &p, 0, 1 + 3 + 8);				// PM, MI_TYPE, MI_DET
++	dpmr_put_bits(d, &p, dpmr_crc(d, 72, 8, 0x07), 8);
++	dpmr_ham_interleave(out, pos, d, 10);
++	dpmr_scramble(out, pos, 120);
++}
++
++// Preamble (72 bits) + header (FS1, MI, CC, MI) = one 192-symbol block
++static void dpmr_tx_head(nxdn_engine_t *e)
++{
++	unsigned pos = 0;
++	memset(e->dpmr_block, 0x5F, 9);
++	pos = 72;
++	dpmr_copy(e->dpmr_block, &pos, DPMR_FS1, 6);
++	dpmr_put_mi(e->dpmr_block, pos, &e->cfg);
++	pos += 120;
++	dpmr_copy(e->dpmr_block, &pos, DPMR_CC_TABLE[e->cfg.dpmr_cc & 63u], 3);
++	dpmr_put_mi(e->dpmr_block, pos, &e->cfg);
++}
++
++// One payload frame's head (FS2 or CC, then the CCH); TCH bytes are written as voice arrives
++static void dpmr_tx_payload_head(nxdn_engine_t *e)
++{
++	unsigned fn = e->dpmr_fn & 3u, pos = 0;
++	dpmr_copy(e->dpmr_block, &pos, (fn & 1u) ? DPMR_CC_TABLE[e->cfg.dpmr_cc & 63u] : DPMR_FS2, 3);
++	uint32_t id = fn < 2 ? e->cfg.dpmr_called : e->cfg.dpmr_calling;
++	uint8_t d[6] = {0};
++	unsigned p = 0;
++	dpmr_put_bits(d, &p, fn, 2);
++	dpmr_put_bits(d, &p, (fn & 1u) ? id & 0xFFFu : (id >> 12) & 0xFFFu, 12);
++	dpmr_put_bits(d, &p, 0, 3 + 2);				// mode, version: standard voice
++	dpmr_put_bits(d, &p, e->cfg.dpmr_all_call ? 0u : 1u, 2);
++	dpmr_put_bits(d, &p, e->cfg.emergency ? 1u : 0u, 1);
++	dpmr_put_bits(d, &p, 0, 1 + 18);				// reserved, slow data (none)
++	dpmr_put_bits(d, &p, dpmr_crc(d, 41, 7, 0x09), 7);
++	dpmr_ham_interleave(e->dpmr_block, pos, d, 6);
++	dpmr_scramble(e->dpmr_block, pos, 72);
++	memset(e->dpmr_block + 12, 0, 36);
++}
++
++// FS3 + END (clause 7.7: one 36-bit block, repeated), 48 symbols
++static void dpmr_tx_end_frame(nxdn_engine_t *e)
++{
++	unsigned pos = 0;
++	dpmr_copy(e->dpmr_block, &pos, DPMR_FS3, 3);
++	uint8_t d[3] = {0};
++	unsigned p = 0;
++	dpmr_put_bits(d, &p, 0, 17);
++	dpmr_put_bits(d, &p, dpmr_crc(d, 17, 7, 0x09), 7);
++	for (unsigned rep = 0; rep < 2; rep++)
++		for (unsigned i = 0; i < 3; i++)
++			dpmr_put_bits(e->dpmr_block, &pos, dpmr_ham_encode(d[i]), 12);
++	dpmr_scramble(e->dpmr_block, 24, 72);
++}
++
++enum { DPMR_TX_HEAD, DPMR_TX_SF, DPMR_TX_END, DPMR_TX_DONE };
++static void dpmr_tx_block(nxdn_engine_t *e, uint8_t state)
++{
++	e->dpmr_tx_state = state;
++	e->dpmr_sent = 0;
++	e->dpmr_nvoice = 0;
++	if (state == DPMR_TX_HEAD) {
++		dpmr_tx_head(e);
++		e->dpmr_nsyms = e->dpmr_ready = 192;
++	} else if (state == DPMR_TX_SF) {
++		e->dpmr_nsyms = 192;	// nothing of a frame is on air before its first voice frame
++		e->dpmr_ready = 0;
++	} else if (state == DPMR_TX_END) {
++		dpmr_tx_end_frame(e);
++		e->dpmr_nsyms = e->dpmr_ready = 48;
++	} else {
++		e->dpmr_nsyms = e->dpmr_ready = 0;
++	}
++}
++static bool dpmr_tx_wants_voice(const nxdn_engine_t *e)
++{
++	return e->dpmr_tx_state == DPMR_TX_SF && e->dpmr_nvoice < 4;
++}
++static bool dpmr_tx_voice(nxdn_engine_t *e, const uint8_t tch[NXDN_EHR_BYTES])
++{
++	if (!dpmr_tx_wants_voice(e))
++		return false;
++	if (e->dpmr_nvoice == 0)
++		dpmr_tx_payload_head(e);
++	memcpy(e->dpmr_block + 12 + e->dpmr_nvoice * NXDN_EHR_BYTES, tch, NXDN_EHR_BYTES);
++	e->dpmr_nvoice++;
++	e->dpmr_ready = (uint16_t)(48u + 36u * e->dpmr_nvoice);
++	return true;
++}
++static void dpmr_tx_sent(nxdn_engine_t *e, uint16_t n, bool ending)
++{
++	e->dpmr_sent = (uint16_t)(e->dpmr_sent + n);
++	if (e->dpmr_sent < e->dpmr_nsyms || e->dpmr_tx_state == DPMR_TX_DONE)
++		return;
++	if (e->dpmr_tx_state == DPMR_TX_HEAD) {
++		e->dpmr_fn = 0;
++		dpmr_tx_block(e, ending ? DPMR_TX_END : DPMR_TX_SF);
++	} else if (e->dpmr_tx_state == DPMR_TX_SF) {
++		e->dpmr_fn = (uint8_t)((e->dpmr_fn + 1u) & 3u);
++		// Whole superframes on air (clause 11.1.1): the end waits for frame 4
++		dpmr_tx_block(e, ending && e->dpmr_fn == 0 ? DPMR_TX_END : DPMR_TX_SF);
++		if (e->dpmr_tx_state == DPMR_TX_SF && ending)
++			while (dpmr_tx_voice(e, e->dpmr_silence))
++				;
++	} else {
++		dpmr_tx_block(e, DPMR_TX_DONE);
++	}
++}
++static void dpmr_tx_finish_over(nxdn_engine_t *e)
++{
++	memcpy(e->dpmr_silence, e->cfg.silence, NXDN_EHR_BYTES);
++	if (e->dpmr_tx_state == DPMR_TX_SF && e->dpmr_fn == 0 && e->dpmr_sent == 0 && e->dpmr_nvoice == 0) {
++		dpmr_tx_block(e, DPMR_TX_END);	// a superframe with nothing on air yet is not sent
++		return;
++	}
++	while (dpmr_tx_voice(e, e->dpmr_silence))
++		;
++}
++
+ static const nxdn_call_sink_t sink = { on_start, on_update, on_voice, on_end };
+ 
+ // ── Transmit ──
+ // Symbols to the session while its queue has room. A voice frame the encoder has not made yet is waited for as
+ // long as the air can spare: once less than the provider's lead plus one more chunk is queued, silence goes instead
++static void dpmr_tx_fill(nxdn_engine_t *e)
++{
++	const hal_air_t *air = e->session.air;
++	uint32_t rate = e->mode->profile.sym_rate;
++	if (e->session.fit & AIR_FIT_RATE_DOUBLED)
++		rate *= 2;
++	uint16_t lead = (uint16_t)(air->tx_lead_ms * rate / 1000 + air->tx_chunk_syms);
++	for (;;) {
++		if (e->dpmr_tx_state == DPMR_TX_DONE) {
++			air_session_tx_finish(&e->session);
++			return;
++		}
++		if (e->tx_stop && !e->tx_ended) {
++			e->tx_ended = true;
++			dpmr_tx_finish_over(e);
++			continue;
++		}
++		uint16_t n = (uint16_t)(e->dpmr_ready - e->dpmr_sent);
++		if (!n) {
++			uint8_t ehr[NXDN_EHR_BYTES];
++			if (e->hooks.tx_voice && e->hooks.tx_voice(ehr, e->ctx) && dpmr_tx_voice(e, ehr))
++				continue;
++			if (!dpmr_tx_wants_voice(e))
++				return;
++			if (!e->hooks.tx_voice ||
++			    (air_session_tx_state(&e->session) != AIR_TX_PRIMING && air_session_tx_queued(&e->session) < lead)) {
++				if (e->hooks.tx_voice)
++					e->view.tx_filler++;
++				if (!dpmr_tx_voice(e, e->cfg.silence))
++					return;
++			} else {
++				return;
++			}
++			continue;
++		}
++		uint16_t space = air_session_tx_space(&e->session);
++		if (!space)
++			return;
++		if (n > space)
++			n = space;
++		if (!air_session_tx(&e->session, e->dpmr_block, e->dpmr_sent, n))
++			return;
++		dpmr_tx_sent(e, n, e->tx_ended);
++	}
++}
++
+ static void tx_fill(void *ctx)
+ {
+ 	nxdn_engine_t *e = ctx;
++	if (e->cfg.dpmr) {
++		dpmr_tx_fill(e);
++		return;
++	}
+ 	const hal_air_t *air = e->session.air;
+ 	// The queue counts provider symbols. The HR_C7000 sends each NXDN48 symbol twice at 4800 symbols/s.
+ 	uint32_t rate = e->mode->profile.sym_rate;
+@@ -296,7 +639,7 @@ bool nxdn_engine_begin(nxdn_engine_t *e, const hal_air_t *air, const nxdn_engine
+ 	fix_dst(&e->cfg);
+ 	e->hooks = *hooks;
+ 	e->ctx = ctx;
+-	if (cfg->dpmr_rx) {
++	if (cfg->dpmr) {
+ 		e->mode = &dpmr_rx_mode;
+ 		if (!(air_session_fit(air, e->mode) & AIR_FIT_RX))
+ 			return false;
+@@ -338,8 +681,21 @@ void nxdn_engine_set(nxdn_engine_t *e, const nxdn_engine_cfg_t *cfg)
+ 
+ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
+ {
+-	if (e->cfg.dpmr_rx || !air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) || !e->cfg.silence)
++	if (!air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) || !e->cfg.silence)
+ 		return false;
++	if (e->cfg.dpmr) {
++		// The radio core's ham-band gate and a mappable identity, or nothing goes out
++		if (!e->cfg.dpmr_tx_ok || e->cfg.dpmr_calling == 0 ||
++		    (e->cfg.dpmr_called == 0 && !e->cfg.dpmr_all_call))
++			return false;
++		if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
++			e->tx_stop = e->tx_ended = false;
++			if (e->cfg.dpmr_all_call && e->cfg.dpmr_called == 0)
++				e->cfg.dpmr_called = DPMR_ID_ALL;
++			dpmr_tx_block(e, DPMR_TX_HEAD);
++		}
++		return air_session_tx_prime(&e->session);
++	}
+ 	if (air_session_tx_state(&e->session) == AIR_TX_IDLE) {
+ 		nxdn_vcall_t v = {
+ 			.msg = NXDN_MSG_VCALL,
+@@ -393,7 +749,7 @@ bool nxdn_engine_tx_prepare(nxdn_engine_t *e)
+ 
+ bool nxdn_engine_tx_burst(nxdn_engine_t *e, const uint8_t *msg)
+ {
+-	if (e->cfg.dpmr_rx || !air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) ||
++	if (e->cfg.dpmr || !air_session_is_open(&e->session) || !(e->session.fit & AIR_FIT_TX) ||
+ 	    air_session_tx_state(&e->session) != AIR_TX_IDLE)
+ 		return false;
+ 	e->tx_stop = e->tx_ended = true;	// one burst: nothing to end
+diff --git a/core/nxdn/nxdn_engine.h b/core/nxdn/nxdn_engine.h
+index deec92c..2e35280 100644
+--- a/core/nxdn/nxdn_engine.h
++++ b/core/nxdn/nxdn_engine.h
+@@ -37,7 +37,12 @@ typedef struct {
+ } nxdn_engine_hooks_t;
+ 
+ typedef struct {
+-	bool dpmr_rx;		// standard dPMR conventional voice on a dedicated receive-only memory
++	bool dpmr;		// standard dPMR Mode 1 conventional voice (kind 10 / VFO variant), RX and TX
++	uint32_t dpmr_called;	// 24-bit air IDs (dpmr_id_from_dial); called 0 with dpmr_all_call: all call
++	uint32_t dpmr_calling;	// our own air ID; 0: no identity, PTT refused
++	uint8_t dpmr_cc;	// channel code 0..63, from the TX frequency (dpmr_cc_from_hz)
++	bool dpmr_all_call;
++	bool dpmr_tx_ok;	// radio core's ham-band + identity gate; the engine refuses PTT without it
+ 	bool rate9600;		// 9600 bit/s, 12.5 kHz (EHR voice); else 4800 bit/s, 6.25 kHz
+ 	uint8_t rx_ran;		// NXDN_RAN_ANY: every system's calls
+ 	uint8_t tx_ran;
+@@ -69,6 +74,7 @@ typedef struct {
+ 	nxdn_call_t rx;		// its fields; kept after it ends (the last call heard)
+ 	uint8_t tx;		// air_tx_state_t
+ 	uint32_t rx_calls, tx_calls;
++	uint32_t dpmr_src, dpmr_dst;	// dPMR calling/called air IDs from the CCH, 0 until both halves are in
+ 	uint32_t tx_filler;	// silence frames sent because the encoder had none ready
+ } nxdn_engine_view_t;
+ 
+@@ -86,6 +92,14 @@ typedef struct {
+ 	volatile bool tx_stop;		// the radio core let go: end at the next frame boundary
+ 	bool tx_ended;			// ... and the call layer knows
+ 	uint8_t dpmr_next_fn;	// odd numbered CCH expected after the last FS2
++	uint32_t dpmr_id_part[2];	// called/calling as the CCH brings them, a 12-bit half per frame
++	uint8_t dpmr_id_have;	// bit fn: that frame's ID half is in
++	uint8_t dpmr_tx_state;	// DPMR_TX_* in nxdn_engine.c
++	uint8_t dpmr_fn;	// payload frame of the superframe being sent, 0..3
++	uint8_t dpmr_nvoice;	// TCH frames filled in the payload frame in hand
++	uint16_t dpmr_nsyms, dpmr_ready, dpmr_sent;
++	uint8_t dpmr_block[48];	// one 192-symbol TX block (preamble+header, payload, or end)
++	uint8_t dpmr_silence[NXDN_EHR_BYTES];	// completes an ended superframe
+ 	bool played;			// the call in hand passes the squelch
+ 	volatile bool recheck;		// nxdn_engine_set changed what passes it
+ 	volatile uint8_t seq;		// odd while the provider's task writes view
+@@ -94,7 +108,16 @@ typedef struct {
+ 	int8_t soft[NXDN_FRAME_SYMS];		// ... and its soft values, for the Viterbi decoder
+ } nxdn_engine_t;
+ 
+-extern const air_mode_t dpmr_rx_mode;
++extern const air_mode_t dpmr_rx_mode;	// the dPMR air profile (RX and TX)
++
++// dPMR identities (ETSI TS 102 658 annex A): a 7-digit dial string as a 24-bit air ID, 0 when it does not map;
++// "*******" is the all call. dpmr_dial_from_id is the inverse, for display (out holds 8 bytes)
++uint32_t dpmr_id_from_dial(const char *s);
++bool dpmr_dial_from_id(uint32_t id, char out[8]);
++// Channel code 0..63 from the channel center frequency (clause 6.1.5.1); raster_6k25: on a 6.25 kHz raster
++uint8_t dpmr_cc_from_hz(uint32_t hz, bool raster_6k25);
++// An amateur band dPMR may transmit on (the board's TX bands still apply on top)
++bool dpmr_tx_ham_hz(uint32_t hz);
+ 
+ // The mode for a rate
+ const air_mode_t *nxdn_engine_mode(bool rate9600);
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index 2cb47a0..83df401 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -73,6 +73,7 @@ typedef enum {
+ 	TXDENY_BENCH, TXDENY_TRUNK, TXDENY_AIR_NO_TX,
+ 	TXDENY_CPU,	// the mode's voice codec can't keep up on this core (M17's Codec 2: radio_air_ops_t.tx_fault)
+ 	TXDENY_VOICE_INPUT, TXDENY_NO_CALLSIGN,
++	TXDENY_DPMR_HAM,	// dPMR transmits on ham bands only (GMRS and other non-ham TX frequencies refuse)
+ } tx_deny_t;
+ 
+ // Busy channel lockout (FM): CARRIER refuses PTT while anything is heard on the channel; WRONG_TONE only while a
+diff --git a/core/radio/radio_nxdn.c b/core/radio/radio_nxdn.c
+index 3461dec..eed4823 100644
+--- a/core/radio/radio_nxdn.c
++++ b/core/radio/radio_nxdn.c
+@@ -5,6 +5,7 @@
+ #include "config.h"
+ #if CONFIG_NXDN	// the whole file
+ #include <stddef.h>
++#include <stdio.h>
+ #include <string.h>
+ #include "board.h"
+ #include "radio/radio_nxdn.h"
+@@ -143,12 +144,25 @@ bool radio_nxdn_fits(void)
+ 	return ((radio_nxdn_fit(false) | radio_nxdn_fit(true)) & (AIR_FIT_RX | AIR_FIT_TX)) != 0;
+ }
+ 
++bool radio_dpmr_channel(const channel_t *ch, bool vfo)
++{
++	return ch->kind == CODEPLUG_KIND_DPMR ||
++	       (vfo && ch->mode == RADIO_MODE_NXDN && (ch->vfo_digital & VFO_DIG_NXDN_MASK) == 3u);
++}
++
++bool radio_dpmr_tx_ham(uint32_t hz)
++{
++	// board_in_band in tx_check still has the last word (222/902 are ham but outside its TX bands,
++	// GMRS 462/467 is inside 400-480 and must refuse here)
++	return dpmr_tx_ham_hz(hz);
++}
++
+ bool radio_nxdn_take(channel_t *ch)
+ {
+ 	if ((!nxdn_cp_kind(ch->kind) && ch->kind != CODEPLUG_KIND_DPMR) || !codeplug_kind_built(ch->kind) || radio_listen_band(ch->rx_hz))
+ 		return false;
+-	if (ch->kind == CODEPLUG_KIND_DPMR)
+-		ch->rx_only = true;
++	// dPMR: rx_only is the tag's (existing kind-10 channels were written RX-only and stay so until the CPS
++	// allows TX); the ham-band gate in tx_check refuses GMRS/non-ham PTT whatever the tag says
+ 	ch->mode = RADIO_MODE_NXDN;
+ 	ch->bw = RADIO_BW_12K5;
+ 	return true;
+@@ -156,7 +170,7 @@ bool radio_nxdn_take(channel_t *ch)
+ 
+ bool radio_nxdn_receives(const channel_t *ch, uint16_t number)
+ {
+-	if (ch->kind == CODEPLUG_KIND_DPMR)
++	if (radio_dpmr_channel(ch, number == 0))
+ 		return (air_session_fit(board.air, &dpmr_rx_mode) & AIR_FIT_RX) != 0;
+ 	uint32_t slow = radio_nxdn_fit(false) & AIR_FIT_RX, fast = radio_nxdn_fit(true) & AIR_FIT_RX;
+ 	nxdn_conv_cfg_t cc;
+@@ -198,8 +212,8 @@ static bool trunk_cfg_vfo(const channel_t *ch, nxdn_trunk_cfg_t *t)
+ 	bool rate = variant != 0 ? variant == VFO_VARIANT_SECOND : set.rate9600;
+ 	uint16_t unit = set.unit_id ? set.unit_id : nxdn_radio_unit_id();
+ 
+-	if (set.trunk == RADIO_NXDN_TRUNK_OFF)
+-		return false;
++	if (set.trunk == RADIO_NXDN_TRUNK_OFF || variant == 3u)
++		return false;	// dPMR is conventional Mode 1, never trunked
+ 	memset(t, 0, sizeof *t);
+ 	t->cc_hz = ch->rx_hz;
+ 	t->cc_tx_hz = ch->tx_hz;
+@@ -329,8 +343,36 @@ static void params_channel(const channel_t *ch, uint16_t number, nxdn_engine_cfg
+ 	nxdn_conv_cfg_t cc;
+ 
+ 	memset(c, 0, sizeof(*c));
+-	if (ch->kind == CODEPLUG_KIND_DPMR) {
+-		c->dpmr_rx = true;
++	if (radio_dpmr_channel(ch, number == 0)) {
++		// Mode 1 clear voice, no parameters in the record: our ID is the channel's DMR ID else the radio's,
++		// read as a 7-digit dial string; PTT calls the channel contact / VFO talk target the same way, or
++		// the all call. The channel code comes from the TX frequency. TX only on ham bands (tx_check
++		// says so on screen; dpmr_tx_ok is the engine's own refusal behind it)
++		uint32_t tx_hz = ch->tx_hz != 0 ? ch->tx_hz : ch->rx_hz;
++		uint32_t own = ch->dmr_id != 0 ? ch->dmr_id : codeplug_dmr_id();
++		uint32_t called = 0;
++		char dial[8];
++		c->dpmr = true;
++		c->silence = dmr_ambe_silence;
++		c->emergency = set.emergency;
++		if (number != 0 && ch->contact != 0) {
++			contact_t contact;
++			if (codeplug_contact(ch->contact, &contact))
++				called = contact.id;
++		} else if (number == 0) {
++			called = set.tx_dst;
++		}
++		if (own != 0 && own <= 9999999u) {
++			snprintf(dial, sizeof dial, "%07u", (unsigned)own);
++			c->dpmr_calling = dpmr_id_from_dial(dial);
++		}
++		if (called != 0 && called <= 9999999u) {
++			snprintf(dial, sizeof dial, "%07u", (unsigned)called);
++			c->dpmr_called = dpmr_id_from_dial(dial);
++		}
++		c->dpmr_all_call = c->dpmr_called == 0;
++		c->dpmr_cc = dpmr_cc_from_hz(tx_hz, (tx_hz % 6250u) == 3125u);
++		c->dpmr_tx_ok = !ch->rx_only && radio_dpmr_tx_ham(tx_hz) && c->dpmr_calling != 0;
+ 		return;
+ 	}
+ 	c->silence = dmr_ambe_silence;
+@@ -598,7 +640,7 @@ bool radio_nxdn_begin(const channel_t *ch, uint16_t number)
+ 
+ 	radio_nxdn_end();
+ 	stats.begins++;
+-	trunked = ch->kind != CODEPLUG_KIND_DPMR && trunk_cfg(ch, number, &tcfg);
++	trunked = !radio_dpmr_channel(ch, number == 0) && trunk_cfg(ch, number, &tcfg);
+ 	params(ch, number, &cfg);
+ 	eng = mem_get();
+ 	if (eng == NULL || board.air == NULL || nxdn_engine_fit(board.air, cfg.rate9600) == 0) {
+@@ -674,7 +716,7 @@ void radio_nxdn_apply(const channel_t *ch, uint16_t number)
+ 	if (eng == NULL || nxdn_engine_tx_state(eng) != AIR_TX_IDLE)
+ 		return;
+ 	nxdn_trunk_cfg_t tcfg;
+-	bool want = ch->kind != CODEPLUG_KIND_DPMR && trunk_cfg(ch, number, &tcfg);
++	bool want = !radio_dpmr_channel(ch, number == 0) && trunk_cfg(ch, number, &tcfg);
+ 
+ 	if (want != trunked || (want && tcfg.cc_hz != trunk.cfg.cc_hz)) {
+ 		if (!want && !trunk_tune(ch->rx_hz, NULL)) {
+@@ -687,7 +729,7 @@ void radio_nxdn_apply(const channel_t *ch, uint16_t number)
+ 	if (trunked)
+ 		trunk.cfg = tcfg;	// the group, the plan, digital monitor, what PTT calls
+ 	params(ch, number, &cfg);
+-	if (cfg.rate9600 != eng->cfg.rate9600 || cfg.dpmr_rx != eng->cfg.dpmr_rx) {
++	if (cfg.rate9600 != eng->cfg.rate9600 || cfg.dpmr != eng->cfg.dpmr) {
+ 		radio_nxdn_begin(ch, number);	// the mode is the session's: a new rate is a new session
+ 		return;
+ 	}
+@@ -817,6 +859,13 @@ bool radio_nxdn_poll(radio_nxdn_view_t *v)
+ 		}
+ 		n.src = ev.rx.have_vcall ? ev.rx.vcall.src : 0;
+ 		n.dst = ev.rx.have_vcall ? ev.rx.vcall.dst : 0;
++		n.dpmr = eng->cfg.dpmr;
++		if (n.dpmr) {
++			if (!dpmr_dial_from_id(ev.dpmr_src, n.dpmr_src))
++				n.dpmr_src[0] = 0;
++			if (!dpmr_dial_from_id(ev.dpmr_dst, n.dpmr_dst))
++				n.dpmr_dst[0] = 0;
++		}
+ 		n.emergency = ev.rx_active && ev.rx.have_vcall && (ev.rx.vcall.cc_opt & NXDN_CC_EMERGENCY) != 0;
+ 	}
+ 	settings_view(&n);
+@@ -828,7 +877,7 @@ bool radio_nxdn_poll(radio_nxdn_view_t *v)
+ // A trunked channel transmits only with its follower's transmit side (nxdn-trunking.md 4)
+ static bool nxdn_no_tx(void)
+ {
+-	return eng != NULL && (eng->cfg.dpmr_rx || (eng->session.fit & AIR_FIT_TX) == 0 || (trunked && !trunk.cfg.tx));
++	return eng != NULL && ((eng->cfg.dpmr && !eng->cfg.dpmr_tx_ok) || (eng->session.fit & AIR_FIT_TX) == 0 || (trunked && !trunk.cfg.tx));
+ }
+ 
+ bool radio_nxdn_trunked(void)
+diff --git a/core/radio/radio_nxdn.h b/core/radio/radio_nxdn.h
+index 6319c36..d287172 100644
+--- a/core/radio/radio_nxdn.h
++++ b/core/radio/radio_nxdn.h
+@@ -64,6 +64,9 @@ typedef struct {
+ 	uint16_t own_id;	// source unit ID sent on PTT
+ 	uint16_t talk;		// what PTT calls (the settings' tx_dst): a group, or a unit with RADIO_NXDN_TALK_UNIT
+ 	uint8_t trunk;		// RADIO_NXDN_TRUNK_* in force (the VFO's setting when the engine is off)
++	bool dpmr;		// the channel in force is dPMR (kind 10 or the VFO variant), not NXDN
++	char dpmr_src[8];	// caller dial string from the CCH ("" until both halves are in)
++	char dpmr_dst[8];	// called dial string ("*******" is the all call)
+ 	uint8_t tstate;		// trunked: RADIO_NXDN_TS_*
+ } radio_nxdn_view_t;
+ enum { RADIO_NXDN_TS_OFF, RADIO_NXDN_TS_CONTROL, RADIO_NXDN_TS_VOICE, RADIO_NXDN_TS_TALK, RADIO_NXDN_TS_UNREG };
+@@ -93,6 +96,10 @@ bool radio_nxdn_take(channel_t *ch);
+ // The board's provider receives channel ch at number (0: the VFO) at its rate (a stored channel's own, else the
+ // settings'): what scan and dual watch visit
+ bool radio_nxdn_receives(const channel_t *ch, uint16_t number);
++// dPMR in force on ch (kind 10, or the VFO variant when vfo), and whether hz is an amateur band dPMR may
++// transmit on. The TX gate itself is tx_check in radio_sm.c; these are its two questions, host-testable
++bool radio_dpmr_channel(const channel_t *ch, bool vfo);
++bool radio_dpmr_tx_ham(uint32_t hz);
+ void radio_nxdn_settings(radio_nxdn_settings_t *out);		// any task
+ void radio_nxdn_set_settings(const radio_nxdn_settings_t *s);	// radio task (RREQ_NXDN_SET)
+ 
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 0e98fb9..6ee4dc4 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -2082,6 +2082,13 @@ static uint8_t tx_check(const radio_sm_t *sm)
+ 	if (parked(ch)) {
+ 		return TXDENY_MODE;	// before receive only: the record underneath says so, the mode is the reason
+ 	}
++#if CONFIG_NXDN
++	// dPMR transmits on ham bands only, in firmware: GMRS (inside the board's 400-480 TX band) and every
++	// other non-ham TX frequency refuse with the reason on screen, before the RX-only tag is consulted
++	if (!trunk && tx_hz != 0 && radio_dpmr_channel(ch, sm->view.vfo) && !radio_dpmr_tx_ham(tx_hz)) {
++		return TXDENY_DPMR_HAM;
++	}
++#endif
+ 	if (trunk) {
+ 		// Its tag's receive only, the system's listen only, or no follower with a transmit side (p25-trunking.md 7)
+ #if AIR_TRUNK
+@@ -12517,11 +12524,13 @@ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ 			sm->view.ch.vfo_digital = sm->vfo_ch.vfo_digital;
+ 		}
+ 		if (req->arg2 != VFO_VARIANT_DEFAULT) {
+-			if (!sm->view.vfo || req->arg2 > VFO_VARIANT_SECOND)
++			if (!sm->view.vfo || (req->arg2 > VFO_VARIANT_SECOND &&
++					      !(req->arg == RADIO_MODE_NXDN && req->arg2 == VFO_VARIANT_DPMR)))
+ 				break;
+ #if CONFIG_NXDN
+ 			if (req->arg == RADIO_MODE_NXDN && radio_nxdn_fit(req->arg2 == VFO_VARIANT_SECOND))
+-				sm->vfo_ch.vfo_digital = (uint8_t)((sm->vfo_ch.vfo_digital & ~VFO_DIG_NXDN_MASK) | req->arg2);
++				sm->vfo_ch.vfo_digital = (uint8_t)((sm->vfo_ch.vfo_digital & ~VFO_DIG_NXDN_MASK) |
++								  (req->arg2 == VFO_VARIANT_DPMR ? 3u : req->arg2));
+ #endif
+ #if CONFIG_YSF
+ 			if (req->arg == RADIO_MODE_YSF && radio_ysf_fit(req->arg2 == VFO_VARIANT_SECOND))
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 880d14c..5c7fe25 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -652,7 +652,7 @@ static __attribute__((noinline)) int pro_dw_strip(const radio_view_t *v, const u
+ 	sb_u32(&b, (q->rx_hz % 1000000u) / 100u, 4);
+ 	sb_str(&b, " MHz");
+ 	cu_text_px(15, tx0, line2, frame->buf, CU_DIM, CU_LEFT, tw_max - 64);
+-	cu_text_px(15, tx0 + tw_max, line2, q->am ? "AM" : ui_mode_name(q->mode),
++	cu_text_px(15, tx0 + tw_max, line2, q->am ? "AM" : q->dpmr ? "dPMR" : ui_mode_name(q->mode),
+ 		   CU_DIM, CU_RIGHT, 60);
+ 	return strip_h;
+ #else
+@@ -1085,11 +1085,11 @@ static __attribute__((noinline)) bool dual_home(const radio_view_t *v, const ui_
+ 			if (p->target[0])
+ 				sb_str(&b, p->target);
+ 			else if (p->vfo)
+-				sb_str(&b, p->am ? "AM" : ui_mode_name(p->mode));
++				sb_str(&b, p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode));
+ 			else if (!s->home_no_zone && p->zone[0])
+ 				sb_str(&b, p->zone);
+ 			else
+-				sb_str(&b, p->am ? "AM" : ui_mode_name(p->mode));
++				sb_str(&b, p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode));
+ 			cu_upper(frame->up, sizeof frame->up, frame->l1);
+ 			main = frame->up;
+ 			if (tx)
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 3da4057..77d63bd 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -915,7 +915,7 @@ static void cu_strip(const radio_view_t *v, const ui_state_t *s, radio_state_t s
+ #if CONFIG_DUAL_WATCH
+ 	if (mode == NULL && s->dual.on && !v->aprs_tx) {
+ 		const ui_dual_pane_t *pane = &s->dual.pane[s->dual.sel];
+-		mw = pane->am ? "AM" : ui_mode_name(pane->mode);
++		mw = pane->am ? "AM" : pane->dpmr ? "dPMR" : ui_mode_name(pane->mode);
+ 	}
+ #endif
+ 	if (v->aprs_tx)
+@@ -1011,7 +1011,7 @@ static void cu_dual_pane(const ui_state_t *s, int i, int y, int ph, bool tempora
+ 	cu_dual_buf_t *frame = &cu_buf.page.dual;
+ 	sbuf_t b;
+ 	// The zone, and the channel's mode at the right of the same line
+-	const char *pm = p->am ? "AM" : ui_mode_name(p->mode);
++	const char *pm = p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode);
+ 	int mw = cu_text_px(lg ? 19 : 15, tx0 + tw_max, y + 10, pm, main, CU_RIGHT, tw_max / 3);
+ 	cu_text_px(lg ? 19 : 15, tx0 + (tw_max - mw - 8) / 2, y + 10, p->vfo ? "VFO" : s->home_no_zone ? "" : p->zone,
+ 		CU_TAN, CU_CENTER, tw_max - 2 * (mw + 8));
+diff --git a/core/ui/lang/es.po b/core/ui/lang/es.po
+index 48b1909..a692371 100644
+--- a/core/ui/lang/es.po
++++ b/core/ui/lang/es.po
+@@ -6197,6 +6197,11 @@ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "Banco de aire: sin PTT"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_DPMR_HAM"
++msgid "dPMR TX: ham bands only"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_VOICE_INPUT"
+ msgid "No voice input"
+@@ -6282,6 +6287,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "Fija tu ID DMR en qdmr"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_TUNE_HAM_BAND"
++msgid "Tune to a ham band, then PTT"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_VFO_CHANGE_MODE"
+ msgid "Change mode in Quick settings"
+diff --git a/core/ui/lang/fr.po b/core/ui/lang/fr.po
+index b39d9ec..b9a7a03 100644
+--- a/core/ui/lang/fr.po
++++ b/core/ui/lang/fr.po
+@@ -6197,6 +6197,11 @@ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "Banc air: PTT coupé"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_DPMR_HAM"
++msgid "dPMR TX: ham bands only"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_VOICE_INPUT"
+ msgid "No voice input"
+@@ -6282,6 +6287,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "Régler ID DMR qdmr"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_TUNE_HAM_BAND"
++msgid "Tune to a ham band, then PTT"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_VFO_CHANGE_MODE"
+ msgid "Change mode in Quick settings"
+diff --git a/core/ui/lang/it.po b/core/ui/lang/it.po
+index d46714d..ab097ff 100644
+--- a/core/ui/lang/it.po
++++ b/core/ui/lang/it.po
+@@ -6197,6 +6197,11 @@ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "Banco aria: PTT off"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_DPMR_HAM"
++msgid "dPMR TX: ham bands only"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_VOICE_INPUT"
+ msgid "No voice input"
+@@ -6282,6 +6287,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "Imposta il tuo ID DMR in qdmr"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_TUNE_HAM_BAND"
++msgid "Tune to a ham band, then PTT"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_VFO_CHANGE_MODE"
+ msgid "Change mode in Quick settings"
+diff --git a/core/ui/lang/zh.po b/core/ui/lang/zh.po
+index bdf5085..bad894e 100644
+--- a/core/ui/lang/zh.po
++++ b/core/ui/lang/zh.po
+@@ -6199,6 +6199,11 @@ msgctxt "DENY_WHY_AIR_BENCH"
+ msgid "Air bench: PTT off"
+ msgstr "空口测试台：PTT 关闭"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_WHY_DPMR_HAM"
++msgid "dPMR TX: ham bands only"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_WHY_VOICE_INPUT"
+ msgid "No voice input"
+@@ -6284,6 +6289,11 @@ msgctxt "DENY_FIX_SET_DMR_ID"
+ msgid "Set your DMR ID in qdmr"
+ msgstr "在 qdmr 中设置 DMR ID"
+ 
++#: core/ui/ui_screens.c
++msgctxt "DENY_FIX_TUNE_HAM_BAND"
++msgid "Tune to a ham band, then PTT"
++msgstr ""
++
+ #: core/ui/ui_screens.c
+ msgctxt "DENY_FIX_VFO_CHANGE_MODE"
+ msgid "Change mode in Quick settings"
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index 77e943a..420e492 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -2117,6 +2117,7 @@ static void quick_activate(int tile)
+ 			{ RADIO_MODE_FM, 0, 0 }, { RADIO_MODE_DMR, 0, 0 }, { RADIO_MODE_P25, 0, UI_FEAT_P25 },
+ 			{ RADIO_MODE_NXDN, VFO_VARIANT_FIRST, UI_FEAT_NXDN },
+ 			{ RADIO_MODE_NXDN, VFO_VARIANT_SECOND, UI_FEAT_NXDN },
++			{ RADIO_MODE_NXDN, VFO_VARIANT_DPMR, UI_FEAT_NXDN },
+ 			{ RADIO_MODE_YSF, VFO_VARIANT_DEFAULT, UI_FEAT_YSF },
+ #if CONFIG_M17
+ 			{ RADIO_MODE_M17, 0, UI_FEAT_M17 },
+diff --git a/core/ui/ui_dual.c b/core/ui/ui_dual.c
+index d86a38d..eebefc3 100644
+--- a/core/ui/ui_dual.c
++++ b/core/ui/ui_dual.c
+@@ -244,6 +244,8 @@ static void pane_fill(uint8_t i)
+ 	if (s->valid)
+ 		ch = s->ch;	// as the radio has it: changes for now included
+ 	p->mode = shown_mode(&ch);
++	p->dpmr = ch.kind == CODEPLUG_KIND_DPMR ||
++		  (p->vfo && p->mode == RADIO_MODE_NXDN && (ch.vfo_digital & VFO_DIG_NXDN_MASK) == 3u);
+ #if CONFIG_AM_RX
+ 	p->am = s->am || radio_am_channel(&ch);
+ 	if (p->am)
+@@ -265,7 +267,10 @@ static void pane_fill(uint8_t i)
+ 	}
+ #endif
+ #if CONFIG_NXDN
+-	if (p->mode == RADIO_MODE_NXDN) {
++	if (p->dpmr) {
++		sb_str(&target, "*******");
++		sb_str(&air_detail, "dPMR");
++	} else if (p->mode == RADIO_MODE_NXDN) {
+ 		nxdn_conv_cfg_t cfg;
+ 		if (p->number && nxdn_conv_load(p->number, &ch, &cfg)) {
+ 			sb_str(&target, cfg.target_unit ? "ID " : "TG ");
+@@ -921,7 +926,7 @@ void ui_dual_key(void)
+ 
+ // "Joe Smith TG 91", with "Joe Smith" as the shorter alternate (font.h): the caller's name gives way last
+ static void caller_text(char *out, size_t len, uint8_t mode, bool am, uint32_t src, const char *name, uint32_t dst, bool group,
+-			const char *dst_name)
++			const char *dst_name, bool dpmr)
+ {
+ 	sbuf_t b;
+ 	sb_init(&b, out, len);
+@@ -947,7 +952,7 @@ static void caller_text(char *out, size_t len, uint8_t mode, bool am, uint32_t s
+ 			sb_str(&b, dst_name);
+ 			return;
+ 		}
+-		sb_str(&b, ui_mode_name(mode));
++		sb_str(&b, dpmr ? "dPMR" : ui_mode_name(mode));
+ 		if (src || name[0]) {
+ 			sb_chr(&b, ' ');
+ 			if (name[0])
+@@ -1308,7 +1313,11 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
+ 			if (i == rx_tuned && mode == RADIO_MODE_NXDN) {
+ 				src = v->nxdn.src;
+ 				name = v->air_src_name;
+-				if (v->nxdn.flags & RADIO_NXDN_RX) {
++				if (v->nxdn.dpmr) {
++					src = 0;
++					name = v->nxdn.dpmr_src;
++					dst_name = v->nxdn.dpmr_dst;
++				} else if (v->nxdn.flags & RADIO_NXDN_RX) {
+ 					dst = v->nxdn.dst;
+ 					group = (v->nxdn.flags & RADIO_NXDN_UNIT) == 0;
+ 					dst_name = v->air_dst_name;
+@@ -1316,7 +1325,7 @@ __attribute__((noinline)) bool ui_dual_tick(const radio_view_t *v, uint32_t now)
+ 			}
+ #endif
+ 			bool am = mode == RADIO_MODE_FM && (i == rx_tuned ? v->am : p->am);
+-			caller_text(caller_buf, sizeof caller_buf, mode, am, src, name, dst, group, dst_name);
++			caller_text(caller_buf, sizeof caller_buf, mode, am, src, name, dst, group, dst_name, p->dpmr);
+ #if CONFIG_DSTAR
+ 			if (i == rx_tuned && mode == RADIO_MODE_DSTAR && v->dstar.message[0]) {
+ 				sbuf_t b;
+@@ -1568,7 +1577,7 @@ static void pick_item(uint16_t i, ui_item_t *it)
+ 	sb_str(&b, TEXT_ALT_OPEN);
+ 	sb_freq(&b, ch.rx_hz);
+ 	sb_chr(&b, ' ');
+-	sb_str(&b, ui_mode_name(shown_mode(&ch)));
++	sb_str(&b, ch.kind == CODEPLUG_KIND_DPMR ? "dPMR" : ui_mode_name(shown_mode(&ch)));
+ 	sb_str(&b, TEXT_ALT_NEXT);
+ 	sb_freq(&b, ch.rx_hz);
+ 	sb_str(&b, TEXT_ALT_CLOSE);
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index dec42db..2628aa9 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -559,6 +559,8 @@ static const char *mode_word(const radio_view_t *v)
+ 		}
+ 	}
+ #endif
++	if (v->vfo && v->ch.mode == RADIO_MODE_NXDN && (v->ch.vfo_digital & VFO_DIG_NXDN_MASK) == 3u)
++		return "dPMR";
+ 	return v->ch.mode == RADIO_MODE_FM && v->am ? "AM" : ui_mode_name(v->ch.mode);
+ }
+ 
+@@ -821,7 +823,7 @@ static int draw_top_as(const radio_view_t *v, radio_state_t st, const ui_state_t
+ #if CONFIG_DUAL_WATCH
+ 	if (s->dual.on && !v->aprs_tx) {
+ 		const ui_dual_pane_t *pane = &s->dual.pane[s->dual.sel];
+-		mw = pane->am ? "AM" : ui_mode_name(pane->mode);
++		mw = pane->am ? "AM" : pane->dpmr ? "dPMR" : ui_mode_name(pane->mode);
+ 	}
+ #endif
+ 	if (v->aprs_tx)
+@@ -2187,6 +2189,7 @@ static const char *deny_reason(const radio_view_t *v, char *buf, size_t len)
+ 	case TXDENY_REFUSED: sb_str(&b, TR(DENY_WHY_RADIO_REFUSED, "Radio refused to send")); break;
+ 	case TXDENY_BENCH: sb_str(&b, TR(DENY_WHY_AIR_BENCH, "Air bench: PTT off")); break;
+ 	case TXDENY_AIR_NO_TX: sb_str(&b, TR(DENY_WHY_AIR_NO_TX, "This mode: receive only")); break;
++	case TXDENY_DPMR_HAM: sb_str(&b, TR(DENY_WHY_DPMR_HAM, "dPMR TX: ham bands only")); break;
+ #if CONFIG_M17 || CONFIG_DSTAR
+ 	case TXDENY_NO_CALLSIGN: sb_str(&b, TR(APRS_BODY_NO_CALLSIGN, "No callsign")); break;
+ #endif
+@@ -2225,6 +2228,8 @@ static const char *deny_action(const radio_view_t *v)
+ 	case TXDENY_NO_DMR: return TR(DENY_FIX_RELEASE_AND_RETRY, "Release PTT, try again");
+ 	case TXDENY_HOTSPOT: return TR(HOTSPOT_HINT_OK_STOPS, "OK stop hotspot");
+ 	case TXDENY_NO_ID: return TR(DENY_FIX_SET_DMR_ID, "Set your DMR ID in qdmr");
++	case TXDENY_DPMR_HAM: return v->vfo ? TR(DENY_FIX_TUNE_HAM_BAND, "Tune to a ham band, then PTT") :
++		TR(DENY_FIX_PICK_ANOTHER_CHANNEL, "Pick another channel");
+ 	case TXDENY_AM:
+ 		if (v->vfo_am)
+ 			return TR(DENY_FIX_VFO_CHANGE_MODE, "Change mode in Quick settings");
+@@ -3885,7 +3890,12 @@ static bool classic_air_caller(const radio_view_t *v, char *out, size_t size)
+ #endif
+ #if CONFIG_NXDN
+     case RADIO_MODE_NXDN:
+-        if (!(v->nxdn.flags & RADIO_NXDN_RX) || !v->nxdn.src) return false;
++        if (!(v->nxdn.flags & RADIO_NXDN_RX)) return false;
++        if (v->nxdn.dpmr) {
++            if (!v->nxdn.dpmr_src[0]) return false;
++            sb_str(&b, v->nxdn.dpmr_src); break;
++        }
++        if (!v->nxdn.src) return false;
+         if (v->air_src_name[0]) { sb_str(&b, v->air_src_name); sb_chr(&b, ' '); }
+         sb_u32(&b, v->nxdn.src, 1); break;
+ #endif
+@@ -3940,6 +3950,11 @@ static void classic_air_fields(const radio_view_t *v, bool rx, bool tx, char *ta
+ #endif
+ #if CONFIG_NXDN
+     case RADIO_MODE_NXDN:
++        if (v->nxdn.dpmr) {
++            sb_str(&b, rx && v->nxdn.dpmr_dst[0] ? v->nxdn.dpmr_dst : "*******");
++            sb_str(&d, "dPMR");
++            break;
++        }
+         sb_str(&b, (v->nxdn.flags & (rx ? RADIO_NXDN_UNIT : RADIO_NXDN_TALK_UNIT)) ? "ID " : "TG ");
+         sb_u32(&b, rx ? v->nxdn.dst : v->nxdn.talk, 1);
+         if (rx && v->air_dst_name[0]) { sb_chr(&b, ' '); sb_str(&b, v->air_dst_name); }
+@@ -4348,14 +4363,14 @@ static void dual_pane(const radio_view_t *v, const ui_state_t *s, int i, int y,
+ 			c2 = ui_col.rx;
+ 		}
+ 	} else if (p->mode == RADIO_MODE_DMR) {
+-		sb_str(&b, p->target[0] ? p->target : (p->am ? "AM" : ui_mode_name(p->mode)));
++		sb_str(&b, p->target[0] ? p->target : (p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode)));
+ 		if (ft->detail == NULL && !p->vfo)
+ 			sb_freq(&rb, p->rx_hz);
+ 		else if (ft->detail == NULL)
+ 			sb_str(&rb, p->detail);
+ 	} else if (p->vfo) {
+ 		sb_str(&b, "VFO ");
+-		sb_str(&b, (p->am ? "AM" : ui_mode_name(p->mode)));
++		sb_str(&b, (p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode)));
+ 		if (ft->detail == NULL)
+ 			sb_str(&rb, p->detail);
+ 	} else {
+@@ -4630,7 +4645,7 @@ static void dual_compact(const ui_state_t *s)
+ 		sb_str(&b, " MHz");
+ 		target = fallback;
+ 	} else if (!target[0]) {
+-		target = (p->am ? "AM" : ui_mode_name(p->mode));
++		target = (p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode));
+ 	}
+ 	if (s->large_text) {
+ 		char form[48];
+@@ -5380,7 +5395,7 @@ const char *ui_vfo_mode_name(uint8_t mode, uint8_t variant)
+ 	if (mode == RADIO_MODE_FM && variant == VFO_VARIANT_AM)
+ 		return "AM RX";
+ 	if (mode == RADIO_MODE_NXDN)
+-		return variant == VFO_VARIANT_SECOND ? "NXDN96" : "NXDN48";
++		return variant == VFO_VARIANT_DPMR ? "dPMR" : variant == VFO_VARIANT_SECOND ? "NXDN96" : "NXDN48";
+ 	if (mode == RADIO_MODE_YSF)
+ 		return "YSF";
+ 	return ui_mode_name(mode);
+@@ -5390,6 +5405,8 @@ uint8_t ui_vfo_variant(const radio_view_t *v)
+ {
+ 	if (v->vfo_am)
+ 		return VFO_VARIANT_AM;
++	if (v->ch.mode == RADIO_MODE_NXDN && (v->ch.vfo_digital & VFO_DIG_NXDN_MASK) == 3u)
++		return VFO_VARIANT_DPMR;
+ 	if (v->ch.mode == RADIO_MODE_NXDN && (v->ch.vfo_digital & VFO_DIG_NXDN_MASK))
+ 		return v->ch.vfo_digital & VFO_DIG_NXDN_MASK;
+ 	if (v->ch.mode == RADIO_MODE_YSF)
+@@ -5578,7 +5595,7 @@ bool ui_quick_tile(int tile, const radio_view_t *v, const ui_state_t *s, char *l
+ 			sb_init(&lb, label, label_len);
+ 			sb_chr(&lb, (char)('1' + tile));
+ 			sb_str(&lb, TR(QUICK_NXDN_RATE, "NXDN rate"));
+-			sb_str(&b, v->ch.kind == CODEPLUG_KIND_DPMR ? "dPMR" : v->nxdn.flags & RADIO_NXDN_9600 ? "NXDN96" : "NXDN48");
++			sb_str(&b, v->nxdn.dpmr ? "dPMR" : v->nxdn.flags & RADIO_NXDN_9600 ? "NXDN96" : "NXDN48");
+ 			return true;
+ 		}
+ #endif
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+index defce0f..7f69054 100644
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -69,6 +69,7 @@ void ui_quick_open_key(void);	// Quick settings with that tile open	// channel e
+ #define UI_DUAL_NONE	0xFFu
+ typedef struct {
+ 	bool am;		// actual demodulation on this pane
++	bool dpmr;		// dPMR (kind 10 / VFO variant): the mode word is dPMR, not NXDN
+ 	bool vfo;		// the VFO, not a channel
+ 	uint16_t number;	// codeplug channel number (0: the VFO)
+ 	uint8_t mode;		// radio_mode_t
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 41fec04..97cda05 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -1547,6 +1547,21 @@ static bool air_save_now(uint16_t number, uint16_t from, const channel_t *ch, bo
+ 	}
+ #endif
+ #if CONFIG_NXDN
++	if (ch->mode == RADIO_MODE_NXDN && (ch->vfo_digital & VFO_DIG_NXDN_MASK) == 3u) {
++		// The VFO's dPMR becomes a stored kind-10 channel: no parameter block, the tag carries TX
++		// allowed (the ham-band gate still refuses GMRS PTT in firmware)
++		job_ch = *ch;
++		job_ch.kind = CODEPLUG_KIND_DPMR;
++		job_ch.system = CODEPLUG_SYSTEM_NONE;
++		job_ch.mode = RADIO_MODE_DMR;	// the safe stand-in record, as nxdn_conv_save writes
++		codeplug_tag_t t = { .kind = CODEPLUG_KIND_DPMR, .system = CODEPLUG_SYSTEM_NONE,
++				     .flags = ch->rx_only ? 0u : CODEPLUG_TAG_TX };
++		job_ch.rx_only = true;
++		*ok = codeplug_set_channel(number, &job_ch) &&
++		      (codeplug_tag_rewrite(number, job_ch.name, &t, NULL, 0) ||
++		       codeplug_tag_write(number, job_ch.name, &t, NULL, 0));
++		return true;
++	}
+ 	if (ch->mode == RADIO_MODE_NXDN) {
+ 		*ok = nxdn_save_now(number, ch, NULL, false);
+ 		return true;
+diff --git a/docs/spec/channel-modes.md b/docs/spec/channel-modes.md
+index 3ee4d02..254e4f5 100644
+--- a/docs/spec/channel-modes.md
++++ b/docs/spec/channel-modes.md
+@@ -152,7 +152,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
+ | 3 | P25 trunked | P25T | `CONFIG_P25_TRUNK` and a board whose air interface receives P25; receive, and transmit where the system allows it ([p25-trunking.md](p25-trunking.md) 5, 7) | [p25-codeplug.md](p25-codeplug.md) |
+ | 4 | NXDN conventional | NXDN | `CONFIG_NXDN` and a board whose air interface carries NXDN (`radio_nxdn_fits`) | [nxdn-codeplug.md](nxdn-codeplug.md) |
+ | 5 | AM, receive only, on any frequency the receiver tunes | AM | `CONFIG_AM_RX`; a board whose receiver does not do AM parks the channel | [airband-and-broadcast.md](airband-and-broadcast.md) 3.1 |
+-| 10 | dPMR conventional voice reception | dPMR | `CONFIG_NXDN` and a 2400-symbol/s receiver | ETSI TS 102 658 standard voice with or without slow data, no parameters, receive only. |
++| 10 | dPMR conventional voice | dPMR | `CONFIG_NXDN` and a 2400-symbol/s receiver | ETSI TS 102 658 Mode 1 standard voice with or without slow data, no parameters. RX everywhere; TX on ham bands only, refused in firmware on GMRS/non-ham frequencies. Caller/called dial IDs from the CCH. |
+ | 6 | YSF conventional | YSF | `CONFIG_YSF` and a board whose air interface carries YSF (`radio_ysf_fits`) | [ysf-codeplug.md](ysf-codeplug.md) |
+ | 7 | M17 stream mode voice | M17 | `CONFIG_M17` and a board whose air interface carries M17 (`radio_m17_fits`) | [m17.md](m17.md) 5 |
+ | 8 | NXDN conventional voice scrambler | NXDN-S | `CONFIG_NXDN_SCRAMBLER` and a board whose air interface carries NXDN | [nxdn-codeplug.md](nxdn-codeplug.md) |
+diff --git a/site/static/js/codeplug/modes.js b/site/static/js/codeplug/modes.js
+index 2372656..02c704f 100644
+--- a/site/static/js/codeplug/modes.js
++++ b/site/static/js/codeplug/modes.js
+@@ -24,7 +24,9 @@ export const KINDS = [
+ 	{ id: 3, token: "P25_TRUNK", short: "P25T", feature: "P25_TRUNK", module: p25TrunkKind },
+ 	{ id: 4, token: "NXDN", short: "NXDN", feature: "NXDN", module: nxdnKind },
+ 	{ id: 5, token: "AM", short: "AM", feature: "AM_RX", module: amKind },
+-	{ id: 10, token: "DPMR", short: "dPMR", feature: "DPMR", module: { ...amKind, id: 10, feature: "DPMR" } },
++	// dPMR Mode 1: no parameter block; the contact is the talk target, TX allowed is the tag's
++	// (firmware still refuses dPMR TX outside ham bands, GMRS included)
++	{ id: 10, token: "DPMR", short: "dPMR", feature: "DPMR", module: { ...amKind, id: 10, feature: "DPMR", contacts: true, defaultTx: true } },
+ 	{ id: 6, token: "YSF", short: "YSF", feature: "YSF", module: ysfKind },
+ 	{ id: 7, token: "M17", short: "M17", feature: "M17", module: m17Kind },
+ 	{ id: 8, token: "NXDN_SCRAMBLER", short: "NXDN-S", feature: "NXDN_SCRAMBLER", module: nxdnScramblerKind },
+diff --git a/site/tests/p25-lists.test.mjs b/site/tests/p25-lists.test.mjs
+index e6a7287..dd557fc 100644
+--- a/site/tests/p25-lists.test.mjs
++++ b/site/tests/p25-lists.test.mjs
+@@ -32,7 +32,7 @@ test("CRC reject modes survive a CPS write and reread", () => {
+ 	}
+ });
+ 
+-test("dPMR memories round-trip with transmit disabled", () => {
++test("dPMR memories round-trip with transmit allowed (ham-band gate is firmware)", () => {
+ 	const m = empty();
+ 	const ch = newChannel({ name: "dPMR", rxHz: 446150000 });
+ 	m.channels.push(ch);
+@@ -40,7 +40,7 @@ test("dPMR memories round-trip with transmit disabled", () => {
+ 	const saved = decode(encode(m)).channels[0];
+ 	assert.equal(saved.kind, 10);
+ 	assert.equal(saved.rxOnly, true);
+-	assert.equal(saved.tagTx, false);
++	assert.equal(saved.tagTx, true);
+ });
+ 
+ test("CSV preserves all CRC modes, existing values in partial files and dPMR memories", () => {
+diff --git a/tests/host/nxdnEngineTest.c b/tests/host/nxdnEngineTest.c
+index d50a142..5fb84b9 100644
+--- a/tests/host/nxdnEngineTest.c
++++ b/tests/host/nxdnEngineTest.c
+@@ -1073,9 +1073,10 @@ static void testDpmrReceive(void)
+ 	// ETSI TS 102 658 CCH air vectors: FN0 voice, FN1 voice and FN0 data.
+ 	static const uint8_t cch[][9] = { {0xFF, 0x83, 0xDF, 0x17, 0x32, 0x09, 0x4E, 0xD1, 0xE7}, {0xFD, 0x83, 0xDE, 0x13, 0x22, 0x08, 0x4C, 0xD9, 0xC6}, {0xDF, 0x83, 0xDF, 0x17, 0x22, 0x18, 0x6A, 0x47, 0xB6} };
+ 	nxdn_engine_cfg_t cfg = base_cfg(false);
+-	cfg.dpmr_rx = true;
++	cfg.dpmr = true;
+ 	begin(0, &cfg, &hooks);
+-	CHECK(!nxdn_engine_tx_prepare(&r[0].e) && !nxdn_engine_tx_burst(&r[0].e, NULL), "dPMR receive only");
++	CHECK(!nxdn_engine_tx_prepare(&r[0].e) && !nxdn_engine_tx_burst(&r[0].e, NULL),
++	      "dPMR PTT refused without the ham-band gate/identity");
+ 	for (unsigned half = 0; half < 4; half++) {
+ 		uint8_t frame[48] = {0x5F, 0xF7, 0x7D};
+ 		if (half & 1u)
+@@ -1094,6 +1095,50 @@ static void testDpmrReceive(void)
+ 	nxdn_engine_end(&r[0].e);
+ }
+ 
++static void testDpmrTransmit(void)
++{
++	// Gate matrix: ham bands the radio reaches allow, GMRS and other non-ham refuse
++	CHECK(dpmr_tx_ham_hz(146520000u) && dpmr_tx_ham_hz(144000000u) && dpmr_tx_ham_hz(148000000u) &&
++	      dpmr_tx_ham_hz(446006250u) && dpmr_tx_ham_hz(420000000u) && dpmr_tx_ham_hz(450000000u),
++	      "dPMR TX ham bands allow");
++	CHECK(!dpmr_tx_ham_hz(462675000u) && !dpmr_tx_ham_hz(467675000u) && !dpmr_tx_ham_hz(462550000u) &&
++	      !dpmr_tx_ham_hz(151880000u) && !dpmr_tx_ham_hz(400000000u) && !dpmr_tx_ham_hz(480000000u) &&
++	      !dpmr_tx_ham_hz(143999999u) && !dpmr_tx_ham_hz(450000001u),
++	      "dPMR TX GMRS/non-ham refuse");
++	// Dial IDs round-trip; the all call and talkgroup wildcards map, junk does not
++	char dial[8];
++	CHECK(dpmr_id_from_dial("1234567") != 0 && dpmr_dial_from_id(dpmr_id_from_dial("1234567"), dial) &&
++	      !strcmp(dial, "1234567"), "dPMR dial ID round-trip");
++	CHECK(dpmr_dial_from_id(dpmr_id_from_dial("*******"), dial) && !strcmp(dial, "*******") &&
++	      dpmr_id_from_dial("468956*") != 0 && dpmr_id_from_dial("12") == 0 &&
++	      dpmr_id_from_dial("12345678") == 0 && dpmr_id_from_dial("abcdefg") == 0,
++	      "dPMR dial all-call/wildcard/junk");
++	// Loopback: one engine's dPMR over is heard by the other, voice in order, caller/called from the CCH
++	nxdn_engine_cfg_t cfg = base_cfg(false);
++	cfg.dpmr = true;
++	cfg.dpmr_calling = dpmr_id_from_dial("1234567");
++	cfg.dpmr_called = dpmr_id_from_dial("7654321");
++	cfg.dpmr_cc = dpmr_cc_from_hz(446006250u, true);
++	cfg.dpmr_tx_ok = true;
++	begin(0, &cfg, &hooks);
++	begin(1, &cfg, &hooks);
++	steps(10);
++	uint16_t n = over(80, 0, 0);
++	steps(30);
++	nxdn_engine_view_t v;
++	nxdn_engine_view(&r[1].e, &v);
++	uint16_t first;
++	CHECK(n > 80 && prov[0].underruns == 0, "dPMR over ended, no underruns (%u periods)", n);
++	CHECK(r[1].starts == 1 && r[1].nvoice >= 40 && check_order(&r[1], &r[0], &first) == 0,
++	      "dPMR loopback voice in order (%u frames)", r[1].nvoice);
++	CHECK(v.dpmr_src == cfg.dpmr_calling && v.dpmr_dst == cfg.dpmr_called,
++	      "dPMR caller/called from CCH (%06x > %06x)", v.dpmr_src, v.dpmr_dst);
++	nxdn_engine_view(&r[0].e, &v);
++	CHECK(v.tx_calls == 1, "dPMR sender tx_calls");
++	nxdn_engine_end(&r[0].e);
++	nxdn_engine_end(&r[1].e);
++}
++
+ int main(int argc, char **argv)
+ {
+ 	if (argc == 2) {
+@@ -1102,6 +1147,7 @@ int main(int argc, char **argv)
+ 		return failures ? 1 : 0;
+ 	}
+ 	testDpmrReceive();
++	testDpmrTransmit();
+ 	testCall(false);
+ 	testCall(true);
+ 	testDoubledTxLead();
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index a50dffd..b80555f 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -2623,12 +2623,15 @@ bool ui_svc_vfo_mode(uint8_t mode, uint8_t variant)
+ 		view.ch.rx_only = view.vfo_am;
+ 	}
+ 	if (mode == RADIO_MODE_NXDN)
+-		view.ch.vfo_digital = (uint8_t)((view.ch.vfo_digital & ~VFO_DIG_NXDN_MASK) | variant);
++		view.ch.vfo_digital = (uint8_t)((view.ch.vfo_digital & ~VFO_DIG_NXDN_MASK) |
++						(variant == VFO_VARIANT_DPMR ? 3u : variant));
+ 	if (mode == RADIO_MODE_YSF)
+ 		view.ch.vfo_digital = (uint8_t)((view.ch.vfo_digital & ~VFO_DIG_YSF_MASK) | (variant << 2));
+ #if CONFIG_NXDN
+-	if (mode == RADIO_MODE_NXDN)
++	if (mode == RADIO_MODE_NXDN) {
+ 		view.nxdn.flags = variant == VFO_VARIANT_SECOND ? RADIO_NXDN_9600 : 0;
++		view.nxdn.dpmr = variant == VFO_VARIANT_DPMR;
++	}
+ #endif
+ #if CONFIG_YSF
+ 	if (mode == RADIO_MODE_YSF) {
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 8c2a04c..9626f9a 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -1200,6 +1200,8 @@ static const flow_t flows[] = {
+ 	{ "S VFO mode: P25 to NXDN", "p25 nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4", "toast=VFO:_NXDN48 mode=nxdn",
+ 	  2, false },
+ 	{ "S VFO mode: NXDN48 to NXDN96", "nxdn ok 4 up ok quick 4 4 back", "quick 4", "toast=VFO:_NXDN96 mode=nxdn", 2, false },
++	{ "S VFO mode: NXDN96 to dPMR", "nxdn ok 4 up ok quick 4 4 4 back", "quick 4", "toast=VFO:_dPMR mode=nxdn", 2, false },
++	{ "S VFO mode: dPMR to YSF", "nxdn ok 4 up ok quick 4 4 4 4 back", "quick 4", "toast=VFO:_YSF mode=ysf", 2, false },
+ 	{ "S VFO mode: single YSF entry", "ok 4 up ok quick 4 back", "quick 4", "toast=VFO:_YSF mode=ysf", 2, false },
+ #if CONFIG_AIR_AES	// the AES tile needs an air-framed mode (config/features.mk)
+ 	{ "S VFO P25: select a CPS AES key", "p25 vfokey quick 4 4 back", "quick 3 up ok", "vfoaes=4660", 4, false },
+@@ -1255,8 +1257,8 @@ static const flow_t flows[] = {
+ 	  "screen=quick shows=Scr shows=7", 4, false },
+ #endif
+ #endif
+-	{ "S VFO mode: NXDN back to FM", "nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4 4 4", "toast=VFO:_FM mode=fm",
+-	  4, false },
++	{ "S VFO mode: NXDN back to FM", "nxdn ok 4 up ok quick 4 back quick 4 back", "quick 4 4 4 4", "toast=VFO:_FM mode=fm",
++	  5, false },
+ 	{ "S VFO mode: P25 shows on the strip", "p25 ok 4 up ok quick 4 back quick 4 back", "", "mode=p25 screen=home shows=P25",
+ 	  0, false },
+ 	{ "S VFO DMR: color code 7", "ok 4 up ok quick 4 back", "quick 3 7 ok", "cc=7 temporary=0", 4, false },
