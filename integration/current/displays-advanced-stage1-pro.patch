@@ -69,10 +69,10 @@ index 7afede6..c4105fb 100644
  #define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
  #define SETTINGS_PAGE_BYTES	236u
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
-index 95f02d2..bce4010 100644
+index 95f02d2..4904fe5 100644
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -558,6 +558,320 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+@@ -558,6 +558,388 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
  	return true;
  }
  
@@ -86,8 +86,9 @@ index 95f02d2..bce4010 100644
 +// ui_draw_home is its only caller, so menu rows and large menu text are untouched. States
 +// ch_ok rejects (trunk, hotspot, AM-unavailable, broadcast, dmr_off, hwopt, warnings) and
 +// the Night themes return false and keep their existing screens; the layout choice is
-+// retained and resumes under Dark/Light. Dual watch still draws Pro for the active pane
-+// (the DW chip says so); Dual-pane is stage 2's split screen.
++// retained and resumes under Dark/Light. Dual watch draws Pro for the selected pane
++// (PTT's channel, caller main) plus a strip for the other pane (pro_dw_strip below);
++// Dual-pane is stage 2's split screen.
 +#define PRO_SPARK_N 60	// 1 Hz samples: the last 60 s of RSSI
 +static int8_t pro_spark[PRO_SPARK_N];	// dBm, 0 = no sample that second
 +static uint8_t pro_spark_head;
@@ -116,6 +117,66 @@ index 95f02d2..bce4010 100644
 +		(int8_t)(dbm < -127 ? -127 : dbm) : 0;
 +	pro_spark_head = (uint8_t)((pro_spark_head + 1u) % PRO_SPARK_N);
 +	pro_spark_ms = pro_spark_ms != 0 ? pro_spark_ms + gap * 1000u : now_ms;
++}
++
++// Dual-watch second-channel strip (Sean, Dec 29, 2026): with DW on, Pro keeps the
++// selected pane in the big card (caller main, TX red there) and shows the other pane
++// in this strip -- A/B letter, channel name, RX frequency to 4 decimals, mode, and
++// that pane's own state (RX pure green, BUSY amber, IDLE dim). TX is never written
++// on the strip: PTT transmits on the selected pane, so a TX word here would name the
++// wrong channel; while transmitting the strip's edge is pure red and the header/card
++// carry TX. It takes the sparkline's slot at Full/Roomy density (the sparkline
++// returns when DW goes off) and the free gap above the meter at the other densities
++// and large text, shrinking to the room above the pinned meter and not drawing at
++// all under 30 px rather than covering the meter. DW off never reaches it, so the
++// DW-off screen is unchanged. Compact-dual does not hide it: Pro is the layout, and
++// hiding the second channel is what this strip exists to undo. Returns the height
++// drawn, 0 for none. Palette roles only, so it follows any Mr/Bubble style.
++static __attribute__((noinline)) int pro_dw_strip(const radio_view_t *v, const ui_state_t *s, cu_home_buf_t *frame,
++			int x0, int y, int bw, bool lg)
++{
++#if CONFIG_DUAL_WATCH
++	if (!s->dual.on)
++		return 0;
++	int meter_y = gfx_height() - CU_BAR_H - CU_STRIP_Y - (lg ? 36 : 44);
++	int strip_h = meter_y - y - CU_GAP;
++	if (strip_h > 44)
++		strip_h = 44;
++	if (strip_h < 30)
++		return 0;
++	int oth = s->dual.sel ^ 1;
++	const ui_dual_pane_t *q = &s->dual.pane[oth];
++	bool transmitting = v->state == RS_TX, denied = v->state == RS_TX_DENIED;
++	const char *word = q->rx ? "RX" : q->busy ? "BUSY" : "IDLE";
++	color_t word_c = q->rx ? RGB565(0, 255, 0) : q->busy ? CU_AMBER : CU_DIM;
++	color_t edge = q->rx ? RGB565(0, 255, 0) : transmitting ? RGB565(255, 0, 0) :
++		denied || q->busy ? CU_AMBER : CU_LINE;
++	cu_bubble(x0, y, bw, strip_h, 8, CU_BOX);
++	gfx_fill(x0, y + 6, 4, strip_h - 12, edge);
++	cu_text_px(19, x0 + 15, y + strip_h / 2, oth ? "B" : "A",
++		   q->rx ? RGB565(0, 255, 0) : CU_DIM, CU_CENTER, 20);
++	int tx0 = x0 + 28, tw_max = bw - 28 - 8;
++	int line1 = y + strip_h / 2 - 10, line2 = y + strip_h / 2 + 11;
++	// Name (the VFO by its label; its frequency is on the second line), state at right
++	cu_upper(frame->up, sizeof frame->up, q->vfo ? "VFO" : q->name);
++	cu_text_px(lg ? 19 : 15, tx0, line1, frame->up,
++		   q->rx ? RGB565(0, 255, 0) : CU_TAN, CU_LEFT, tw_max - 56);
++	cu_text_px(15, tx0 + tw_max, line1, word, word_c, CU_RIGHT, 52);
++	// Frequency to 4 decimals like the big card, mode at right (AM as demodulated)
++	sbuf_t b;
++	sb_init(&b, frame->buf, sizeof frame->buf);
++	sb_u32(&b, q->rx_hz / 1000000u, 1);
++	sb_chr(&b, '.');
++	sb_u32(&b, (q->rx_hz % 1000000u) / 100u, 4);
++	sb_str(&b, " MHz");
++	cu_text_px(15, tx0, line2, frame->buf, CU_DIM, CU_LEFT, tw_max - 64);
++	cu_text_px(15, tx0 + tw_max, line2, q->am ? "AM" : ui_mode_name(q->mode),
++		   CU_DIM, CU_RIGHT, 60);
++	return strip_h;
++#else
++	(void)v; (void)s; (void)frame; (void)x0; (void)y; (void)bw; (void)lg;
++	return 0;
++#endif
 +}
 +
 +static __attribute__((noinline)) bool pro_home(const radio_view_t *v, const ui_state_t *s)
@@ -283,60 +344,67 @@ index 95f02d2..bce4010 100644
 +	y += card_h + CU_GAP;
 +
 +	// Chips and sparkline are what density drops first; large text drops both for room.
-+	// Chip widths are not thirds: without the Bubble font the small face is 8px
-+	// mono, so "BATT 100%" needs 72px of text and a third (62px) middle-cuts it
-+	// to "BAT..00%" (BubbleCompact, #269). BATT gets 2/5, volts 1/4, DW the rest;
-+	// every chip's longest text fits both fonts at 240 wide.
++	// Clock / mode / DW (Sean, Dec 29, 2026): battery lives in the top strip only,
++	// no BATT % or volts chip duplicating it. Chip widths are not thirds: without
++	// the Bubble font the small face is 8px mono, so the longest texts ("12:59P"
++	// 48px, "FM 12.5K" 64px, "DW OFF" 48px) need caps of 54/77/55px at 240 wide
++	// (BubbleCompact, #269). Clock gets 3/10, mode 2/5, DW the rest.
 +	if (!lg && (density == 0 || density == 3)) {
++		if (!cu_clock_text(frame->buf, sizeof frame->buf, s->now_ms))
++			str_copy(frame->buf, sizeof frame->buf, "--:--");
++		ch_chip(x0, y, 26, frame->buf, CU_BOX, CU_TAN, 3 * bw / 10);
 +		sb_init(&b, frame->buf, sizeof frame->buf);
-+		sb_str(&b, "BATT ");
-+		if (s->no_battery)
-+			sb_str(&b, "--");
-+		else {
-+			sb_u32(&b, batt_display_pct(s->battery_pct, transmitting, s->now_ms), 1);
-+			sb_chr(&b, '%');
-+		}
-+		ch_chip(x0, y, 26, frame->buf, CU_BOX, CU_TAN, 2 * bw / 5);
-+		sb_init(&b, frame->buf, sizeof frame->buf);
-+		if (v->battery_mv != 0) {
-+			sb_u32(&b, v->battery_mv / 1000u, 1);
-+			sb_chr(&b, '.');
-+			sb_u32(&b, (v->battery_mv % 1000u) / 100u, 1);
-+			sb_chr(&b, 'V');
++		if (analog && !v->am) {
++			sb_str(&b, "FM ");
++			sb_str(&b, v->ch.bw == RADIO_BW_25K ? "25K" : "12.5K");
 +		} else
-+			sb_str(&b, "--.-V");
-+		ch_chip(x0 + 2 * bw / 5, y, 26, frame->buf, CU_BOX, CU_TAN, bw / 4);
++			sb_str(&b, mode_word(v));
++		ch_chip(x0 + 3 * bw / 10, y, 26, frame->buf, CU_BOX, CU_TAN, 2 * bw / 5);
 +#if CONFIG_DUAL_WATCH
-+		ch_chip(x0 + 2 * bw / 5 + bw / 4, y, 26, s->dual.on ? "DW ON" : "DW OFF", CU_BOX, CU_TAN,
-+			bw - 2 * bw / 5 - bw / 4);
++		ch_chip(x0 + 3 * bw / 10 + 2 * bw / 5, y, 26, s->dual.on ? "DW ON" : "DW OFF",
++			CU_BOX, CU_TAN, bw - 3 * bw / 10 - 2 * bw / 5);
 +#endif
 +		y += 30;
 +
-+		pro_spark_push(v, s->now_ms);
-+		cu_bubble(x0, y, bw, 44, 8, CU_BOX);
-+		cu_text(L->tiny, x0 + 8, y + 9, "RSSI 60s", CU_DIM, CU_LEFT, 80);
-+		sb_init(&b, frame->buf, sizeof frame->buf);
-+		if (v->rssi_dbm < 0)
-+			sb_i32(&b, v->rssi_dbm);
-+		else
-+			sb_str(&b, "--");
-+		sb_str(&b, " dBm");
-+		cu_text(L->tiny, x0 + bw - 8, y + 9, frame->buf,
-+			receiving ? RGB565(0, 255, 0) : CU_TAN, CU_RIGHT, 80);
-+		int base = y + 40, plot_w = bw - 16;
-+		for (int i = 0; i < PRO_SPARK_N; i++) {
-+			int8_t sample = pro_spark[(pro_spark_head + i) % PRO_SPARK_N];
-+			if (sample == 0)
-+				continue;
-+			int bar = (sample + 127) * 22 / 94;
-+			if (bar < 1)
-+				bar = 1;
-+			if (bar > 22)
-+				bar = 22;
-+			gfx_vline(x0 + 8 + i * plot_w / PRO_SPARK_N, base - bar, bar,
-+				  i == PRO_SPARK_N - 1 && receiving ? RGB565(0, 255, 0) : CU_SEL);
++#if CONFIG_DUAL_WATCH
++		if (s->dual.on) {
++			int strip_h = pro_dw_strip(v, s, frame, x0, y, bw, lg);
++			y += strip_h ? strip_h + CU_GAP : 48;
++		} else
++#endif
++		{
++			pro_spark_push(v, s->now_ms);
++			cu_bubble(x0, y, bw, 44, 8, CU_BOX);
++			cu_text(L->tiny, x0 + 8, y + 9, "RSSI 60s", CU_DIM, CU_LEFT, 80);
++			sb_init(&b, frame->buf, sizeof frame->buf);
++			if (v->rssi_dbm < 0)
++				sb_i32(&b, v->rssi_dbm);
++			else
++				sb_str(&b, "--");
++			sb_str(&b, " dBm");
++			cu_text(L->tiny, x0 + bw - 8, y + 9, frame->buf,
++				receiving ? RGB565(0, 255, 0) : CU_TAN, CU_RIGHT, 80);
++			int base = y + 40, plot_w = bw - 16;
++			for (int i = 0; i < PRO_SPARK_N; i++) {
++				int8_t sample = pro_spark[(pro_spark_head + i) % PRO_SPARK_N];
++				if (sample == 0)
++					continue;
++				int bar = (sample + 127) * 22 / 94;
++				if (bar < 1)
++					bar = 1;
++				if (bar > 22)
++					bar = 22;
++				gfx_vline(x0 + 8 + i * plot_w / PRO_SPARK_N, base - bar, bar,
++					  i == PRO_SPARK_N - 1 && receiving ? RGB565(0, 255, 0) : CU_SEL);
++			}
++			y += 48;
 +		}
-+		y += 48;
++	} else {
++		// No chips/sparkline at this density or large text: the strip sits in
++		// the gap above the meter (heard rows below it give way by its height)
++		int strip_h = pro_dw_strip(v, s, frame, x0, y, bw, lg);
++		if (strip_h)
++			y += strip_h + CU_GAP;
 +	}
 +#if CONFIG_UI_BUBBLE_FONT
 +	if (!lg && density != 0 && density != 3) {
@@ -676,7 +744,7 @@ index ad1caa6..53feffc 100644
  		board.bands = extended_bands;
  		board.band_count = sizeof extended_bands / sizeof extended_bands[0];
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 846ac28..2efaee9 100644
+index 846ac28..19bc78c 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -346,7 +346,7 @@ static const flow_t flows[] = {
@@ -731,7 +799,7 @@ index 846ac28..2efaee9 100644
  #else
  			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
  #endif
-@@ -3037,6 +3041,141 @@ static void lock_persistence_checks(void)
+@@ -3037,6 +3041,286 @@ static void lock_persistence_checks(void)
  	printf("# Lock persistence checked\n");
  }
  
@@ -762,9 +830,14 @@ index 846ac28..2efaee9 100644
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, styles[i].style);
 +		ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
 +		ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++		// Chips are clock / mode / DW (Sean, Dec 29): battery only in the top
++		// strip, no BATT chip. Clock pinned off, so the chip reads --:--.
++		ui_svc_setting_set(UI_SET_CLOCK, 0);
++		ui_apply_setting(UI_SET_CLOCK, 0);
 +		char issues[1][160];
 +		if (!sim_run("wait:300 expect:screen=home expect:shows=PRO expect:shows=RSSI_60s "
-+			     "expect:shows=BATT expect:shows=DW_OFF", err, sizeof err) ||
++			     "expect:shows=--:-- expect:shows=DMR expect:hides=BATT "
++			     "expect:shows=DW_OFF", err, sizeof err) ||
 +		    gfx_get_pixel(10, 70) != styles[i].box || sim_layout_issues(issues, 1)) {
 +			printf("FAIL Pro layout style %u palette: %s\n", styles[i].style, err);
 +			fails++;
@@ -857,6 +930,146 @@ index 846ac28..2efaee9 100644
 +		printf("FAIL Pro trunk fallback: %s\n", err);
 +		fails++;
 +	}
++#if CONFIG_DUAL_WATCH
++	// Dual-watch strip (Sean, Dec 29, 2026): DW on keeps the selected pane in
++	// the big card and shows the other pane (name/freq/mode/state) in the
++	// sparkline's slot; DW off is the unchanged Pro screen above. Fixture:
++	// A = pos 3 COUNTY DMR 453.6250, B next = pos 4 County fire FM 154.2500,
++	// B picked = pos 5 Metro DMR 444.5000.
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++	ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++	ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++	ui_apply_setting(UI_SET_MR_DENSITY, 0);
++	ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, 0);
++	ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, 0);
++	ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++	ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++	ui_svc_setting_set(UI_SET_CLOCK, 0);
++	ui_apply_setting(UI_SET_CLOCK, 0);
++	{
++		char issues[1][160];
++		if (!sim_run("wait:300 expect:dual=0 expect:shows=DW_OFF expect:shows=RSSI_60s "
++			     "expect:hides=COUNTY_FIRE expect:hides=METRO_DMR", err, sizeof err) ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip off baseline: %s\n", err);
++			fails++;
++		}
++		// DW on, B is the FM channel: strip name/freq/mode/IDLE, sparkline gone
++		if (!sim_run("quick 7 wait:400 expect:dual=1 expect:sel=A expect:shows=PRO "
++			     "expect:shows=DW_ON expect:shows=COUNTY_FIRE expect:shows=154.2500 "
++			     "expect:shows=FM expect:shows=IDLE expect:hides=RSSI_60s",
++			     err, sizeof err) || sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip FM other: %s\n", err);
++			fails++;
++		}
++		// Pick B = Metro DMR; RX on B: caller main (large), strip RX green edge
++		if (!sim_run("ctx 3 5 ok wait:400 expect:dual=1 expect:sel=A "
++			     "expect:shows=METRO_DMR expect:shows=444.5000 expect:shows=IDLE",
++			     err, sizeof err) || sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip DMR other: %s\n", err);
++			fails++;
++		}
++		if (!sim_run("tune:b rx:9991234,91,g wait:400 expect:shows=Q1ABC_JOE "
++			     "expect:shows=METRO_DMR expect:shows=444.5000 expect:shows=RX",
++			     err, sizeof err) || sim_text_height("Q1ABC JOE") < 20 ||
++		    gfx_get_pixel(4, 201) != RGB565(0, 255, 0) ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip RX other/caller main: %s (height %d)\n",
++			       err, sim_text_height("Q1ABC JOE"));
++			fails++;
++		}
++		// TX on the selected pane: main TX, strip still names B, edge pure red
++		if (!sim_run("rxend wait:300 pttdown wait:300 expect:shows=TX expect:shows=PRO "
++			     "expect:shows=METRO_DMR expect:shows=444.5000 expect:shows=IDLE",
++			     err, sizeof err) || gfx_get_pixel(4, 201) != RGB565(255, 0, 0) ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip TX selected: %s\n", err);
++			fails++;
++		}
++		// Swap: B selected, strip is A; RX on A puts its caller main, strip RX
++		if (!sim_run("pttup wait:300 ctx 1 wait:400 expect:dual=1 expect:sel=B "
++			     "expect:shows=COUNTY_DMR expect:shows=453.6250 expect:shows=IDLE",
++			     err, sizeof err) || sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip swap: %s\n", err);
++			fails++;
++		}
++		if (!sim_run("tune:a rx:9995678,3100,g wait:400 expect:shows=Q1XYZ_JODI "
++			     "expect:shows=COUNTY_DMR expect:shows=453.6250 expect:shows=RX",
++			     err, sizeof err) || sim_text_height("Q1XYZ JODI") < 20 ||
++		    gfx_get_pixel(4, 201) != RGB565(0, 255, 0)) {
++			printf("FAIL Pro DW strip RX swapped/caller main: %s\n", err);
++			fails++;
++		}
++		// DW off again: sparkline back, strip gone (the DW-off screen unchanged)
++		if (!sim_run("rxend wait:300 ctx 1 wait:300 quick 7 wait:400 expect:dual=0 "
++			     "expect:shows=DW_OFF expect:shows=RSSI_60s expect:hides=METRO_DMR",
++			     err, sizeof err) || sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip off again: %s\n", err);
++			fails++;
++		}
++	}
++	// The strip follows any style's palette (amber-RX, light-tan, Matrix included)
++	for (unsigned i = 0; i < sizeof styles / sizeof styles[0]; i++) {
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++		ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++		ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++		ui_apply_setting(UI_SET_MR_DENSITY, 0);
++		ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, 0);
++		ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, 0);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, styles[i].style);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, styles[i].style);
++		ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++		ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++		char issues[1][160];
++		if (!sim_run("quick 7 ctx 3 5 ok wait:400 expect:dual=1 expect:shows=PRO "
++			     "expect:shows=METRO_DMR expect:shows=444.5000 expect:shows=IDLE",
++			     err, sizeof err) || sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip style %u: %s\n", styles[i].style, err);
++			fails++;
++		}
++	}
++	// Compact-dual, the other densities and large text all keep the strip
++	{
++		static const struct { int density, large, compact; } cases[] = {
++			{ 0, 0, 1 }, { 1, 0, 0 }, { 2, 0, 0 }, { 3, 0, 0 }, { 0, 1, 0 },
++		};
++		for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
++			sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++			ui_svc_setting_set(UI_SET_LARGE_TEXT, cases[i].large);
++			ui_apply_setting(UI_SET_LARGE_TEXT, cases[i].large);
++			ui_svc_setting_set(UI_SET_MR_DENSITY, cases[i].density);
++			ui_apply_setting(UI_SET_MR_DENSITY, cases[i].density);
++			ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, cases[i].compact);
++			ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, cases[i].compact);
++			ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++			ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++			ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++			ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++			char issues[1][160];
++			if (!sim_run("quick 7 ctx 3 5 ok wait:400 expect:dual=1 expect:shows=PRO "
++				     "expect:shows=METRO_DMR expect:shows=444.5000 expect:shows=IDLE",
++				     err, sizeof err) || sim_layout_issues(issues, 1)) {
++				printf("FAIL Pro DW strip density %d large %d compact %d: %s\n",
++				       cases[i].density, cases[i].large, cases[i].compact, err);
++				fails++;
++			}
++		}
++	}
++	// No state leaks into the checks after this: DW/compact/large/density reset
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, 0);
++	ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, 0);
++	ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++	ui_apply_setting(UI_SET_MR_DENSITY, 0);
++	if (!sim_run("wait:200 expect:dual=0", err, sizeof err)) {
++		printf("FAIL Pro DW strip teardown dual leak: %s\n", err);
++		fails++;
++	}
++#endif
 +	// Teardown: Standard/Dark/no large text, so trunk, TX/RX colour, meter
 +	// and history checks after this draw their card homes, not Pro
 +	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
@@ -873,7 +1086,7 @@ index 846ac28..2efaee9 100644
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
  // Trunk following as cards (Mr/Bubble/Default), plus scan/entry in cards
  static void trunk_card_checks(void)
-@@ -3639,7 +3778,7 @@ int main(int argc, char **argv)
+@@ -3639,7 +3923,7 @@ int main(int argc, char **argv)
  {
      (void)argc; (void)argv;
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
@@ -882,7 +1095,7 @@ index 846ac28..2efaee9 100644
  #endif
  #if CONFIG_UI_COLOR
      if (argc > 1 && !strcmp(argv[1], "--deleted-styles")) { deleted_style_theme_checks(); return fails != 0; }
-@@ -3647,6 +3786,7 @@ int main(int argc, char **argv)
+@@ -3647,6 +3931,7 @@ int main(int argc, char **argv)
  #endif
  	lock_persistence_checks();
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
