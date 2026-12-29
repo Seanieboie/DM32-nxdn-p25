@@ -1,8 +1,8 @@
 diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
-index edce819..e48b580 100644
+index 0f03c52..9b4bc31 100644
 --- a/core/debuglink/debuglink.c
 +++ b/core/debuglink/debuglink.c
-@@ -859,6 +859,7 @@ static const dl_set_desc_t dl_set_descs[] = {
+@@ -856,6 +856,7 @@ static const dl_set_desc_t dl_set_descs[] = {
  	{ DL_SET_F_TALK_PERMIT_TONE, 0, 1, DL_SET_K_NORMAL },
  	{ DL_SET_F_FM_ROGER_BEEP, 0, 2, DL_SET_K_NORMAL },
  	{ DL_SET_F_COMPACT_DUAL, 0, 1, DL_SET_K_NORMAL },
@@ -10,7 +10,7 @@ index edce819..e48b580 100644
  };
  static const uint8_t dl_set_ui_ids[] = {
  	UI_SET_CLASSIC_STYLE, UI_SET_THEME, UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
-@@ -867,7 +868,7 @@ static const uint8_t dl_set_ui_ids[] = {
+@@ -864,7 +865,7 @@ static const uint8_t dl_set_ui_ids[] = {
  	UI_SET_MR_CALLER, UI_SET_MR_ACCENT, UI_SET_ACCENT, UI_SET_HOME_TEXT_COLOR, UI_SET_STRIP,
  	UI_SET_LARGE_TEXT, UI_SET_BRIGHTNESS, UI_SET_LOW_BATTERY, UI_SET_KEYS_LOCKED,
  	UI_SET_MORSE_TX_CHANNEL, UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT,
@@ -32,7 +32,7 @@ index d70bf5b..254d2c4 100644
  };
  
 diff --git a/core/settings/settings.h b/core/settings/settings.h
-index 7afede6..c4105fb 100644
+index d070774..01cc11f 100644
 --- a/core/settings/settings.h
 +++ b/core/settings/settings.h
 @@ -261,7 +261,8 @@ typedef struct {
@@ -412,10 +412,10 @@ index fb1fb5b..77e943a 100644
  	case UI_SET_THEME:
  		ui_theme_set((uint8_t)v);
 diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
-index 0199e00..e408121 100644
+index ac5b385..68c67b9 100644
 --- a/core/ui/ui_menus.c
 +++ b/core/ui/ui_menus.c
-@@ -9912,6 +9912,12 @@ static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12
+@@ -9935,6 +9935,12 @@ static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12
  	TRX(SET_VALUE_CLOCK_24H, "24-hour") };
  static const int16_t v_dist[] = { 0, 1 };
  static const tr_id_t n_dist[] = { TRX(SET_VALUE_DIST_KM, "km"), TRX(SET_VALUE_DIST_MI, "miles") };
@@ -428,7 +428,7 @@ index 0199e00..e408121 100644
  #endif
  static const set_item_t s_display[] = {
  	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
-@@ -9956,9 +9962,14 @@ static const set_item_t s_display[] = {
+@@ -9979,9 +9985,14 @@ static const set_item_t s_display[] = {
  	NUMBER(TRX(SET_LABEL_CLOCK_TZ, "Clock UTC offset"), "utc timezone", UI_SET_CLOCK_TZ, -12, 14, 1, "h"),
  	LIST(TRX(SET_LABEL_DISTANCE_UNITS, "Distance units"), "km miles aprs distance", UI_SET_DISTANCE_UNITS, v_dist, n_dist),
  #endif
@@ -445,7 +445,7 @@ index 0199e00..e408121 100644
  };
  #if CONFIG_DSTAR_TX_EQ
  static const int16_t v_dstar_tx_eq[] = { DSTAR_TX_EQ_NORMAL, DSTAR_TX_EQ_LOW_CUT, DSTAR_TX_EQ_BRIGHT };
-@@ -10242,7 +10253,7 @@ static bool set_hidden(const set_item_t *s)
+@@ -10265,7 +10276,7 @@ static bool set_hidden(const set_item_t *s)
  		return hwopt_visible() == 0;	// none, or every one detected
  #endif
  #if CONFIG_UI_KAWAII
@@ -454,7 +454,7 @@ index 0199e00..e408121 100644
  		return !ui_style_available();
  #endif
  #if CONFIG_KEY_ASSIGN
-@@ -10591,6 +10602,11 @@ static const char *set_why_not(const set_item_t *s)
+@@ -10619,6 +10630,11 @@ static const char *set_why_not(const set_item_t *s)
  			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
  		return NULL;
  	}
@@ -467,7 +467,7 @@ index 0199e00..e408121 100644
  	case UI_SET_ACCENT:
  	case UI_SET_HOME_TEXT_COLOR:
 diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
-index 3c7da35..3213014 100644
+index 486cd3d..05fce67 100644
 --- a/core/ui/ui_screens.c
 +++ b/core/ui/ui_screens.c
 @@ -180,6 +180,12 @@ static bool ui_strip_fill;
@@ -491,7 +491,7 @@ index 3c7da35..3213014 100644
  #if CONFIG_DUAL_WATCH
  static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
  #endif
-@@ -4022,6 +4029,8 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+@@ -4013,6 +4020,8 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
  {
  #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
  	ch_theme_sync();
@@ -513,7 +513,7 @@ index f9497b1..bc6498d 100644
  // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
  // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
 diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
-index b866de5..da4ac08 100644
+index e00ca38..bd0f740 100644
 --- a/core/ui/ui_svc.h
 +++ b/core/ui/ui_svc.h
 @@ -527,6 +527,8 @@ typedef enum {
@@ -526,7 +526,7 @@ index b866de5..da4ac08 100644
  } ui_setting_t;
  
 diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
-index de5f151..55f3517 100644
+index 78479f7..1c8ae16 100644
 --- a/core/ui/ui_svc_storage.c
 +++ b/core/ui/ui_svc_storage.c
 @@ -382,7 +382,10 @@ int32_t ui_svc_setting_get(uint8_t id)
@@ -635,10 +635,18 @@ index 9ba99f8..64a42a2 100644
  	test_startup_pin();
  #endif
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index ad1caa6..0cb31dc 100644
+index bb28f1b..09e1795 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
-@@ -4460,6 +4460,13 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -3287,6 +3287,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+ 	ui_svc_setting_set(UI_SET_HOME_ZONE, 1);
+ 	ui_svc_setting_set(UI_SET_SCAN_CHANNEL_NUMBER, 1);
+ 	ui_svc_setting_set(UI_SET_HOME_TEXT_COLOR, 0);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 0);	// a fresh radio is Standard; Pro must not leak into later checks
+ 	ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, 0);
+ 	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
+ 	ui_svc_setting_set(UI_SET_TOT_S, 180);
+@@ -4459,6 +4460,13 @@ static bool run_token(char *t, char *err, size_t len)
  		return true;
  	}
  #endif
@@ -653,10 +661,10 @@ index ad1caa6..0cb31dc 100644
  		board.bands = extended_bands;
  		board.band_count = sizeof extended_bands / sizeof extended_bands[0];
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 846ac28..da3a4c2 100644
+index 08a4c1e..7a307b6 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
-@@ -346,7 +346,7 @@ static const flow_t flows[] = {
+@@ -340,7 +340,7 @@ static const flow_t flows[] = {
  	{ "6 custom message sends typed text", "", "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok",
  	  "sent=1 text=HI screen=home", 16, false },
  #if CONFIG_LANG_ES
@@ -665,7 +673,7 @@ index 846ac28..da3a4c2 100644
  	  "sent=1 text=En_camino", 7, false },
  #endif
  	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
-@@ -495,18 +495,19 @@ static const flow_t flows[] = {
+@@ -489,18 +489,19 @@ static const flow_t flows[] = {
  	{ "S backlight tests: OK to the rate", "ok 7 up ok down down down ok", "ok ok", "shows=PWM_rate", 2, false },
  	{ "S backlight tests: BACK leaves", "ok 7 up ok down down down ok", "back", "screen=group", 1, false },
  #endif
@@ -692,7 +700,7 @@ index 846ac28..da3a4c2 100644
  #endif
  #if CONFIG_AM_RX && CONFIG_VFO
  	{ "S AM airband step on a radio that receives AM", "am", "ok 7 3 down down down down", "shows=AM_airband_step", 7, false },
-@@ -2686,10 +2687,13 @@ static void scan_channel_number_checks(void)
+@@ -2680,10 +2681,13 @@ static void scan_channel_number_checks(void)
  			continue;
  		}
  		int name_height = sim_text_height(name);
@@ -708,7 +716,7 @@ index 846ac28..da3a4c2 100644
  #else
  			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
  #endif
-@@ -3037,6 +3041,122 @@ static void lock_persistence_checks(void)
+@@ -3031,6 +3035,138 @@ static void lock_persistence_checks(void)
  	printf("# Lock persistence checked\n");
  }
  
@@ -750,11 +758,17 @@ index 846ac28..da3a4c2 100644
 +			fails++;
 +		}
 +	}
-+	// Clamp: reserved 2-3 and garbage read/set as Standard; 1 round-trips a reboot
++	// Clamp: reserved 2-3 read/set as Standard even coming from Pro (the
++	// settings write is deferred, so wait for it to land before reading
++	// back); 1 round-trips a reboot
 +	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
 +	for (int32_t v = 2; v <= 3; v++) {
 +		ui_svc_setting_set(UI_SET_HOME_LAYOUT, v);
-+		if (ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 0) {
++		ui_apply_setting(UI_SET_HOME_LAYOUT, v);
++		if (!sim_run("wait:500 expect:screen=home expect:hides=PRO", err, sizeof err) ||
++		    ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 0) {
 +			printf("FAIL Pro layout reserved %d not Standard\n", (int)v);
 +			fails++;
 +		}
@@ -780,9 +794,10 @@ index 846ac28..da3a4c2 100644
 +	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
 +	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 0);
 +	ui_apply_setting(UI_SET_HOME_LAYOUT, 0);
-+	if (!sim_run("ok 7 2 expect:focus=Brightness up expect:focus=Home_layout up expect:focus=Language "
-+		     "down ok expect:shows=Standard expect:shows=Pro_dashboard down ok long:back "
-+		     "wait:200 expect:shows=PRO", err, sizeof err) ||
++	if (!sim_run("ok 7 2 wait:300 expect:focus=Brightness up wait:300 expect:focus=Home_layout "
++		     "up wait:300 expect:focus=Language down wait:300 expect:focus=Home_layout "
++		     "ok wait:300 expect:shows=Standard expect:shows=Pro_dashboard down ok long:back "
++		     "wait:300 expect:shows=PRO", err, sizeof err) ||
 +	    ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 1) {
 +		printf("FAIL Pro menu row/picker: %s\n", err);
 +		fails++;
@@ -793,11 +808,11 @@ index 846ac28..da3a4c2 100644
 +	ui_apply_setting(UI_SET_LARGE_TEXT, 1);
 +	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 0);
 +	ui_apply_setting(UI_SET_HOME_LAYOUT, 0);
-+	bool menu_ok = sim_run("ok 7 2 wait:200", err, sizeof err);
++	bool menu_ok = sim_run("ok 7 2 wait:500 expect:shows=Brightness", err, sizeof err);
 +	int menu_h = sim_text_height("Brightness");
 +	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
 +	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
-+	menu_ok = menu_ok && sim_run("wait:200", err, sizeof err);
++	menu_ok = menu_ok && sim_run("wait:500 expect:shows=Brightness", err, sizeof err);
 +	if (!menu_ok || menu_h <= 0 || sim_text_height("Brightness") != menu_h) {
 +		printf("FAIL Pro menu large text changed: %s (%d vs %d)\n", err, menu_h,
 +		       sim_text_height("Brightness"));
@@ -824,6 +839,15 @@ index 846ac28..da3a4c2 100644
 +		printf("FAIL Pro trunk fallback: %s\n", err);
 +		fails++;
 +	}
++	// Teardown: Standard/Dark/no large text, so trunk, TX/RX colour, meter
++	// and history checks after this draw their card homes, not Pro
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 0);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 0);
++	ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++	ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++	ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++	ui_apply_setting(UI_SET_LARGE_TEXT, 0);
 +	printf("# Pro layout checked\n");
 +}
 +#endif
@@ -831,7 +855,7 @@ index 846ac28..da3a4c2 100644
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
  // Trunk following as cards (Mr/Bubble/Default), plus scan/entry in cards
  static void trunk_card_checks(void)
-@@ -3639,7 +3759,7 @@ int main(int argc, char **argv)
+@@ -3633,7 +3769,7 @@ int main(int argc, char **argv)
  {
      (void)argc; (void)argv;
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
@@ -840,7 +864,7 @@ index 846ac28..da3a4c2 100644
  #endif
  #if CONFIG_UI_COLOR
      if (argc > 1 && !strcmp(argv[1], "--deleted-styles")) { deleted_style_theme_checks(); return fails != 0; }
-@@ -3647,6 +3767,7 @@ int main(int argc, char **argv)
+@@ -3641,6 +3777,7 @@ int main(int argc, char **argv)
  #endif
  	lock_persistence_checks();
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
