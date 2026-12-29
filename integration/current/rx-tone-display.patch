@@ -54,7 +54,7 @@ index 217b3a9..4306f90 100644
  #endif
  	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
  #if CONFIG_SFR_CWID
-@@ -1809,6 +1847,69 @@ static void tone_scan_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t no
+@@ -1809,6 +1847,72 @@ static void tone_scan_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t no
  		}
  	}
  }
@@ -79,7 +79,10 @@ index 217b3a9..4306f90 100644
 +		  board.radio->rx_tone_test != NULL &&
 +		  sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_tone.type == TONE_NONE &&
 +		  !sm->view.am && !sm->view.bcast && !sm->view.monitor && !sm->view.scan &&
-+		  !sm->ptt && !sm->standby && !sm->hotspot && sm->aprs_phase == APRS_RF_OFF &&
++		  !sm->ptt && !sm->standby && !sm->hotspot &&
++#if CONFIG_APRS_AFSK
++		  sm->aprs_phase == APRS_RF_OFF &&
++#endif
 +		  sm->view.state == RS_RX && !parked(&sm->view.ch);
 +	if (!ok) {
 +		if (ours)
