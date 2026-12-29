@@ -248,6 +248,8 @@ BATCH2_POST_COLOR_PATCHES = (
 	# receive/display only sweep reusing the Frequency Scan RX lock/restore;
 	# cards/home/About untouched, PTT locked out while sweeping.
 	'spectrum-analyzer.patch',
+	'streamline-1a-gfx-palette.patch',
+	'streamline-1b-spectrum-throttle.patch',
 )
 
 
