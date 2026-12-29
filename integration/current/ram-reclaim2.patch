@@ -1,0 +1,158 @@
+diff --git a/core/ui/ui_aprs.c b/core/ui/ui_aprs.c
+index ab08dac..f7dd279 100644
+--- a/core/ui/ui_aprs.c
++++ b/core/ui/ui_aprs.c
+@@ -14,6 +14,11 @@
+ #include "i18n.h"
+ #include "config.h"
+ #include "board.h"
++#include "ui_screen_scratch.h"
++
++#if CONFIG_APRS_RX || (CONFIG_RSSI_GRAPH && CONFIG_MONITOR_SCAN)
++union ui_screen_scratch_u ui_screen_scratch;	// shared Tools-screen block, see ui_screen_scratch.h
++#endif
+ 
+ // The services when APRS isn't built (and in the UI simulator): nothing there
+ #define WEAK __attribute__((weak))
+@@ -541,8 +546,14 @@ const ui_scr_def_t ui_aprs_frame_screen = {
+ // Scope and scrolling audio spectrum. This is demodulated 8 kHz AF, not RF I/Q.
+ #define SCOPE_BINS 16u
+ #define SCOPE_ROWS 18u
+-static int16_t scope_pcm[APRS_SCOPE_SAMPLES];
+-static uint8_t scope_water[SCOPE_ROWS][SCOPE_BINS];
++// In the shared Tools-screen block (ui_screen_scratch.h): scope_enter resets the rows and
++// scope_draw refills pcm from a snapshot before either is read.
++_Static_assert(sizeof ui_screen_scratch.aprs_scope.pcm == APRS_SCOPE_SAMPLES * sizeof(int16_t),
++	"scope pcm outgrew the shared screen block");
++_Static_assert(sizeof ui_screen_scratch.aprs_scope.water == SCOPE_ROWS * SCOPE_BINS,
++	"scope waterfall outgrew the shared screen block");
++#define scope_pcm (ui_screen_scratch.aprs_scope.pcm)
++#define scope_water (ui_screen_scratch.aprs_scope.water)
+ static uint8_t scope_next, scope_rows;
+ static uint32_t scope_seq, scope_tick_ms;
+ static uint32_t map_tick_ms;	// APRS map 1 s refresh (ui_aprs_scope_tick)
+@@ -825,9 +836,12 @@ static bool map_key(const input_event_t *ev)
+ 	return false;
+ }
+ 
++// Map text in the shared Tools-screen block (ui_screen_scratch.h): rewritten every draw.
++#define zoom_text (ui_screen_scratch.map_text.zoom)
++#define centre_label (ui_screen_scratch.map_text.centre)
++#define map_line (ui_screen_scratch.map_text.line)
+ static void map_draw(void)
+ {
+-	static char zoom_text[12], centre_label[16], line[48];
+ 	bool miles = ui_distance_miles();
+ 	uint32_t zoom_m = aprs_map_zoom_m(map_zoom, miles);
+ 	sbuf_t b;
+@@ -913,26 +927,26 @@ static void map_draw(void)
+ 		int32_t dx, dy;
+ 		aprs_map_project(clat, clon, sel.lat, sel.lon, &dx, &dy);
+ 		gfx_text(small, 4, card_y + 3, sel.call, ui_col.rx);
+-		sb_init(&b, line, sizeof line);
++		sb_init(&b, map_line, sizeof map_line);
+ 		sb_range(&b, aprs_map_dist_m(dx, dy), aprs_map_bearing_deg(dx, dy));
+-		int tw = gfx_text_width(small, line);
++		int tw = gfx_text_width(small, map_line);
+ 		gfx_text(small, aprs_map_clamp(gfx_width() - tw - 4, 0, gfx_width() - tw),
+-			 card_y + 3, line, ui_col.fg);
+-		sb_init(&b, line, sizeof line);
++			 card_y + 3, map_line, ui_col.fg);
++		sb_init(&b, map_line, sizeof map_line);
+ 		sb_str(&b, tr(TRX(APRS_MAP_LAST_HEARD, "Last heard ")));
+ 		sb_age(&b, ui_st.now_ms - sel.heard_ms);
+ 		if (centre == 2)
+ 			sb_str(&b, tr(TRX(APRS_MAP_FROM_CENTRE, " from centre")));
+-		gfx_text(tiny, 4, card_y + 5 + small->h, line, ui_col.dim);
++		gfx_text(tiny, 4, card_y + 5 + small->h, map_line, ui_col.dim);
+ 	} else {
+ 		gfx_text(small, 4, card_y + 3,
+ 			 centre ? tr(TRX(APRS_MAP_NO_STATIONS, "No stations with position")) :
+ 				  TR(APRS_BODY_NO_POSITION, "No position"), ui_col.fg);
+-		sb_init(&b, line, sizeof line);
++		sb_init(&b, map_line, sizeof map_line);
+ 		sb_str(&b, tr(TRN(APRS_ROW_STATIONS_HEARD, "Stations heard")));
+ 		sb_chr(&b, ' ');
+ 		sb_u32(&b, ui_svc_aprs_station_count(), 1);
+-		gfx_text(tiny, 4, card_y + 5 + small->h, line, ui_col.dim);
++		gfx_text(tiny, 4, card_y + 5 + small->h, map_line, ui_col.dim);
+ 	}
+ 	ui_draw_bottom(&ui_st, tr(TRX(APRS_MAP_HINT, "Up/Dn station  OK zoom  Back")));
+ 	ui_draw_banner(&ui_st);
+diff --git a/core/ui/ui_rssi.c b/core/ui/ui_rssi.c
+index 5cca254..22b1f68 100644
+--- a/core/ui/ui_rssi.c
++++ b/core/ui/ui_rssi.c
+@@ -2,6 +2,7 @@
+ // Copyright (c) 2026 The RadioFoundry Authors
+ // Copyright (c) 2026 lyra XE1POC
+ #include "config.h"
++#include "ui_screen_scratch.h"
+ #if CONFIG_RSSI_GRAPH
+ #include "ui_nav.h"
+ #include "fmt.h"
+@@ -224,8 +225,15 @@ const ui_scr_def_t ui_rssi_graph_screen = {
+ static uint8_t spec_span = SPECTRUM_SPAN_DEFAULT;
+ static uint8_t spec_marker = SPECTRUM_BINS / 2u;
+ static bool spec_hold;
+-static uint8_t spec_peak[SPECTRUM_BINS];
+-static uint8_t spec_fall[SPECTRUM_WATERFALL_ROWS * SPECTRUM_BINS / 2u];
++// In the shared Tools-screen block (ui_screen_scratch.h): spec_enter memsets both, and
++// the scope/map screens that share the block are never open with this one.
++_Static_assert(sizeof ui_screen_scratch.spectrum.peak == SPECTRUM_BINS,
++	"spectrum peak outgrew the shared screen block");
++_Static_assert(sizeof ui_screen_scratch.spectrum.fall ==
++	SPECTRUM_WATERFALL_ROWS * SPECTRUM_BINS / 2u,
++	"spectrum waterfall outgrew the shared screen block");
++#define spec_peak (ui_screen_scratch.spectrum.peak)
++#define spec_fall (ui_screen_scratch.spectrum.fall)
+ static uint32_t spec_seq;
+ static bool spec_seq_valid;
+ 
+diff --git a/core/ui/ui_screen_scratch.h b/core/ui/ui_screen_scratch.h
+new file mode 100644
+index 0000000..3e1e58a
+--- /dev/null
++++ b/core/ui/ui_screen_scratch.h
+@@ -0,0 +1,41 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 Sean Norris (changes)
++// One RAM block shared by three Tools screens that are never on screen together and never
++// parent/child on the navigation stack: the APRS AFSK scope, the APRS radar map's text
++// buffers and the spectrum analyzer. Each borrower re-initialises its part on entry (the
++// scope resets its rows, the spectrum memsets peak/waterfall, the map rewrites its text
++// every draw), no borrower keeps a pointer into the block past its draw, and nothing else
++// writes it in the background, so overlaying them loses no state. The block lives in
++// ui_aprs.c (compiled in every build, APRS or not); ui_rssi.c borrows it for the spectrum.
++// Sizes are the borrowers' own, checked by _Static_assert at each borrow site: a borrower
++// that outgrows its member fails the build instead of overflowing the block.
++#ifndef UI_SCREEN_SCRATCH_H
++#define UI_SCREEN_SCRATCH_H
++
++#include <stdint.h>
++#include "config.h"
++
++#if CONFIG_APRS_RX || (CONFIG_RSSI_GRAPH && CONFIG_MONITOR_SCAN)
++union ui_screen_scratch_u {
++#if CONFIG_APRS_RX
++	struct {
++		int16_t pcm[64];	// APRS_SCOPE_SAMPLES
++		uint8_t water[18][16];	// SCOPE_ROWS x SCOPE_BINS
++	} aprs_scope;
++	struct {
++		char zoom[12];
++		char centre[16];
++		char line[48];
++	} map_text;
++#endif
++#if CONFIG_RSSI_GRAPH && CONFIG_MONITOR_SCAN
++	struct {
++		uint8_t peak[56];	// SPECTRUM_BINS
++		uint8_t fall[224];	// SPECTRUM_WATERFALL_ROWS x SPECTRUM_BINS / 2
++	} spectrum;
++#endif
++};
++extern union ui_screen_scratch_u ui_screen_scratch;
++#endif
++
++#endif

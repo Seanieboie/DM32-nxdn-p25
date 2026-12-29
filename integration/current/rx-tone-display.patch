@@ -1,0 +1,218 @@
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 1c7c4e1..d8f59a8 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -994,6 +994,43 @@
+ 		changed(sm);
+ 	}
+ }
++
++// Received-tone display (MR513, Dec 28, 2026): on an FM channel with no RX tone
++// programmed, show the CTCSS/DCS the carrier actually carries, in the home
++// detail line ("R~100.0", "R~D023N"; ~ = detected, not programmed). Display
++// only: nothing is saved or applied, the channel's RX/TX tones never change,
++// and the detector is restored to the channel's (none) on a match, at the end
++// of a sweep, and on tune, PTT, manual tone search, or any guard below
++// failing. It reuses the manual tone search's candidate detector
++// (hal rx_tone_test, tones_picker, the same settle/trial times and 3 matching
++// polls) and its state fields, so it adds no static RAM: tone_trial's high
++// bit marks this display's sweep (the manual search's trials stay below it),
++// 0xFFFF is the latched result in view.tone_scan_tone with the phase left
++// IDLE (a latched none is a finished sweep with no match, not retried until
++// the carrier drops). Audio is not gated by the trials: with no RX tone
++// programmed follow_tone() holds view.tone_ok true, so the squelch stays
++// carrier-only exactly as before; only the detector candidate changes, at
++// the 25 ms squelch poll, and only while the squelch is open on a carrier.
++#define RX_TONE_DISP_RUN 0x8000u
++#define RX_TONE_DISP_FOUND 0xFFFFu
++
++static void rx_tone_disp_end(radio_sm_t *sm)
++{
++	if (!(sm->tone_trial & RX_TONE_DISP_RUN))
++		return; // not ours: the manual tone search owns the fields
++	bool running = sm->tone_trial != RX_TONE_DISP_FOUND;
++	sm->tone_trial = 0;
++	sm->tone_matches = 0;
++	if (running && board.radio->rx_tone_test != NULL) {
++		board.radio->rx_tone_test(&sm->view.ch.rx_tone);
++		reset_tone(sm);
++	}
++	if (sm->view.tone_scan_phase == RADIO_TSCAN_IDLE &&
++	    sm->view.tone_scan_tone.type != TONE_NONE) {
++		sm->view.tone_scan_tone = (subtone_t){ TONE_NONE, 0 };
++		changed(sm);
++	}
++}
+ #endif
+ 
+ #if CONFIG_SATELLITE_TLE
+@@ -1139,6 +1176,7 @@
+ 
+ #if CONFIG_TONE_SCAN
+ 	tone_scan_end(sm, RADIO_TSCAN_IDLE);
++	rx_tone_disp_end(sm);
+ #endif
+ 	sm->retune_pending = sm->retune_due = false;	// this tune is the one they wait for
+ 
+@@ -1394,6 +1432,69 @@
+ 		}
+ 	}
+ }
++
++static bool rx_tone_disp_trial(radio_sm_t *sm, uint16_t cand, uint32_t now_ms)
++{
++	subtone_t tone = tones_picker(cand);
++	if (!board.radio->rx_tone_test(&tone)) {
++		sm->tone_trial = RX_TONE_DISP_FOUND; // latched none: do not retry every poll
++		return false;
++	}
++	sm->tone_trial = (uint16_t)(RX_TONE_DISP_RUN | cand);
++	sm->tone_matches = 0;
++	sm->tone_trial_ms = now_ms;
++	return true;
++}
++
++static void rx_tone_disp_poll(radio_sm_t *sm, const radio_status_t *st, uint32_t now_ms)
++{
++	bool ours = (sm->tone_trial & RX_TONE_DISP_RUN) != 0;
++	bool ok = sm->view.tone_scan_phase == RADIO_TSCAN_IDLE &&
++		  board.radio->rx_tone_test != NULL &&
++		  sm->view.ch.mode == RADIO_MODE_FM && sm->view.ch.rx_tone.type == TONE_NONE &&
++		  !sm->view.am && !sm->view.bcast && !sm->view.monitor && !sm->view.scan &&
++		  !sm->ptt && !sm->standby && !sm->hotspot && sm->aprs_phase == APRS_RF_OFF &&
++		  sm->view.state == RS_RX && !parked(&sm->view.ch);
++	if (!ok) {
++		if (ours)
++			rx_tone_disp_end(sm);
++		return;
++	}
++	if (sm->tone_trial == RX_TONE_DISP_FOUND)
++		return; // latched until the carrier drops (state leaves RS_RX above)
++	if (!carrier_heard(sm, st->noise)) {
++		sm->tone_trial_ms = now_ms; // fade or hang tail: pause this candidate
++		return;
++	}
++	if (!ours) {
++		rx_tone_disp_trial(sm, 1, now_ms); // CTCSS first, then DCS normal/inverted
++		return;
++	}
++	uint16_t cand = (uint16_t)(sm->tone_trial & ~RX_TONE_DISP_RUN);
++	subtone_t tone = tones_picker(cand);
++	bool dcs = tone.type == TONE_DCS || tone.type == TONE_DCS_INV;
++	uint32_t age = now_ms - sm->tone_trial_ms;
++	if (age >= (dcs ? 250u : 150u)) {
++		sm->tone_matches = st->tone_ok ? (uint8_t)(sm->tone_matches + 1u) : 0;
++		if (sm->tone_matches == 3) {
++			sm->view.tone_scan_tone = tone;
++			sm->tone_trial = RX_TONE_DISP_FOUND;
++			board.radio->rx_tone_test(&sm->view.ch.rx_tone);
++			reset_tone(sm);
++			changed(sm);
++			return;
++		}
++	}
++	if (age >= (dcs ? TONE_SCAN_DCS_MS : TONE_SCAN_CTCSS_MS)) {
++		if (cand + 1u >= TONES_PICKER_COUNT) {
++			sm->tone_trial = RX_TONE_DISP_FOUND; // no match: latched none
++			board.radio->rx_tone_test(&sm->view.ch.rx_tone);
++			reset_tone(sm);
++		} else {
++			rx_tone_disp_trial(sm, (uint16_t)(cand + 1u), now_ms);
++		}
++	}
++}
+ #endif
+ 
+ // Busy channel lockout (FM): refuse while the channel is in use (by anyone, or by a group with another tone)
+@@ -10998,6 +11099,8 @@ static bool bcl_busy(const radio_sm_t *sm)
+ 
+ 
+ #if CONFIG_TONE_SCAN
++	if (req->type == RREQ_TONE_SCAN || (req->type == RREQ_PTT && req->arg != 0))
++		rx_tone_disp_end(sm);
+ 	if (!alert && req->type != RREQ_TONE_SCAN && req->type != RREQ_DMR_FOCUS && req->type != RREQ_SETTINGS &&
+ 	    sm->view.tone_scan_phase != RADIO_TSCAN_IDLE) {
+ 		bool stop_ptt = tone_scan_active(sm) && req->type == RREQ_PTT && req->arg != 0;
+@@ -12504,5 +12607,6 @@ static bool bcl_busy(const radio_sm_t *sm)
+ 		tone_scan_poll(sm, &st, now_ms);
+ 		return;
+ 	}
++	rx_tone_disp_poll(sm, &st, now_ms);
+ #endif
+ #if CONFIG_DMR
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 7877ed7..6c91fc1 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -361,5 +361,12 @@
+ 				sb_str(&b, " R");
+ 				sb_tone(&b, &v->ch.rx_tone);
+ 			}
++#if CONFIG_TONE_SCAN
++			else if (v->tone_scan_phase == RADIO_TSCAN_IDLE &&
++				 v->tone_scan_tone.type != TONE_NONE) {
++				sb_str(&b, " R~"); // detected on the carrier, not programmed
++				sb_tone(&b, &v->tone_scan_tone);
++			}
++#endif
+ 		}
+ 		rx = receiving;
+diff --git a/core/ui/custom_ui.inc b/core/ui/custom_ui.inc
+index 612052b..c19ae88 100644
+--- a/core/ui/custom_ui.inc
++++ b/core/ui/custom_ui.inc
+@@ -1361,5 +1361,12 @@
+ 				sb_str(&b, " R");
+ 				sb_tone(&b, &v->ch.rx_tone);
+ 			}
++#if CONFIG_TONE_SCAN
++			else if (v->tone_scan_phase == RADIO_TSCAN_IDLE &&
++				 v->tone_scan_tone.type != TONE_NONE) {
++				sb_str(&b, " R~"); // detected on the carrier, not programmed
++				sb_tone(&b, &v->tone_scan_tone);
++			}
++#endif
+ 		}
+ 		rx = receiving;
+diff --git a/tests/host/radioFeaturesTest.c b/tests/host/radioFeaturesTest.c
+index 3ac93c3..d3cb371 100644
+--- a/tests/host/radioFeaturesTest.c
++++ b/tests/host/radioFeaturesTest.c
+@@ -1521,6 +1521,30 @@
+ 	req(RREQ_TONE_SCAN, RADIO_TSCAN_CTCSS);
+ 	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE);
+ }
++static void test_rx_tone_display(void)
++{
++	start();
++	const subtone_t none = { TONE_NONE, 0 }, ctcss = { TONE_CTCSS, 719 };
++	req(RREQ_TONE, radio_tone_arg(RADIO_TONE_RX, none));
++	signal_on(0, 146520000, 30, ctcss);
++	run(2000);
++	// Detected and latched for display; audio stayed open, nothing applied
++	// or saved, and the detector is back on the channel's none.
++	CHECK(sm.view.tone_scan_phase == RADIO_TSCAN_IDLE &&
++	      same_tone(sm.view.tone_scan_tone, ctcss) && hw.audio &&
++	      same_tone(hw.rx_tone, none) && same_tone(sm.view.ch.rx_tone, none));
++	hw.sig[0].hz = 0;
++	run(500);
++	CHECK(sm.view.tone_scan_tone.type == TONE_NONE && same_tone(hw.rx_tone, none));
++	// PTT mid-sweep restores the detector before transmitting.
++	signal_on(0, 146520000, 30, ctcss);
++	run(100);
++	req(RREQ_PTT, 1);
++	CHECK(same_tone(hw.rx_tone, none) && sm.view.tone_scan_tone.type == TONE_NONE);
++	req(RREQ_PTT, 0);
++	hw.sig[0].hz = 0;
++	run(500);
++}
+ #endif
+ 
+ static void test_vfo_scan(void)
+@@ -4499,5 +4523,6 @@ static void test_vfo_scan(void)
+ 
+ #if CONFIG_TONE_SCAN
+ 	test_tone_scan();
++	test_rx_tone_display();
+ #endif
+ 	test_vfo_scan();

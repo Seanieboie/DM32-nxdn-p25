@@ -1,0 +1,850 @@
+diff --git a/core/debuglink/debuglink.c b/core/debuglink/debuglink.c
+index edce819..e48b580 100644
+--- a/core/debuglink/debuglink.c
++++ b/core/debuglink/debuglink.c
+@@ -859,6 +859,7 @@ static const dl_set_desc_t dl_set_descs[] = {
+ 	{ DL_SET_F_TALK_PERMIT_TONE, 0, 1, DL_SET_K_NORMAL },
+ 	{ DL_SET_F_FM_ROGER_BEEP, 0, 2, DL_SET_K_NORMAL },
+ 	{ DL_SET_F_COMPACT_DUAL, 0, 1, DL_SET_K_NORMAL },
++	{ DL_SET_F_HOME_LAYOUT, 0, 1, DL_SET_K_NORMAL },	// max rises to 2, then 3, as those layouts land
+ };
+ static const uint8_t dl_set_ui_ids[] = {
+ 	UI_SET_CLASSIC_STYLE, UI_SET_THEME, UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
+@@ -867,7 +868,7 @@ static const uint8_t dl_set_ui_ids[] = {
+ 	UI_SET_MR_CALLER, UI_SET_MR_ACCENT, UI_SET_ACCENT, UI_SET_HOME_TEXT_COLOR, UI_SET_STRIP,
+ 	UI_SET_LARGE_TEXT, UI_SET_BRIGHTNESS, UI_SET_LOW_BATTERY, UI_SET_KEYS_LOCKED,
+ 	UI_SET_MORSE_TX_CHANNEL, UI_SET_KEY_TONES, UI_SET_TONE_VOLUME, UI_SET_TALK_PERMIT,
+-	UI_SET_ROGER_BEEP, UI_SET_HOME_COMPACT_DUAL,
++	UI_SET_ROGER_BEEP, UI_SET_HOME_COMPACT_DUAL, UI_SET_HOME_LAYOUT,
+ };
+ _Static_assert(sizeof dl_set_descs / sizeof dl_set_descs[0] == DL_SET_F_COUNT - 1, "dl_set_descs fields");
+ _Static_assert(sizeof dl_set_ui_ids == DL_SET_F_COUNT - 1, "dl_set_ui_ids fields");
+diff --git a/core/debuglink/dl_settings.h b/core/debuglink/dl_settings.h
+index d70bf5b..254d2c4 100644
+--- a/core/debuglink/dl_settings.h
++++ b/core/debuglink/dl_settings.h
+@@ -80,6 +80,7 @@ enum {
+ 	DL_SET_F_TALK_PERMIT_TONE,
+ 	DL_SET_F_FM_ROGER_BEEP,
+ 	DL_SET_F_COMPACT_DUAL,
++	DL_SET_F_HOME_LAYOUT,	// 30: 0 Standard, 1 Pro (2 Dual-pane, 3 Trunk board reserved for their stages)
+ 	DL_SET_F_COUNT			// one past the last field
+ };
+ 
+diff --git a/core/settings/settings.h b/core/settings/settings.h
+index 44e3ca1..f1905cf 100644
+--- a/core/settings/settings.h
++++ b/core/settings/settings.h
+@@ -261,7 +261,8 @@ typedef struct {
+ 	uint32_t rs_scan_lo_hz, rs_scan_hi_hz;	// 0 = no saved bounds
+ 	uint8_t rs_permit_style;		// radio_permit_style_t; 0 = by mode
+ 	uint8_t home_flags;		// SETTINGS_HOME_* display bits
+-	uint8_t home_text_color;	// ui accent index, 0 = theme's own text
++	uint8_t home_text_color;	// bits 0-2 ui accent index, 0 = theme's own text; bits 3-4 home layout
++				// (SETTINGS_HOME_LAYOUT_*: 0 Standard, 1 Pro; 2-3 reserved, read as Standard)
+ 	uint8_t digital_rx_trim;	// decoded digital voice level (0 unity, 1-3 attenuation, 4-5 boost; was reserved_ui)
+ 	uint32_t pin_salt;		// zero leaves the startup PIN off
+ 	uint8_t pin_verifier[8];	// salted verifier, never the digits
+@@ -293,6 +294,22 @@ typedef struct {
+ #define SETTINGS_HOME_ORANGE_THEME	0x08u	// deleted black/orange theme flag; still read so old records fall back to Dark
+ #define SETTINGS_HOME_MORSE_TX_HI	0x70u	// Morse TX channel, top three bits (settings_morse_tx_channel)
+ #define SETTINGS_HOME_GREEN_THEME	0x80u	// Night Shift Green (theme 5); bit 4 is Sean's Morse TX, not upstream's green flag
++// Home layout (Settings > Display): packed in home_text_color bits 3-4, the spare bits above its 0-7 accent
++// index, because settings_t is exactly two 236-byte pages and appending a byte would grow every record to a
++// third page. Older records read 0 (Standard): the accent writer only ever stored 0-7. Values are stable:
++// 0 Standard, 1 Pro dashboard, 2 Dual-pane and 3 Trunk board reserved for their stages (read as Standard
++// until those draws land, so a stored 2-3 never strands the home screen).
++#define SETTINGS_HOME_LAYOUT_SHIFT	3
++#define SETTINGS_HOME_LAYOUT_MASK	(0x03u << SETTINGS_HOME_LAYOUT_SHIFT)
++static inline uint8_t settings_home_layout(const settings_t *s)
++{
++	return (uint8_t)((s->home_text_color & SETTINGS_HOME_LAYOUT_MASK) >> SETTINGS_HOME_LAYOUT_SHIFT);
++}
++static inline void settings_set_home_layout(settings_t *s, uint8_t layout)
++{
++	s->home_text_color = (uint8_t)((s->home_text_color & ~SETTINGS_HOME_LAYOUT_MASK) |
++				       ((layout & 0x03u) << SETTINGS_HOME_LAYOUT_SHIFT));
++}
+ #define SETTINGS_THEME_BLACK_ORANGE	4u	// deleted theme value, kept as a hole (2 high contrast likewise)
+ #define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
+ #define SETTINGS_PAGE_BYTES	236u
+diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
+index 5d2d4ae..63c79d7 100644
+--- a/core/ui/card_home.inc
++++ b/core/ui/card_home.inc
+@@ -551,6 +551,315 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+ 	return true;
+ }
+ 
++// Pro dashboard layout (Sean, Dec 28, 2026): a home LAYOUT, not a visual style. It combines
++// with any Mr/Bubble style and draws only from cu_p (the current style's palette after
++// cu_pal, Card accent override and Light-theme copy included) -- never ch_pals, which covers
++// card styles 14-23 only and would make Pro Mr513-flavoured under every other style. The
++// semantic colours are overridden after the palette load: TX pure red and RX pure green
++// always (several palettes' rx field is amber/cyan/purple), NO TX the amber pill, caller on
++// the main line, S-meter at the lower Mr height. Menus/lists/Quick never reach this code:
++// ui_draw_home is its only caller, so menu rows and large menu text are untouched. States
++// ch_ok rejects (trunk, hotspot, AM-unavailable, broadcast, dmr_off, hwopt, warnings) and
++// the Night themes return false and keep their existing screens; the layout choice is
++// retained and resumes under Dark/Light. Dual watch still draws Pro for the active pane
++// (the DW chip says so); Dual-pane is stage 2's split screen.
++#define PRO_SPARK_N 60	// 1 Hz samples: the last 60 s of RSSI
++static int8_t pro_spark[PRO_SPARK_N];	// dBm, 0 = no sample that second
++static uint8_t pro_spark_head;
++static uint32_t pro_spark_ms;
++
++// Sampled from the draw, only while Pro is the visible home: no timer, no RF probe, and a
++// gap (menus, another screen) back-fills as no-sample seconds instead of stretching time.
++static void pro_spark_push(const radio_view_t *v, uint32_t now_ms)
++{
++	if (pro_spark_ms != 0 && (int32_t)(now_ms - pro_spark_ms) < 0) {
++		memset(pro_spark, 0, sizeof pro_spark);	// clock went backwards (sim reset): start over
++		pro_spark_head = 0;
++		pro_spark_ms = 0;
++	}
++	unsigned gap = pro_spark_ms != 0 ? (now_ms - pro_spark_ms) / 1000u : 1u;
++	if (gap == 0)
++		return;
++	if (gap > PRO_SPARK_N)
++		gap = PRO_SPARK_N;
++	for (unsigned i = 1; i < gap; i++) {
++		pro_spark[pro_spark_head] = 0;
++		pro_spark_head = (uint8_t)((pro_spark_head + 1u) % PRO_SPARK_N);
++	}
++	int16_t dbm = v->rssi_dbm;
++	pro_spark[pro_spark_head] = v->state != RS_TX && dbm < 0 ?
++		(int8_t)(dbm < -127 ? -127 : dbm) : 0;
++	pro_spark_head = (uint8_t)((pro_spark_head + 1u) % PRO_SPARK_N);
++	pro_spark_ms = pro_spark_ms != 0 ? pro_spark_ms + gap * 1000u : now_ms;
++}
++
++static __attribute__((noinline)) bool pro_home(const radio_view_t *v, const ui_state_t *s)
++{
++	if (!ch_ok(v, s) || gfx_width() < 200 || gfx_height() < 300 ||
++	    (ui_theme != UI_THEME_DARK && ui_theme != UI_THEME_LIGHT))
++		return false;
++	cu_pal();
++	cu_p.rx = RGB565(0, 255, 0);	// RX green always, whatever the palette's rx field says
++	cu_p.rxink = CU_ONCOL;
++	const ui_layout_t *L = &ui_layout;
++	int w = gfx_width(), h = gfx_height();
++	bool receiving = v->state == RS_RX;
++	bool transmitting = v->state == RS_TX;
++	bool denied = v->state == RS_TX_DENIED;
++	bool analog = v->ch.mode == RADIO_MODE_FM;
++	bool lg = s->large_text;
++	int density = mr_disp(UI_SET_MR_DENSITY);
++	int lock_style = mr_disp(UI_SET_MR_LOCK);
++	color_t lock_col = lock_style == 1 ? CU_SEL : lock_style == 2 ? RGB565(255, 0, 0) :
++		lock_style == 3 ? CU_DIM : CU_AMBER;
++	cu_home_buf_t *frame = &cu_buf.page.home;
++	frame->call[0] = frame->rest[0] = frame->loc[0] = frame->l1[0] = frame->l2[0] = 0;
++	sbuf_t b;
++	bool rx = false;
++
++	// Target line (l1), detail line (l2) and caller, the same fields card_home shows
++#if CONFIG_DMR
++	if (v->ch.mode == RADIO_MODE_DMR) {
++		rx = receiving && v->dmr.active && (v->dmr.state == RDMR_RX || v->dmr.state == RDMR_RX_OTHER) && v->dmr.call.src;
++		sb_init(&b, frame->l1, sizeof frame->l1);
++		if (rx)
++			sb_target(&b, v->dmr.call.dst, !v->dmr.call.group, v->dmr.call.dst_name);
++		else
++			sb_target(&b, v->dmr.target_id, v->dmr.target_private, v->dmr.target_name);
++		sb_init(&b, frame->l2, sizeof frame->l2);
++		sb_str(&b, "TS");
++		sb_u32(&b, rx && v->dmr.rx_ts ? v->dmr.rx_ts : v->dmr.ts, 1);
++		sb_str(&b, " CC");
++		sb_u32(&b, rx ? v->dmr.rx_cc : v->dmr.cc, 1);
++		if (rx) {
++			if (v->dmr.call.src_name[0])
++				cu_upper(frame->call, sizeof frame->call, v->dmr.call.src_name);
++			else {
++				sb_init(&b, frame->call, sizeof frame->call);
++				sb_u32(&b, v->dmr.call.src, 1);
++			}
++		}
++	}
++#endif
++#if CONFIG_UI_KAWAII && (CONFIG_P25 || CONFIG_NXDN || CONFIG_YSF || CONFIG_M17 || CONFIG_DSTAR)
++	if (classic_air_index(v) >= 0) {
++		rx = classic_air_caller(v, frame->buf, sizeof frame->buf);
++		if (rx)
++			cu_upper(frame->call, sizeof frame->call, frame->buf);
++		classic_air_fields(v, rx, false, frame->l1, sizeof frame->l1, frame->l2, sizeof frame->l2);
++	}
++#endif
++	if (analog) {
++		sb_init(&b, frame->l2, sizeof frame->l2);
++		if (v->am)
++			sb_str(&b, "AM");
++		else {
++			sb_str(&b, v->ch.bw == RADIO_BW_25K ? "25K" : "12.5K");
++			if (v->ch.tx_tone.type != TONE_NONE) {
++				sb_str(&b, " T");
++				sb_tone(&b, &v->ch.tx_tone);
++			}
++			if (v->ch.rx_tone.type != TONE_NONE) {
++				sb_str(&b, " R");
++				sb_tone(&b, &v->ch.rx_tone);
++			}
++		}
++		rx = receiving;
++		if (rx)
++			str_copy(frame->l1, sizeof frame->l1, "Receiving");
++#if CONFIG_MDC1200
++		if (rx && mdc_channel(v) && v->mdc.source != 0) {
++			sb_init(&b, frame->call, sizeof frame->call);
++			sb_str(&b, "ID ");
++			sb_mdc_id(&b, v->mdc.source);
++		}
++#endif
++	}
++	if (cu_vfo_auto(v)) {
++		cu_vfo_auto_fields(v, frame->l1, sizeof frame->l1, frame->l2, sizeof frame->l2);
++		rx = receiving;
++	}
++	if (v->temporary) {	// dotted name below; the changed power stays in the detail line
++		if (frame->l2[0])
++			cu_append(frame->l2, sizeof frame->l2, " ");
++		cu_append(frame->l2, sizeof frame->l2,
++			  v->am || v->ch.rx_only || !v->ch.tx_hz ? "RX only" :
++			  ui_power_name(v->power, radio_tx_frequency(v)));
++	}
++
++	gfx_clear(CU_BG);
++	cu_strip(v, s, v->state, NULL);
++	int x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD, cx = w / 2, inner = bw - 24;
++	int y = CU_BODY_Y + (lg ? 12 : density == 1 ? 12 : density == 2 ? 24 : 0);
++
++	// Header: state word (semantic colour), zone, PRO. The strip above already carries
++	// the pill, clock, battery and padlock; this row names the layout.
++	const char *word = transmitting ? "TX" : denied ? "NO TX" : receiving ? "RX" :
++		s->scanning ? "SCAN" : "IDLE";
++	color_t word_c = transmitting ? RGB565(255, 0, 0) : denied ? CU_AMBER :
++		receiving ? RGB565(0, 255, 0) : CU_DIM;
++	cu_text_px(lg ? 19 : 15, x0 + 4, y + (lg ? 10 : 8), word, word_c, CU_LEFT, 64);
++	if (density != 2)
++		cu_text_px(lg ? 19 : 15, cx, y + (lg ? 10 : 8),
++			   v->vfo ? "VFO" : s->home_no_zone ? "" : v->zone_name,
++			   CU_DIM, CU_CENTER, bw - 128);
++	cu_text_px(lg ? 19 : 15, x0 + bw - 4, y + (lg ? 10 : 8), "PRO", CU_SEL, CU_RIGHT, 48);
++	y += lg ? 22 : 18;
++
++	// Big card: caller (or channel) main, target under it, frequency to 4 decimals
++	int card_h = lg ? 120 : 88;
++	cu_bubble(x0, y, bw, card_h, 10, CU_BOX);
++	gfx_fill(x0, y + card_h - 3, bw, 3,
++		 transmitting ? RGB565(255, 0, 0) : denied ? CU_AMBER :
++		 s->locked ? lock_col : rx ? RGB565(0, 255, 0) : CU_LINE);
++	if (s->entry)
++		home_entry_text(s, frame->buf, sizeof frame->buf);
++	else if (v->vfo) {
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		sb_freq(&b, v->ch.rx_hz);
++	} else
++		str_copy(frame->buf, sizeof frame->buf, v->ch.name);
++	if (!s->entry)
++		cu_temp_dot(frame->buf, sizeof frame->buf, v->temporary);
++	cu_upper(frame->up, sizeof frame->up, frame->buf);
++	cu_text_px(40, cx, y + (lg ? 38 : 28), rx && frame->call[0] ? frame->call : frame->up,
++		   s->entry ? CU_AMBER : transmitting ? RGB565(255, 0, 0) : denied ? CU_AMBER :
++		   rx ? RGB565(0, 255, 0) : CU_TAN,
++		   CU_CENTER, inner);
++#if CONFIG_DMR
++	if (rx && v->ch.mode == RADIO_MODE_DMR && v->dmr.call_ms != 0) {
++		uint32_t sec = v->dmr.call_ms / 1000u;
++		sb_init(&b, frame->rest, sizeof frame->rest);
++		sb_u32(&b, sec / 60u, 1);
++		sb_chr(&b, ':');
++		sb_u32(&b, sec % 60u, 2);
++		cu_text(L->small, x0 + bw - 10, y + 12, frame->rest, RGB565(0, 255, 0), CU_RIGHT, 56);
++	}
++#endif
++	if (denied)
++		str_copy(frame->l1, sizeof frame->l1, deny_reason(v, frame->rest, sizeof frame->rest));
++	if (frame->l1[0])
++		cu_text_px(lg ? 19 : 15, cx, y + (lg ? 80 : 56), frame->l1,
++			   denied ? CU_AMBER : CU_DIM, CU_CENTER, inner);
++	{
++		uint32_t hz = transmitting ? radio_tx_frequency(v) : v->ch.rx_hz;
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		sb_u32(&b, hz / 1000000u, 1);
++		sb_chr(&b, '.');
++		sb_u32(&b, (hz % 1000000u) / 100u, 4);
++		sb_str(&b, " MHz");
++		if (frame->l2[0]) {
++			sb_str(&b, "  ");
++			sb_str(&b, frame->l2);
++		}
++		cu_text_px(19, cx, y + (lg ? 106 : 76), frame->buf,
++			   transmitting ? RGB565(255, 0, 0) : CU_TAN, CU_CENTER, inner);
++	}
++	y += card_h + CU_GAP;
++
++	// Chips and sparkline are what density drops first; large text drops both for room
++	if (!lg && (density == 0 || density == 3)) {
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		sb_str(&b, "BATT ");
++		if (s->no_battery)
++			sb_str(&b, "--");
++		else {
++			sb_u32(&b, batt_display_pct(s->battery_pct, transmitting, s->now_ms), 1);
++			sb_chr(&b, '%');
++		}
++		ch_chip(x0, y, 26, frame->buf, CU_BOX, CU_TAN, bw / 3);
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		if (v->battery_mv != 0) {
++			sb_u32(&b, v->battery_mv / 1000u, 1);
++			sb_chr(&b, '.');
++			sb_u32(&b, (v->battery_mv % 1000u) / 100u, 1);
++			sb_chr(&b, 'V');
++		} else
++			sb_str(&b, "--.-V");
++		ch_chip(x0 + bw / 3, y, 26, frame->buf, CU_BOX, CU_TAN, bw / 3);
++#if CONFIG_DUAL_WATCH
++		ch_chip(x0 + 2 * bw / 3, y, 26, s->dual.on ? "DW ON" : "DW OFF", CU_BOX, CU_TAN, bw / 3);
++#endif
++		y += 30;
++
++		pro_spark_push(v, s->now_ms);
++		cu_bubble(x0, y, bw, 44, 8, CU_BOX);
++		cu_text(L->tiny, x0 + 8, y + 9, "RSSI 60s", CU_DIM, CU_LEFT, 80);
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		if (v->rssi_dbm < 0)
++			sb_i32(&b, v->rssi_dbm);
++		else
++			sb_str(&b, "--");
++		sb_str(&b, " dBm");
++		cu_text(L->tiny, x0 + bw - 8, y + 9, frame->buf,
++			receiving ? RGB565(0, 255, 0) : CU_TAN, CU_RIGHT, 80);
++		int base = y + 40, plot_w = bw - 16;
++		for (int i = 0; i < PRO_SPARK_N; i++) {
++			int8_t sample = pro_spark[(pro_spark_head + i) % PRO_SPARK_N];
++			if (sample == 0)
++				continue;
++			int bar = (sample + 127) * 22 / 94;
++			if (bar < 1)
++				bar = 1;
++			if (bar > 22)
++				bar = 22;
++			gfx_vline(x0 + 8 + i * plot_w / PRO_SPARK_N, base - bar, bar,
++				  i == PRO_SPARK_N - 1 && receiving ? RGB565(0, 255, 0) : CU_SEL);
++		}
++		y += 48;
++	}
++#if CONFIG_UI_BUBBLE_FONT
++	if (!lg && density != 0 && density != 3) {
++		int meter_y = h - CU_BAR_H - CU_STRIP_Y - 44;
++		if (meter_y > y)
++			cu_heard(v, s, y, (meter_y - y) / (L->small->h + 2) > 2 ?
++				 2 : (meter_y - y) / (L->small->h + 2));
++	}
++#endif
++
++	// Lower S-meter, pinned at the Mr height in every style and density
++	int meter_y = h - CU_BAR_H - CU_STRIP_Y - (lg ? 36 : 44);
++	if (meter_y > y)
++		y = meter_y;
++	ch_slabel(frame->buf, sizeof frame->buf, receiving, transmitting, v->rssi_dbm, v->tx_elapsed_ms);
++	ch_smeter(x0, y, bw, lg, receiving, transmitting, v->rssi_dbm, CU_SEL, RGB565(0, 255, 0),
++		  CU_AMBER, CU_LINE, CU_DIM,
++		  transmitting ? RGB565(255, 0, 0) : receiving ? RGB565(0, 255, 0) : CU_DIM,
++		  RGB565(255, 0, 0), frame->buf);
++
++	// Bottom bar: mode, power, detail -- or the hint/toast when there is one
++	if (s->toast != NULL || s->hints || s->locked || s->scanning || s->entry || denied ||
++	    (cu_vfo_auto(v) && s->hints)) {
++		cu_bottom(s, home_hint(v, s), false);
++	} else {
++		int by = h - CU_BAR_H - CU_STRIP_Y;
++		cu_bubble(x0, by, bw, CU_BAR_H, 9, CU_BOX);
++		sb_init(&b, frame->buf, sizeof frame->buf);
++		if (transmitting) {
++			ch_tx_timer(&b, v);
++			sb_str(&b, "   ");
++		}
++		sb_str(&b, mode_word(v));
++		sb_str(&b, "   ");
++		if (v->am || v->ch.rx_only || !v->ch.tx_hz)
++			sb_str(&b, "RX only");
++		else
++			sb_str(&b, ui_power_name(v->power, radio_tx_frequency(v)));
++		if (frame->l2[0]) {
++			sb_str(&b, "   ");
++			sb_str(&b, frame->l2);
++		}
++		if (lg)
++			cu_text_px(19, cx, by + CU_BAR_H / 2, frame->buf,
++				   transmitting ? RGB565(255, 0, 0) : CU_TAN, CU_CENTER, inner);
++		else
++			cu_text(L->small, cx, by + CU_BAR_H / 2, frame->buf,
++				transmitting ? RGB565(255, 0, 0) : CU_TAN, CU_CENTER, inner);
++	}
++	ui_draw_banner(s);
++	return true;
++}
++
+ #if CONFIG_DUAL_WATCH
+ // Dual watch in the same cards/palette, TX included: the transmitting pane gets a red
+ // outline and TX badge, the bottom bar carries the timer. Same fallbacks as cu_home_dual,
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index fb1fb5b..77e943a 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -648,7 +648,7 @@ static const uint8_t ui_apply_ids[] = { UI_SET_HINTS, UI_SET_LARGE_TEXT, UI_SET_
+ 				  UI_SET_CLASSIC_STYLE,
+ 				  UI_SET_MR_METER, UI_SET_MR_DENSITY, UI_SET_MR_TX_STYLE, UI_SET_MR_TOAST,
+ 				  UI_SET_MR_LOCK, UI_SET_MR_CALLER, UI_SET_MR_ACCENT,
+-				  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS,
++				  UI_SET_CLOCK, UI_SET_CLOCK_TZ, UI_SET_DISTANCE_UNITS, UI_SET_HOME_LAYOUT,
+ #endif
+ #if CONFIG_DUAL_WATCH
+ 				  UI_SET_DUAL_TALK_BACK, UI_SET_HOME_COMPACT_DUAL,
+@@ -2901,6 +2901,9 @@ void ui_apply_setting(uint8_t id, int32_t v)
+ 	case UI_SET_DISTANCE_UNITS:
+ 		ui_distance_set(v);
+ 		break;
++	case UI_SET_HOME_LAYOUT:
++		ui_home_layout_set(v);
++		break;
+ #endif
+ 	case UI_SET_THEME:
+ 		ui_theme_set((uint8_t)v);
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index 74b715e..532e433 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -9935,6 +9935,12 @@ static const tr_id_t n_clock[] = { TRN(VALUE_OFF, "Off"), TRX(SET_VALUE_CLOCK_12
+ 	TRX(SET_VALUE_CLOCK_24H, "24-hour") };
+ static const int16_t v_dist[] = { 0, 1 };
+ static const tr_id_t n_dist[] = { TRX(SET_VALUE_DIST_KM, "km"), TRX(SET_VALUE_DIST_MI, "miles") };
++// Home layout (Sean, Dec 28, 2026): a layout, not a style -- it combines with any visual style and inherits
++// its palette. Stage 1 offers Standard/Pro only; Dual-pane (2) and Trunk board (3) join this list in their
++// stages, values never renumbered.
++static const int16_t v_layout[] = { 0, 1 };
++static const tr_id_t n_layout[] = { TRX(SET_VALUE_LAYOUT_STANDARD, "Standard"),
++	TRX(SET_VALUE_LAYOUT_PRO, "Pro dashboard") };
+ #endif
+ static const set_item_t s_display[] = {
+ 	NUMBER(TRN(SET_LABEL_BRIGHTNESS, "Brightness"), "backlight", UI_SET_BRIGHTNESS, 10, 100, 10, "%"),
+@@ -9979,9 +9985,14 @@ static const set_item_t s_display[] = {
+ 	NUMBER(TRX(SET_LABEL_CLOCK_TZ, "Clock UTC offset"), "utc timezone", UI_SET_CLOCK_TZ, -12, 14, 1, "h"),
+ 	LIST(TRX(SET_LABEL_DISTANCE_UNITS, "Distance units"), "km miles aprs distance", UI_SET_DISTANCE_UNITS, v_dist, n_dist),
+ #endif
+-	// Last, so the rows above keep their places; its search words are "language" in other languages, for a user who
+-	// can't read the English
++	// Last but one, so the rows above keep their places; its search words are "language" in other languages, for
++	// a user who can't read the English. Home layout appends after it (Sean, Dec 28, 2026): every existing row
++	// keeps its down-path, Language's up-wrap goes from one press to two.
+ 	ACTION(TRN(SET_LABEL_LANGUAGE, "Language"), "idioma langue sprache lingua taal jezyk", SA_LANGUAGE),
++#if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++	LIST(TRX(SET_LABEL_HOME_LAYOUT, "Home layout"), "home layout pro dual trunk dashboard", UI_SET_HOME_LAYOUT,
++		v_layout, n_layout),
++#endif
+ };
+ #if CONFIG_DSTAR_TX_EQ
+ static const int16_t v_dstar_tx_eq[] = { DSTAR_TX_EQ_NORMAL, DSTAR_TX_EQ_LOW_CUT, DSTAR_TX_EQ_BRIGHT,
+@@ -10267,7 +10278,7 @@ static bool set_hidden(const set_item_t *s)
+ 		return hwopt_visible() == 0;	// none, or every one detected
+ #endif
+ #if CONFIG_UI_KAWAII
+-	if (s->type == ST_LIST && s->id == UI_SET_CLASSIC_STYLE)
++	if (s->type == ST_LIST && (s->id == UI_SET_CLASSIC_STYLE || s->id == UI_SET_HOME_LAYOUT))
+ 		return !ui_style_available();
+ #endif
+ #if CONFIG_KEY_ASSIGN
+@@ -10621,6 +10632,11 @@ static const char *set_why_not(const set_item_t *s)
+ 			return tr(TRX(SET_WHY_THEME_OVERRIDES_STYLE, "This theme overrides the visual style"));
+ 		return NULL;
+ 	}
++	case UI_SET_HOME_LAYOUT: {
++		if (ui_theme_is_night((uint8_t)ui_svc_setting_get(UI_SET_THEME)))
++			return tr(TRX(SET_WHY_NIGHT_OVERRIDES_CARD, "Night overrides card styles"));
++		return NULL;
++	}
+ 	case UI_SET_THEME:
+ 	case UI_SET_ACCENT:
+ 	case UI_SET_HOME_TEXT_COLOR:
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 3c7da35..3213014 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -180,6 +180,12 @@ static bool ui_strip_fill;
+ 
+ #if CONFIG_UI_KAWAII
+ static uint8_t ui_style;
++static uint8_t ui_home_layout;	// UI_SET_HOME_LAYOUT cache: 0 Standard, 1 Pro (draw reads this, never storage)
++
++void ui_home_layout_set(int32_t value)
++{
++	ui_home_layout = value == 1 ? 1 : 0;
++}
+ 
+ bool ui_style_available(void)
+ {
+@@ -212,6 +218,7 @@ static bool card_home_enabled(void);
+ static bool ch_trunk(const radio_view_t *v, const ui_state_t *s);
+ static void ch_dual_trunk_chip(const radio_view_t *v, const ui_state_t *s, int top, int ph);
+ static bool card_home(const radio_view_t *v, const ui_state_t *s);
++static bool pro_home(const radio_view_t *v, const ui_state_t *s);
+ #if CONFIG_DUAL_WATCH
+ static bool card_home_dual(const radio_view_t *v, const ui_state_t *s);
+ #endif
+@@ -4022,6 +4029,8 @@ void ui_draw_home(const radio_view_t *v, const ui_state_t *s)
+ {
+ #if CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+ 	ch_theme_sync();
++	if (ui_home_layout == 1 && pro_home(v, s))
++		return;	// Pro layout, any visual style; false = trunk/hotspot/Night/... fall through
+ 	if (ch_trunk(v, s))
+ 		return;
+ 	if (card_home_enabled() && card_home(v, s))
+diff --git a/core/ui/ui_screens.h b/core/ui/ui_screens.h
+index f9497b1..bc6498d 100644
+--- a/core/ui/ui_screens.h
++++ b/core/ui/ui_screens.h
+@@ -238,6 +238,7 @@ bool ui_style_available(void);
+ void ui_visual_style_set(uint8_t style);
+ void ui_mr_disp_set(uint8_t id, int32_t value);
+ void ui_clock_set(uint8_t id, int32_t value);
++void ui_home_layout_set(int32_t value);	// 0 Standard, 1 Pro; anything else Standard
+ #endif
+ // Color displays (Settings > Display): the highlight color (UI_ACCENT_*, ui_svc.h) for list and tile focus and Home's
+ // channel number, and whether the status strip is filled with it. Both re-apply the theme's colors
+diff --git a/core/ui/ui_svc.h b/core/ui/ui_svc.h
+index e00ca38..bd0f740 100644
+--- a/core/ui/ui_svc.h
++++ b/core/ui/ui_svc.h
+@@ -527,6 +527,8 @@ typedef enum {
+ 	UI_SET_CLOCK, UI_SET_CLOCK_TZ,	// Settings > Display clock (sound_flags bits 2..3 + clock_tz_hours)
+ 	UI_SET_DISTANCE_UNITS,	// Settings > Display distance units (mr_disp[1] bit 7: 0 km, 1 miles)
+ 	UI_SET_MORSE_TX_CHANNEL,	// Tools > Morse TX channel: 0 = Current, else 1..1024 (settings.h)
++	UI_SET_HOME_LAYOUT,	// Home layout, orthogonal to visual style: 0 Standard, 1 Pro (2-3 reserved, read as
++				// Standard until their stages; settings.h home_text_color bits 3-4)
+ 	UI_SET_COUNT
+ } ui_setting_t;
+ 
+diff --git a/core/ui/ui_svc_storage.c b/core/ui/ui_svc_storage.c
+index 4aedbce..5866394 100644
+--- a/core/ui/ui_svc_storage.c
++++ b/core/ui/ui_svc_storage.c
+@@ -382,7 +382,10 @@ int32_t ui_svc_setting_get(uint8_t id)
+ #endif
+ 	case UI_SET_HOME_TEXT_COLOR:
+ 		settings_read(&st);
+-		return st.home_text_color < UI_ACCENT_COUNT ? st.home_text_color : UI_ACCENT_DEFAULT;
++		return st.home_text_color & 0x07u;	// bits 3-4 are the home layout, not the accent
++	case UI_SET_HOME_LAYOUT:
++		settings_read(&st);
++		return settings_home_layout(&st) == 1 ? 1 : 0;	// 2-3 reserved: Standard until their stages
+ 	case UI_SET_THEME:
+ 		settings_read(&st);
+ 		return settings_theme(&st);
+@@ -678,7 +681,13 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
+ #endif
+ 	case UI_SET_HOME_TEXT_COLOR:
+ 		st = settings_begin();
+-		st->home_text_color = (uint8_t)clamp16(value, 0, UI_ACCENT_COUNT - 1);
++		st->home_text_color = (uint8_t)((st->home_text_color & ~0x07u) |
++						clamp16(value, 0, UI_ACCENT_COUNT - 1));
++		settings_end(hal_millis());
++		return true;
++	case UI_SET_HOME_LAYOUT:
++		st = settings_begin();
++		settings_set_home_layout(st, value == 1 ? 1 : 0);	// 2-3 clamp to Standard in this stage
+ 		settings_end(hal_millis());
+ 		return true;
+ 	case UI_SET_THEME:
+diff --git a/docs/spec/debuglink.md b/docs/spec/debuglink.md
+index 79c9ffc..f31dc9f 100644
+--- a/docs/spec/debuglink.md
++++ b/docs/spec/debuglink.md
+@@ -1070,7 +1070,7 @@ startup PIN gate covers this command like the others (refused (7) while locked).
+ 
+ | Field | Name | Values |
+ |---|---|---|
+-| 1 | visual_style | 0 Bubble Red (Default), 5 Custom Tan, 6 Custom Olive, 7 Custom Navy, 8 Custom Dark, 9 Custom Purple, 10 Custom Blue, 11 Custom Gray, 12 Custom Green, 13 Custom Light Blue, 14 Mr513, 15 Mr758, 16 Mr202, 17 Mr349, 18 Mr675, 19 Mr650, 20 Mr600, 21 Mr700, 22 Mr625, 23 Mr725, 24 Bubble Night, 25 Custom, 26 Red, White and Blue, 27 Oklahoma, 28 Matrix, 29 Redline (1-4 reserved: deleted styles) |
++| 1 | visual_style | 0 Bubble Red (Default), 5 Custom Tan, 6 Custom Olive, 7 Custom Navy, 8 Custom Dark, 9 Custom Purple, 10 Custom Blue, 11 Custom Gray, 12 Custom Green, 13 Custom Light Blue, 14 Mr513, 15 Mr758, 16 Mr202, 17 Mr349, 18 Mr675, 19 Mr650, 20 Mr600, 21 Mr700, 22 Mr625, 23 Mr725, 24 Bubble Night, 25 Custom, 26 Red, White and Blue, 27 Oklahoma, 28 Matrix, 29 Redline, 30 Mr846, 31 Mr914, 32 Mr271, 33 Mr308, 34 Mr619, 35 Mr742 (1-4 reserved: deleted styles) |
+ | 2 | theme | 0 Dark, 1 Light, 3 Night (red), 5 Night Shift Green (2/4 reserved: deleted themes) |
+ | 3 | clock | 0 Off, 1 12-hour, 2 24-hour |
+ | 4 | clock_tz_hours | -12..14, UTC offset hours |
+@@ -1099,6 +1099,7 @@ startup PIN gate covers this command like the others (refused (7) while locked).
+ | 27 | talk_permit_tone | 0 off, 1 on |
+ | 28 | fm_roger_beep | 0 Off, 1 Classic, 2 XTS 3000 (MDC builds) |
+ | 29 | compact_dual | 0 both panes, 1 hide the second watch pane |
++| 30 | home_layout | 0 Standard, 1 Pro dashboard (2 Dual-pane and 3 Trunk board are reserved for their stages: strict SET rejects them until then, non-strict clamps to 1; a stored 2-3 reads back 0 Standard) |
+ 
+ Backup is GET_ALL saved by name; restore is SET in batches of at most 15 (strict, so a value the target firmware
+ can't hold fails whole-batch instead of clamping silently), flush on the last batch, then GET_ALL and compare.
+diff --git a/tests/host/debuglinkSettingsTest.c b/tests/host/debuglinkSettingsTest.c
+index 454e4ad..3968803 100644
+--- a/tests/host/debuglinkSettingsTest.c
++++ b/tests/host/debuglinkSettingsTest.c
+@@ -26,6 +26,7 @@ static const dl_set_desc_t tab[] = {
+ 	{ DL_SET_F_CLOCK_TZ_HOURS, -12, 14, DL_SET_K_NORMAL },
+ 	{ DL_SET_F_MIC_GAIN, 1, 20, DL_SET_K_NORMAL },
+ 	{ DL_SET_F_MORSE_TX_CHANNEL, 0, 1024, DL_SET_K_NORMAL },
++	{ DL_SET_F_HOME_LAYOUT, 0, 1, DL_SET_K_NORMAL },	// stage 1 max; 2-3 reserved for their layouts
+ };
+ #define NTAB (sizeof tab / sizeof tab[0])
+ 
+@@ -121,7 +122,12 @@ int main(void)
+ 	CHECK(dl_set_plan(tab, NTAB, req, 0, true, out, &err_field) == DL_SET_ERR_NONE, "empty plan");
+ 
+ 	// Field ids are the protocol: stable numbers, count past the last
+-	CHECK(DL_SET_F_VISUAL_STYLE == 1 && DL_SET_F_COMPACT_DUAL == 29 && DL_SET_F_COUNT == 30, "field ids");
++	CHECK(DL_SET_F_VISUAL_STYLE == 1 && DL_SET_F_COMPACT_DUAL == 29 && DL_SET_F_HOME_LAYOUT == 30 &&
++	      DL_SET_F_COUNT == 31, "field ids");
++	const dl_set_desc_t *layout = &tab[NTAB - 1];
++	CHECK(dl_set_valid(layout, 0) && dl_set_valid(layout, 1) && !dl_set_valid(layout, 2) &&
++	      !dl_set_valid(layout, 3) && dl_set_clamp(layout, 3) == 1 && dl_set_clamp(layout, -1) == 0,
++	      "home layout range (strict rejects reserved 2-3)");
+ 	CHECK(DL_SET_SET_MAX == 15, "set max fits one request");
+ 
+ 	if (failures != 0) {
+diff --git a/tests/host/settingsTest.c b/tests/host/settingsTest.c
+index 9ba99f8..64a42a2 100644
+--- a/tests/host/settingsTest.c
++++ b/tests/host/settingsTest.c
+@@ -1396,8 +1396,26 @@ static void test_startup_pin(void)
+ }
+ #endif
+ 
++// Home layout packs in home_text_color bits 3-4 (the record is exactly two pages; appending
++// would grow it to three): the accent index and the layout never disturb each other, and an
++// older record (accent only, 0-7) reads Standard.
++static void test_home_layout_bits(void)
++{
++	settings_t s;
++	settings_defaults(&s);
++	CHECK(settings_home_layout(&s) == 0 && (s.home_text_color & 0x07u) == 0);
++	s.home_text_color = 5;	// an older record's accent, no layout bits
++	CHECK(settings_home_layout(&s) == 0);
++	settings_set_home_layout(&s, 1);
++	CHECK(settings_home_layout(&s) == 1 && (s.home_text_color & 0x07u) == 5);
++	settings_set_home_layout(&s, 3);
++	CHECK(settings_home_layout(&s) == 3 && (s.home_text_color & 0x07u) == 5);
++	CHECK(SETTINGS_PAGES == 2);
++}
++
+ int main(void)
+ {
++	test_home_layout_bits();
+ #if CONFIG_STARTUP_PIN
+ 	test_startup_pin();
+ #endif
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 68e422c..14e7892 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -4463,6 +4463,13 @@ static bool run_token(char *t, char *err, size_t len)
+ 		return true;
+ 	}
+ #endif
++	if (strcmp(t, "layoutup") == 0) {	// the extra Up past Home layout, only where that row shows
++#if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
++		return ui_style_available() ? press("up", false, err, len) : true;
++#else
++		return true;
++#endif
++	}
+ 	if (strcmp(t, "extended-bands") == 0) {
+ 		board.bands = extended_bands;
+ 		board.band_count = sizeof extended_bands / sizeof extended_bands[0];
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 4e93df2..ae8d615 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -346,7 +346,7 @@ static const flow_t flows[] = {
+ 	{ "6 custom message sends typed text", "", "5 6 3 ctx 3 down down down down ok 4 4 wait:1100 4 4 4 ok",
+ 	  "sent=1 text=HI screen=home", 16, false },
+ #if CONFIG_LANG_ES
+-	{ "6 preset sends in selected language", "ok 7 2 up ok down ok long:back", "5 6 3 ctx 3 down ok",
++	{ "6 preset sends in selected language", "ok 7 2 up layoutup ok down ok long:back", "5 6 3 ctx 3 down ok",
+ 	  "sent=1 text=En_camino", 7, false },
+ #endif
+ 	{ "7 read message, banner up", "msg:9991234,Meet_at_the_north_lot", "ctx", "screen=message", 1, false },
+@@ -495,18 +495,19 @@ static const flow_t flows[] = {
+ 	{ "S backlight tests: OK to the rate", "ok 7 up ok down down down ok", "ok ok", "shows=PWM_rate", 2, false },
+ 	{ "S backlight tests: BACK leaves", "ok 7 up ok down down down ok", "back", "screen=group", 1, false },
+ #endif
+-	// Settings > Display > Language, the last row (i18n.h; set78 = UI_SET_LANGUAGE, 'e' << 8 | 's' = 25971 Spanish,
++	// Settings > Display > Language, last but one since Home layout appended after it (two ups on tall screens,
++	// one where that row hides: layoutup; i18n.h; set78 = UI_SET_LANGUAGE, 'e' << 8 | 's' = 25971 Spanish,
+ 	// 'e' << 8 | 'n' = 25966 English picked; 0 never picked)
+-	{ "S language list", "", "ok 7 2 up ok", "screen=language shows=English", 5, false },
++	{ "S language list", "", "ok 7 2 up layoutup ok", "screen=language shows=English", 6, false },
+ #if CONFIG_LANG_ES
+-	{ "S language: Spanish", "", "ok 7 2 up ok down ok", "set78=25971 screen=group shows=Idioma", 7, false },
++	{ "S language: Spanish", "", "ok 7 2 up layoutup ok down ok", "set78=25971 screen=group shows=Idioma", 8, false },
+ 	// A long banner title breaks before the station's name, also at a name that holds the word (" de ")
+-	{ "S language: a banner keeps the name whole", "ok 7 2 up ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
++	{ "S language: a banner keeps the name whole", "ok 7 2 up layoutup ok down ok back back back", "privcall:9991500,Maria_de_la_Cruz",
+ 	  "shows=Llamada_privada shows=Maria_de_la_Cruz", 0, false },
+-	{ "S language: back to English", "ok 7 2 up ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
++	{ "S language: back to English", "ok 7 2 up layoutup ok down ok", "ok up ok", "set78=25966 shows=Language", 3, false },
+ #else
+-	{ "S language not in this build: dimmed", "", "ok 7 2 up ok down ok",
+-	  "set78=0 toast=Not_in_this_build screen=language", 7, false },
++	{ "S language not in this build: dimmed", "", "ok 7 2 up layoutup ok down ok",
++	  "set78=0 toast=Not_in_this_build screen=language", 8, false },
+ #endif
+ #if CONFIG_AM_RX && CONFIG_VFO
+ 	{ "S AM airband step on a radio that receives AM", "am", "ok 7 3 down down down down", "shows=AM_airband_step", 7, false },
+@@ -2687,10 +2688,13 @@ static void scan_channel_number_checks(void)
+ 			continue;
+ 		}
+ 		int name_height = sim_text_height(name);
+-		// Seven Card rows plus Clock, Clock UTC offset and Distance units sit between Scan channel number and Language
++		// Seven Card rows plus Clock, Clock UTC offset and Distance units sit between Scan channel number and
++		// Language, and Home layout after Language: 12 ups where that row shows (240 wide), 11 where it hides
+ 		if (!sim_run(
+ #if CONFIG_UI_COLOR && CONFIG_UI_KAWAII && CONFIG_UI_BUBBLES
+-			    "back ok 7 2 up up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
++			    strcmp(cases[i].geom, "128x64") == 0 ?
++			    "back ok 7 2 up up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000" :
++			    "back ok 7 2 up up up up up up up up up up up up up expect:focus=Scan_channel_number ok long:back wait:2000",
+ #else
+ 			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
+ #endif
+@@ -3038,6 +3042,122 @@ static void lock_persistence_checks(void)
+ 	printf("# Lock persistence checked\n");
+ }
+ 
++#if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
++// Pro dashboard layout (stage 1): one layout over any visual style, palette inherited,
++// TX red / RX green semantic, menus untouched, fallbacks keep their screens.
++static void pro_layout_checks(void)
++{
++	char err[256] = "";
++	// Representative styles: card green-rx, card amber-rx (Mr758), default, capsule
++	// light-tan/dark-text (Mr742), Matrix. Box colours are each style's cu_pal box.
++	static const struct { unsigned style; color_t box; } styles[] = {
++		{ UI_STYLE_CARD_HOME, RGB565(34, 64, 42) },
++		{ UI_STYLE_MR758, RGB565(66, 38, 14) },
++		{ UI_STYLE_BUBBLE_PINK, RGB565(129, 20, 15) },
++		{ UI_STYLE_MR742, RGB565(232, 214, 175) },
++		{ UI_STYLE_BUBBLE_MATRIX, RGB565(0, 0, 0) },
++	};
++	for (unsigned i = 0; i < sizeof styles / sizeof styles[0]; i++) {
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, styles[i].style);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, styles[i].style);
++		ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++		ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++		char issues[1][160];
++		if (!sim_run("wait:300 expect:screen=home expect:shows=PRO expect:shows=RSSI_60s "
++			     "expect:shows=BATT expect:shows=DW_OFF", err, sizeof err) ||
++		    gfx_get_pixel(10, 70) != styles[i].box || sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro layout style %u palette: %s\n", styles[i].style, err);
++			fails++;
++		}
++		// Independence: cycling the style keeps Pro, and the palette follows the style
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_MR758);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_MR758);
++		if (ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 1 ||
++		    !sim_run("wait:200 expect:shows=PRO", err, sizeof err) ||
++		    gfx_get_pixel(10, 70) != RGB565(66, 38, 14)) {
++			printf("FAIL Pro layout style independence %u: %s\n", styles[i].style, err);
++			fails++;
++		}
++	}
++	// Clamp: reserved 2-3 and garbage read/set as Standard; 1 round-trips a reboot
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	for (int32_t v = 2; v <= 3; v++) {
++		ui_svc_setting_set(UI_SET_HOME_LAYOUT, v);
++		if (ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 0) {
++			printf("FAIL Pro layout reserved %d not Standard\n", (int)v);
++			fails++;
++		}
++	}
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++	if (!sim_run("reboot wait:300 expect:screen=home expect:shows=PRO", err, sizeof err) ||
++	    ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 1) {
++		printf("FAIL Pro layout reboot: %s\n", err);
++		fails++;
++	}
++	// Caller on the main line, large; TX keeps the layout
++	if (!sim_run("rx:9991234,91,g wait:400 expect:shows=Q1ABC_JOE", err, sizeof err) ||
++	    sim_text_height("Q1ABC JOE") < 20) {
++		printf("FAIL Pro caller main: %s (height %d)\n", err, sim_text_height("Q1ABC JOE"));
++		fails++;
++	}
++	if (!sim_run("rxend wait:300 pttdown wait:300 expect:shows=TX expect:shows=PRO pttup", err, sizeof err)) {
++		printf("FAIL Pro TX: %s\n", err);
++		fails++;
++	}
++	// Menu row: appended after Language, picker Standard/Pro, down-paths above unchanged
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 0);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 0);
++	if (!sim_run("ok 7 2 expect:focus=Brightness up expect:focus=Home_layout up expect:focus=Language "
++		     "down ok expect:shows=Standard expect:shows=Pro_dashboard down ok long:back "
++		     "wait:200 expect:shows=PRO", err, sizeof err) ||
++	    ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 1) {
++		printf("FAIL Pro menu row/picker: %s\n", err);
++		fails++;
++	}
++	// Menus unchanged: large menu text is the same height with Pro active as without
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_LARGE_TEXT, 1);
++	ui_apply_setting(UI_SET_LARGE_TEXT, 1);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 0);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 0);
++	bool menu_ok = sim_run("ok 7 2 wait:200", err, sizeof err);
++	int menu_h = sim_text_height("Brightness");
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++	menu_ok = menu_ok && sim_run("wait:200", err, sizeof err);
++	if (!menu_ok || menu_h <= 0 || sim_text_height("Brightness") != menu_h) {
++		printf("FAIL Pro menu large text changed: %s (%d vs %d)\n", err, menu_h,
++		       sim_text_height("Brightness"));
++		fails++;
++	}
++	// Fallbacks: Night theme and trunk keep their screens, layout retained
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++	ui_svc_setting_set(UI_SET_THEME, UI_THEME_NIGHT);
++	ui_apply_setting(UI_SET_THEME, UI_THEME_NIGHT);
++	if (!sim_run("wait:300 expect:screen=home expect:hides=PRO", err, sizeof err) ||
++	    ui_svc_setting_get(UI_SET_HOME_LAYOUT) != 1) {
++		printf("FAIL Pro Night fallback: %s\n", err);
++		fails++;
++	}
++	sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++	ui_svc_setting_set(UI_SET_THEME, UI_THEME_DARK);
++	ui_apply_setting(UI_SET_THEME, UI_THEME_DARK);
++	ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++	ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++	if (!sim_run("dlmode:p25 p25t:1,201,851100000 wait:300 expect:shows=Finding_system expect:hides=PRO",
++		     err, sizeof err)) {
++		printf("FAIL Pro trunk fallback: %s\n", err);
++		fails++;
++	}
++	printf("# Pro layout checked\n");
++}
++#endif
++
+ #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
+ // Trunk following as cards (Mr/Bubble/Default), plus scan/entry in cards
+ static void trunk_card_checks(void)
+@@ -3640,7 +3760,7 @@ int main(int argc, char **argv)
+ {
+     (void)argc; (void)argv;
+ #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
+-    if (argc > 1 && !strcmp(argv[1], "--bubbles")) { bubble_checks(); trunk_card_checks(); return fails != 0; }
++    if (argc > 1 && !strcmp(argv[1], "--bubbles")) { bubble_checks(); pro_layout_checks(); trunk_card_checks(); return fails != 0; }
+ #endif
+ #if CONFIG_UI_COLOR
+     if (argc > 1 && !strcmp(argv[1], "--deleted-styles")) { deleted_style_theme_checks(); return fails != 0; }
+@@ -3648,6 +3768,7 @@ int main(int argc, char **argv)
+ #endif
+ 	lock_persistence_checks();
+ #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
++	pro_layout_checks();
+ 	trunk_card_checks();
+ #endif
+ 	scan_and_dv_checks();
