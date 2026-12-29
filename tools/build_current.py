@@ -31,6 +31,212 @@ OPTIONAL_MODULES = {
 	**SIGNAL_MODULES,
 }
 EXPERIMENTAL_MODULES = {'monitor-scan': 'MONITOR_SCAN', 'cw': 'CW', 'satellite': 'SATELLITE_TLE'}
+
+# MR513 feature picker (Sean, Dec 28, 2026): named presets plus a custom
+# on/off list, selected with --preset/--features (the feature-picker GitHub
+# workflow). No --preset and no --features means the legacy plain build,
+# byte-for-byte the old command line; firmware.yml is untouched by this.
+# A picker build is still the plain full variant and one plain .bin: the
+# feature CONFIG overrides are appended last on the make line so they win
+# over the plain defaults above them (network off, Phase 2, D-STAR RAM
+# trades), while the mode choices also feed the disabled-module logic in
+# main() before prepare(), so patch groups (D-STAR, Phase 2) follow the
+# same selection the CONFIGs describe. Displays with no CONFIG switch are
+# patch-level: aprs-map/spectrum/pro-layout/dual-layout/trunk-layout and
+# rx-tone-display are skipped by patch name (all landed in
+# BATCH2_POST_COLOR_PATCHES, green #270 Pro / #272 Dual / #276 Trunk).
+# The layout patches stack: Dual anchors on Pro, Trunk anchors on Dual,
+# so dual-layout needs pro-layout and trunk-layout needs dual-layout.
+# Invariants are not picker inputs and cannot be disabled here: the Mr
+# cards, the About fork identity, TX red / RX green and the large menu are
+# patch-level (card-home-ui.patch and friends) with no CONFIG switch in
+# this mapping, asserted below. Caller history lives inside card-home too,
+# so caller-history=off is refused instead of silently doing nothing.
+PICKER_FEATURES = (
+	'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr', 'tetra', 'sstv',
+	'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
+	'rx-tone-display', 'mdc1200', 'caller-history',
+	'ip-gateway', 'kiss-tcp', 'mdns', 'tftp',
+	'spanish', 'chinese',
+)
+# Feature -> CONFIG switches set to the same y/n, applied last. Features
+# absent here are patch-level (see PICKER_PATCH_SKIPS) or planned.
+PICKER_CONFIGS = {
+	'dmr': ('DMR',), 'p25': ('P25', 'P25_TRUNK'), 'nxdn': ('NXDN',),
+	'ysf': ('YSF',), 'dstar': ('DSTAR',), 'm17': ('M17',),
+	'mdc1200': ('MDC1200',),
+	'ip-gateway': ('DMR_IP_GATEWAY', 'NET_PPP'), 'kiss-tcp': ('NET_KISS',),
+	'mdns': ('MDNS',), 'tftp': ('TFTP', 'TFTP_IDDB'),
+	'spanish': ('LANG_ES',), 'chinese': ('LANG_ZH',),
+}
+# Feature -> stack patches skipped when the feature is off. The spectrum
+# throttle (streamline 1b) anchors on spectrum code, so it is skipped with
+# spectrum; a name not in the stack yet filters to nothing.
+PICKER_PATCH_SKIPS = {
+	'aprs-map': ('aprs-radar-map.patch',),
+	'spectrum': ('spectrum-analyzer.patch', 'streamline-1b-spectrum-throttle.patch'),
+	'pro-layout': ('displays-advanced-stage1-pro.patch',),
+	'dual-layout': ('displays-advanced-stage2-dual.patch',),
+	'trunk-layout': ('displays-advanced-stage3-trunk.patch',),
+	'rx-tone-display': ('rx-tone-display.patch',),
+}
+# Not built in the plain tree: selecting one is a clear error, never a
+# silent no-op. dPMR/TETRA/SSTV exist upstream only as separate variants.
+# (Dual/trunk layouts shipped green #272/#276 and are real features.)
+PICKER_PLANNED = {
+	'dpmr': 'dPMR is a separate upstream variant, not in the plain MR513 stack',
+	'tetra': 'TETRA RX is a separate upstream variant, not in the plain MR513 stack',
+	'sstv': 'SSTV is in the upstream Signal Tools variant, not in the plain MR513 stack',
+}
+# Staged: none left. Pro/Dual/Trunk/rx-tone all landed (#270/#272/#276);
+# the staged-warning mechanism stays for the next staged feature.
+PICKER_STAGED = ()
+# Presets are on-lists; every other feature is off. No preset turns on
+# anything mr513-full does not, so no preset can exceed the plain full
+# image (#276: flash 855180/901120, RAM 202200/211456) by construction;
+# the workflow size guard still checks every build. mr513-full mirrors
+# the plain #276 build (network stack off, Spanish/Chinese off, all
+# three advanced layouts + rx-tone in). DMR and APRS/FM are core in every preset:
+# DMR is not an optional module in this tree (no --without dmr), so
+# dmr=off is refused until a CONFIG_DMR=n build is proven.
+PICKER_PRESETS = {
+	'mr513-full': frozenset((
+		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17',
+		'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
+		'rx-tone-display', 'mdc1200', 'caller-history')),
+	'lite': frozenset((
+		'dmr', 'p25', 'nxdn', 'aprs-map',
+		'rx-tone-display', 'mdc1200', 'caller-history')),
+	'trunk-listener': frozenset((
+		'dmr', 'p25', 'nxdn', 'pro-layout', 'dual-layout', 'trunk-layout',
+		'rx-tone-display', 'caller-history')),
+	'digital-ham': frozenset((
+		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17',
+		'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
+		'rx-tone-display', 'caller-history')),
+	'analog-aprs': frozenset((
+		'dmr', 'aprs-map', 'spectrum',
+		'rx-tone-display', 'mdc1200', 'caller-history')),
+	'custom': None,
+}
+# The invariants have no picker input and no CONFIG in the mapping.
+assert not {'cards', 'about', 'tx-red', 'rx-green', 'large-menu'} & set(PICKER_FEATURES)
+assert not {'UI_COLOR', 'UI_KAWAII', 'UI_BUBBLES', 'UI_BUBBLE_FONT',
+            'UI_SETTINGS', 'FONT_BIG', 'FONT_XL', 'FONT_AA'} & {
+	name for names in PICKER_CONFIGS.values() for name in names}
+assert all(set(on) <= set(PICKER_FEATURES)
+           for on in PICKER_PRESETS.values() if on is not None)
+
+
+def picker_resolve(preset, features_arg):
+	"""Resolve --preset/--features to (preset name, {feature: bool}).
+
+	None preset and no features is the legacy plain build: returns
+	(None, None). Custom features start from mr513-full and apply the
+	given name=on/off pairs, so a partial list is allowed on the command
+	line; the workflow always sends every feature. Anything planned,
+	gated or incompatible is a clear error before any patch applies.
+	"""
+	if preset is None and not features_arg:
+		return None, None
+	name = preset or 'custom'
+	if name != 'custom' and features_arg:
+		raise SystemExit('--features only applies with --preset custom; '
+		                 'preset %s has a fixed feature list' % name)
+	if name == 'custom':
+		features = {f: f in PICKER_PRESETS['mr513-full'] for f in PICKER_FEATURES}
+		for pair in (features_arg or '').split(','):
+			pair = pair.strip()
+			if not pair:
+				continue
+			key, sep, value = pair.partition('=')
+			key, value = key.strip(), value.strip().lower()
+			if not sep or key not in PICKER_FEATURES or value not in ('on', 'off', 'y', 'n', 'true', 'false'):
+				raise SystemExit('bad --features entry %r: want name=on|off with name in %s'
+				                 % (pair, ', '.join(PICKER_FEATURES)))
+			features[key] = value in ('on', 'y', 'true')
+	else:
+		features = {f: f in PICKER_PRESETS[name] for f in PICKER_FEATURES}
+	planned = [f for f in PICKER_PLANNED if features[f]]
+	if planned:
+		raise SystemExit('feature picker: not built yet, cannot select: %s'
+		                 % '; '.join('%s (%s)' % (f, PICKER_PLANNED[f]) for f in planned))
+	if not features['dmr']:
+		raise SystemExit('feature picker: dmr=off is not supported yet: DMR is core in '
+		                 'this tree (not an optional module, no --without dmr); '
+		                 'every preset keeps it until a CONFIG_DMR=n build is proven')
+	if features['dual-layout'] and not features['pro-layout']:
+		raise SystemExit('feature picker: dual-layout=on needs pro-layout=on '
+		                 '(the Dual patch stacks on the Pro patch)')
+	if features['trunk-layout'] and not features['dual-layout']:
+		raise SystemExit('feature picker: trunk-layout=on needs dual-layout=on '
+		                 '(the Trunk patch stacks on the Dual patch)')
+	if not features['caller-history']:
+		raise SystemExit('feature picker: caller-history=off is not supported: caller/'
+		                 'last-heard history is patch-level inside card-home-ui.patch '
+		                 'and has no CONFIG switch to turn off')
+	if features['dstar'] and not features['p25']:
+		raise SystemExit('feature picker: dstar=on needs p25=on in this tree '
+		                 '(the plain build drops D-STAR without P25); turn both on or both off')
+	if features['m17'] and not (features['p25'] or features['nxdn'] or features['ysf']):
+		raise SystemExit('feature picker: m17=on needs at least one of p25/nxdn/ysf on '
+		                 '(the plain build drops M17 without them)')
+	network = [f for f in ('kiss-tcp', 'mdns', 'tftp') if features[f]]
+	if network and not features['ip-gateway']:
+		raise SystemExit('feature picker: %s need ip-gateway=on (they ride the PPP/IP '
+		                 'stack the plain build turns off); serial KISS/hotspot/CPS '
+		                 'stay on either way' % ', '.join(network))
+	return name, features
+
+
+def picker_config_options(features):
+	"""CONFIG overrides for the resolved features, in schema order."""
+	options = []
+	for feature in PICKER_FEATURES:
+		for config in PICKER_CONFIGS.get(feature, ()):
+			options.append('CONFIG_%s=%s' % (config, 'y' if features[feature] else 'n'))
+	return tuple(options)
+
+
+def picker_skip_patches(features):
+	"""Stack patch names to skip for the features that are off."""
+	if features is None:
+		return frozenset()
+	skips = {patch for feature, patches in PICKER_PATCH_SKIPS.items()
+	         if not features[feature] for patch in patches}
+	# Cascades: ram-reclaim2 anchors on APRS-map + spectrum code, and
+	# dstar-voice-tone's menu context includes the Pro Home layout row.
+	if not features['aprs-map'] or not features['spectrum']:
+		skips.add('ram-reclaim2.patch')
+	if not features['pro-layout']:
+		skips.add('dstar-voice-tone.patch')
+	return frozenset(skips)
+
+
+def picker_print(name, features):
+	"""Log the resolved selection, staged warnings and invariants."""
+	on = [f for f in PICKER_FEATURES if features[f]]
+	off = [f for f in PICKER_FEATURES if not features[f]]
+	print('MR513 feature picker preset: %s' % name, flush=True)
+	print('  on:  %s' % (', '.join(on) or '(none)'), flush=True)
+	print('  off: %s' % (', '.join(off) or '(none)'), flush=True)
+	skips = sorted(picker_skip_patches(features))
+	if skips:
+		print('  patch-skip: %s' % ', '.join(skips), flush=True)
+	stack = set(COLOR_PATCHES) | set(BATCH2_POST_COLOR_PATCHES)
+	for feature in PICKER_STAGED:
+		patches = PICKER_PATCH_SKIPS.get(feature, ())
+		if features[feature] and not stack.intersection(patches):
+			print('  staged: %s is on but %s is not in the stack yet; '
+			      'this image does not have it' % (feature, ', '.join(patches)), flush=True)
+	if features['ip-gateway']:
+		print('  network on: the PPP/IP stack is back in; against #276 RAM '
+		      '202200/211456 (9256 free) this needs a lite feature set to fit', flush=True)
+	print('  CONFIG overrides (applied last): %s'
+	      % ' '.join(picker_config_options(features)), flush=True)
+	print('  invariants untouched: Mr cards, About, TX red / RX green, large '
+	      'menu are patch-level with no picker input', flush=True)
+
 PATCHES = (
 	'base.patch', 'channel-aes-ysf.patch', 'vfo-rx-bands.patch', 'ysf-tx-pcm.patch',
 	'ysf-vfo-identity.patch',
@@ -272,7 +478,7 @@ def out(*args, cwd=None):
 	return subprocess.check_output([str(a) for a in args], cwd=cwd, text=True).strip()
 
 
-def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
+def prepare(tree, dstar=False, phase2=False, calibration=None, error=None, skip_patches=frozenset()):
 	if not (tree / '.git').exists():
 		tree.mkdir(parents=True, exist_ok=True)
 		if any(tree.iterdir()):
@@ -557,10 +763,10 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None):
 	# only radio_sm/docs/radioCoreTest, no card-home file, so it cannot break card anchors.
 	# Inside prepare so callers/tests that mock prepare do not really apply card-home to a
 	# nonexistent tree (the #147 first-step failure); marker guard stops any double-apply.
-	apply_color_patches(tree, phase2, calibration, error, dstar)
+	apply_color_patches(tree, phase2, calibration, error, dstar, skip_patches)
 
 
-def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=False):
+def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=False, skip_patches=frozenset()):
 	"""Apply the post-prepare color/UI patch list once, to the right tree.
 
 	prepare() resets the tree to PIN and removes the marker, so the normal
@@ -577,6 +783,9 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=
 	names = (('p25-phase2.patch',) if phase2 else ()) + COLOR_PATCHES + BATCH2_POST_COLOR_PATCHES + \
 		(DSTAR_BATCH1_PATCHES + ('voice-mic-agc.patch',) if dstar else ()) + \
 		(('ram-reclaim.patch',) if phase2 else ()) + ('shared-engine-voice-end.patch', 'ui-stack.patch', 'nxdn-state-idle-fix.patch')
+	if skip_patches:
+		print('feature picker: skipping patches %s' % ', '.join(sorted(set(names) & set(skip_patches))), flush=True)
+		names = tuple(name for name in names if name not in skip_patches)
 	stamp = '\n'.join(
 		'%s %s' % (name, hashlib.sha256((PATCH_DIR / name).read_bytes()).hexdigest())
 		for name in names) + '\n'
@@ -626,6 +835,14 @@ def main():
 	ap.add_argument('--cross', default=os.environ.get('CROSS', str(ROOT / 'toolchain/bin/csky-elf-')))
 	ap.add_argument('--jobs', type=int, default=min(os.cpu_count() or 2, 8))
 	ap.add_argument('--variant', choices=RELEASE_VARIANTS, default='full', help='firmware preset')
+	ap.add_argument('--preset', choices=tuple(PICKER_PRESETS), default=None,
+	                help='MR513 feature-picker preset (plain full variant, one plain bin); '
+	                     'omit for the legacy plain build')
+	ap.add_argument('--features', default=None, metavar='NAME=on|off,...',
+	                help='custom feature list for --preset custom, comma-separated; '
+	                     'starts from mr513-full: ' + ', '.join(PICKER_FEATURES))
+	ap.add_argument('--picker-validate-only', action='store_true',
+	                help='resolve and print the picker selection, then exit without building')
 	ap.add_argument('--without', action='append', choices=OPTIONAL_MODULES, default=[], metavar='MODULE',
 	                help='omit a module (repeatable): ' + ', '.join(OPTIONAL_MODULES))
 	ap.add_argument('--with', dest='with_modules', action='append', choices=EXPERIMENTAL_MODULES, default=[],
@@ -650,11 +867,28 @@ def main():
 		ap.error('--p25-phase2 requires P25')
 	if set(args.without) & set(args.with_modules):
 		ap.error('the same module cannot be both enabled and disabled')
+	picker_name, picker_features = picker_resolve(args.preset, args.features)
+	if picker_features is not None:
+		if args.variant != 'full' or args.without or args.with_modules or args.no_m17 \
+		        or args.no_mdc1200 or not args.dstar or args.p25_phase2 or args.bench_tx_1p25m:
+			ap.error('the feature picker owns feature selection: do not combine --preset/--features '
+			         'with --variant/--without/--with/--no-m17/--no-mdc1200/--no-dstar/--p25-phase2/--bench-tx-1p25m')
+		picker_print(picker_name, picker_features)
+		if args.picker_validate_only:
+			return
+	elif args.picker_validate_only:
+		ap.error('--picker-validate-only needs --preset or --features')
 	check_monitor_cw()
 	if args.monitor_cw_tests_only:
 		return
 	tree = (args.tree or ROOT / 'build' / ('p25-phase2' if args.p25_phase2 else 'current')).resolve()
 	disabled = set(args.without)
+	if picker_features is not None:
+		for mode in ('p25', 'nxdn', 'ysf', 'dstar', 'm17'):
+			if not picker_features[mode]:
+				disabled.add(mode)
+		if not picker_features['mdc1200']:
+			disabled.add('mdc1200')
 	if not args.dstar or args.variant != 'full' or 'p25' in disabled:
 		disabled.add('dstar')
 	if 'satellite' in args.with_modules:
@@ -673,7 +907,8 @@ def main():
 	# the patch is applied once either way. Reduced variants and --without p25
 	# stay Phase 1.
 	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
-	prepare(tree, dstar, phase2, args.p25_phase2_calibration, ap.error)
+	prepare(tree, dstar, phase2, args.p25_phase2_calibration, ap.error,
+	        picker_skip_patches(picker_features))
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
@@ -706,6 +941,8 @@ def main():
 		version += '-bench-1p25m'
 	custom = args.without or args.with_modules or not args.dstar or args.no_m17 or args.no_mdc1200 or bench_options or args.p25_phase2
 	preset = 'custom' if custom else args.variant
+	if picker_features is not None:
+		preset = 'picker-' + picker_name
 	options = {name: 'n' for key, name in OPTIONAL_MODULES.items() if key in disabled}
 	options['M17'] = 'n' if 'm17' in disabled else 'y'
 	options['MDC1200'] = 'n' if 'mdc1200' in disabled else 'y'
@@ -714,7 +951,8 @@ def main():
 	                else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
-	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, *network_options, *p25_phase2_options, 'all', 'stack-check', cwd=tree)
+	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, *network_options, *p25_phase2_options,
+	    *(picker_config_options(picker_features) if picker_features is not None else ()), 'all', 'stack-check', cwd=tree)
 
 
 if __name__ == '__main__':
