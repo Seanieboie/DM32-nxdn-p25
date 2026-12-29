@@ -1,0 +1,284 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# MR513 feature picker (Sean, Dec 28, 2026): build ONE plain DM-32UV .bin
+# with a named preset or a custom feature list, and keep it as a workflow
+# artifact. Manual dispatch only: GitHub requires write access to dispatch
+# a workflow, so the public cannot run this; public downloads are the
+# preset release artifacts (see feature-picker-DESIGN.md). This workflow
+# publishes no release and uses no secrets.
+#
+# Upload destination: .github/workflows/feature-picker.yml
+# (this local staging file keeps its feature-picker-workflow.yml name;
+# rename it to feature-picker.yml on upload -- that is the workflow
+# file the web builder and the CPS Firmware tab dispatch to.)
+# Dispatch contract (web + CPS clients): preset (choice) plus grouped
+# comma-separated feature IDs in modes/displays/extras/network/
+# languages (empty string = none in that group). Defaults are the
+# mr513-full set. Named presets ignore the grouped lists (they are
+# still validated); custom builds exactly the grouped lists, passed
+# to build_current.py as a complete --features name=on/off list.
+# Requires the build_current.py picker patch (--preset/--features) on main
+# first; without it the validate step fails fast with an argparse error.
+name: MR513 Feature Picker
+
+on:
+  workflow_dispatch:
+    inputs:
+      preset:
+        description: "Preset (custom uses the grouped lists below; named presets ignore them; full = web-builder alias of mr513-full)"
+        type: choice
+        required: true
+        default: mr513-full
+        options:
+          - mr513-full
+          - full
+          - lite
+          - trunk-listener
+          - digital-ham
+          - analog-aprs
+          - custom
+      # Grouped comma-separated feature IDs, exactly as the web builder
+      # and CPS send them. Defaults mirror mr513-full; empty = none in
+      # that group. Every ID is validated against its group in the
+      # resolve step; planned IDs (dpmr/tetra/sstv/dual-layout/
+      # sstv) fail validation with a clear error. Dual/trunk layouts
+      # shipped green #272/#276 and are selectable (dual needs pro,
+      # trunk needs dual — enforced in build_current.py resolve).
+      modes:
+        description: "custom modes, comma IDs: dmr,p25,nxdn,ysf,dstar,m17 (dpmr,tetra,sstv planned = error)"
+        type: string
+        required: false
+        default: "dmr,p25,nxdn,ysf,dstar,m17"
+      displays:
+        description: "custom displays, comma IDs: pro-layout,dual-layout,trunk-layout,aprs-map,spectrum (dual needs pro, trunk needs dual)"
+        type: string
+        required: false
+        default: "pro-layout,aprs-map,spectrum,dual-layout,trunk-layout"
+      extras:
+        description: "custom extras, comma IDs: mdc1200,rx-tone-display,caller-history"
+        type: string
+        required: false
+        default: "mdc1200,rx-tone-display,caller-history"
+      network:
+        description: "custom network, comma IDs: ip-gateway,kiss-tcp,mdns,tftp (empty = none; kiss-tcp/mdns/tftp need ip-gateway)"
+        type: string
+        required: false
+        default: ""
+      languages:
+        description: "custom languages, comma IDs: spanish,chinese (empty = English only)"
+        type: string
+        required: false
+        default: ""
+
+# Artifact only: no release, no writes to the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: feature-picker-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v4
+
+      # Resolve the selection first: planned/gated/incompatible features
+      # fail in seconds, before the toolchain or firmware build starts.
+      - name: Resolve feature selection
+        id: features
+        env:
+          PRESET_INPUT: ${{ inputs.preset }}
+          MODES: ${{ inputs.modes }}
+          DISPLAYS: ${{ inputs.displays }}
+          EXTRAS: ${{ inputs.extras }}
+          NETWORK: ${{ inputs.network }}
+          LANGUAGES: ${{ inputs.languages }}
+        run: |
+          set -eu
+          set -o pipefail
+          # Validate the grouped comma IDs against the shared schema and
+          # translate them to build_current.py's --features form. Inputs
+          # arrive via env, never interpolated into the script. Planned
+          # features and unknown/wrong-group IDs fail here, in seconds,
+          # before the toolchain or firmware build starts.
+          python3 - <<'PY'
+          import os, sys
+          SCHEMA = {
+              'modes': ('dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17',
+                        'dpmr', 'tetra', 'sstv'),
+              'displays': ('pro-layout', 'aprs-map', 'spectrum',
+                           'dual-layout', 'trunk-layout'),
+              'extras': ('mdc1200', 'rx-tone-display', 'caller-history'),
+              'network': ('ip-gateway', 'kiss-tcp', 'mdns', 'tftp'),
+              'languages': ('spanish', 'chinese'),
+          }
+          PLANNED = {
+              'dpmr': 'dPMR is a separate upstream variant, not in the plain MR513 stack',
+              'tetra': 'TETRA RX is a separate upstream variant, not in the plain MR513 stack',
+              'sstv': 'SSTV is in the upstream Signal Tools variant, not in the plain MR513 stack',
+          }
+          # The web builder calls the full preset "full"; build_current.py
+          # and the CPS call it "mr513-full". Same preset, normalized here.
+          ALIASES = {'full': 'mr513-full'}
+          NAMED = ('mr513-full', 'lite', 'trunk-listener', 'digital-ham',
+                   'analog-aprs', 'custom')
+          owner = {fid: group for group, ids in SCHEMA.items() for fid in ids}
+          preset_in = os.environ.get('PRESET_INPUT', '').strip()
+          preset = ALIASES.get(preset_in, preset_in)
+          errors = []
+          if preset not in NAMED:
+              errors.append('unknown preset %r: want one of %s'
+                            % (preset_in, ', '.join(NAMED + tuple(ALIASES))))
+          selected = {}
+          for group, ids in SCHEMA.items():
+              raw = os.environ.get(group.upper(), '')
+              picked = []
+              for token in raw.split(','):
+                  fid = token.strip().lower()
+                  if not fid or fid in picked:
+                      continue
+                  if fid in PLANNED:
+                      errors.append('%s is planned, not built yet, cannot select '
+                                    'it in %s (%s)' % (fid, group, PLANNED[fid]))
+                  elif fid not in owner:
+                      errors.append('unknown feature ID %r in %s: want comma IDs '
+                                    'from %s' % (fid, group, ','.join(ids)))
+                  elif owner[fid] != group:
+                      errors.append('feature ID %r belongs in %s, not %s'
+                                    % (fid, owner[fid], group))
+                  else:
+                      picked.append(fid)
+              # Schema order, whatever order the client sent.
+              selected[group] = [fid for fid in ids if fid in picked]
+          if errors:
+              for error in errors:
+                  print('::error::feature picker: ' + error)
+              sys.exit(1)
+          on = {fid for picked in selected.values() for fid in picked}
+          # Complete on/off list: --preset custom starts from mr513-full
+          # in build_current.py, so every absent feature must say =off.
+          features = ','.join('%s=%s' % (fid, 'on' if fid in on else 'off')
+                              for ids in SCHEMA.values() for fid in ids)
+          lines = ['preset input: %s' % preset_in]
+          if preset != preset_in:
+              lines.append('preset resolved: %s (alias of %s)' % (preset, preset_in))
+          for group in SCHEMA:
+              lines.append('%s=%s' % (group, ','.join(selected[group])))
+          if preset == 'custom':
+              lines.append('custom: grouped lists above are the selection')
+          else:
+              lines.append('preset %s: grouped lists validated, then ignored; '
+                           'the named preset feature list is built' % preset)
+          with open('picker-features.txt', 'w', encoding='utf-8') as fh:
+              fh.write('\n'.join(lines) + '\n')
+          with open('picker-preset.txt', 'w', encoding='utf-8') as fh:
+              fh.write(preset + '\n')
+          with open('picker-features-string.txt', 'w', encoding='utf-8') as fh:
+              fh.write(features + '\n')
+          output = os.environ.get('GITHUB_OUTPUT')
+          if output:
+              with open(output, 'a', encoding='utf-8') as fh:
+                  fh.write('preset=%s\nfeatures=%s\n' % (preset, features))
+          print('\n'.join(lines))
+          PY
+          PRESET="$(cat picker-preset.txt)"
+          FEATURES="$(cat picker-features-string.txt)"
+          if [ "$PRESET" = "custom" ]; then
+            python3 tools/build_current.py --preset custom --features "$FEATURES" --picker-validate-only | tee -a picker-features.txt
+          else
+            python3 tools/build_current.py --preset "$PRESET" --picker-validate-only | tee -a picker-features.txt
+          fi
+
+      - name: Build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential bison flex texinfo zlib1g-dev \
+            libgmp-dev libmpfr-dev libmpc-dev clang python3 nlohmann-json3-dev
+
+      # Same cache key as firmware.yml, so the picker reuses its toolchain.
+      - name: Restore C-SKY toolchain
+        id: toolchain
+        uses: actions/cache@v4
+        with:
+          path: toolchain
+          key: csky-toolchain-${{ runner.os }}-${{ hashFiles('tools/bootstrap_toolchain.sh', 'tools/bootstrap_newlib.sh', 'sources.lock.json') }}
+
+      - name: Build C-SKY toolchain
+        if: steps.toolchain.outputs.cache-hit != 'true'
+        env:
+          SOURCES_ONLY: research/toolchain
+          JOBS: 4
+        run: |
+          sh tools/bootstrap_toolchain.sh
+          sh tools/bootstrap_newlib.sh
+
+      # Plain bin only: no Phase 2 experimental image, no variants, no
+      # mode-preset matrix, no release packaging.
+      - name: Build plain firmware bin
+        env:
+          PRESET: ${{ steps.features.outputs.preset }}
+          FEATURES: ${{ steps.features.outputs.features }}
+        run: |
+          set -eu
+          set -o pipefail
+          if [ "$PRESET" = "custom" ]; then
+            python3 tools/build_current.py --jobs 4 --preset custom --features "$FEATURES" 2>&1 | tee picker-build.log
+          else
+            python3 tools/build_current.py --jobs 4 --preset "$PRESET" 2>&1 | tee picker-build.log
+          fi
+
+      # Size guard: flash bin must fit 901120; RAM report in the build log
+      # must not exceed 211456. Baseline #276: flash 855180/901120,
+      # RAM 202200/211456. The linker already fails on region overflow;
+      # this step makes the numbers explicit and fails the run by name.
+      - name: Size guard
+        env:
+          PRESET: ${{ steps.features.outputs.preset }}
+        run: |
+          set -eu
+          BIN=build/current/build/dm32/rfoundry_dm32.bin
+          test -f "$BIN"
+          SIZE="$(stat -c%s "$BIN")"
+          echo "picker preset=$PRESET bin=$SIZE flash-limit=901120 baseline-276=855180"
+          if [ "$SIZE" -gt 901120 ]; then
+            echo "::error::picker bin $SIZE exceeds flash limit 901120"
+            exit 1
+          fi
+          python3 - <<'PY'
+          import re, sys
+          log = open('picker-build.log', encoding='utf-8', errors='replace').read()
+          ram = [int(n.replace(',', '')) for n in re.findall(r'(\d[\d,]*)\s*/\s*211456', log)]
+          flash = [int(n.replace(',', '')) for n in re.findall(r'(\d[\d,]*)\s*/\s*901120', log)]
+          if flash:
+              print('flash report: %d/901120' % max(flash))
+          if not ram:
+              print('::warning::no RAM report (n/211456) found in build log; '
+                    'link/stack-check passed, but verify RAM from the log by eye')
+          else:
+              print('RAM report: %d/211456 (baseline #276: 202200/211456)' % max(ram))
+              if max(ram) > 211456:
+                  print('::error::RAM report %d exceeds 211456' % max(ram))
+                  sys.exit(1)
+          PY
+          mkdir -p picker-out
+          cp "$BIN" "picker-out/rfoundry-dm32-picker-$PRESET-${GITHUB_SHA::8}.bin"
+          cp picker-features.txt picker-build.log picker-out/
+          (cd picker-out && sha256sum *.bin > SHA256SUMS && cat SHA256SUMS)
+          {
+            echo "## MR513 feature picker: $PRESET"
+            echo ""
+            echo '```'
+            cat picker-features.txt
+            echo "bin bytes: $SIZE / 901120 (baseline #276: 855180)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep picker artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rfoundry-dm32-picker-${{ steps.features.outputs.preset }}-${{ github.sha }}
+          path: picker-out/
+          if-no-files-found: error
+          retention-days: 30
