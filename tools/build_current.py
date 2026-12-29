@@ -119,6 +119,30 @@ PICKER_PRESETS = {
 		'rx-tone-display', 'mdc1200', 'caller-history')),
 	'custom': None,
 }
+# Picker preset -> Makefile RFOUNDRY_PRESET. The Makefile only knows its
+# own preset names (the release variants full/multimode/dmr-fm, plus
+# custom for a hand-picked CONFIG set); picker-<name> is unknown to it
+# and fails the build (feature-picker workflow run #1). mr513-full
+# mirrors the plain full build exactly, so it maps to full; every other
+# picker preset and custom is a subset CONFIG selection on the full
+# variant, which is exactly what the legacy custom preset means. The
+# picker name itself stays in the workflow artifact/log, not the make
+# line. VARIANT is never set by the picker (plain full variant only).
+PICKER_MAKE_PRESETS = {
+	'mr513-full': 'full',
+	'lite': 'custom',
+	'trunk-listener': 'custom',
+	'digital-ham': 'custom',
+	'analog-aprs': 'custom',
+	'custom': 'custom',
+}
+
+
+def picker_make_preset(name):
+	"""Makefile RFOUNDRY_PRESET value for a picker preset name."""
+	return PICKER_MAKE_PRESETS[name]
+
+
 # The invariants have no picker input and no CONFIG in the mapping.
 assert not {'cards', 'about', 'tx-red', 'rx-green', 'large-menu'} & set(PICKER_FEATURES)
 assert not {'UI_COLOR', 'UI_KAWAII', 'UI_BUBBLES', 'UI_BUBBLE_FONT',
@@ -217,7 +241,8 @@ def picker_print(name, features):
 	"""Log the resolved selection, staged warnings and invariants."""
 	on = [f for f in PICKER_FEATURES if features[f]]
 	off = [f for f in PICKER_FEATURES if not features[f]]
-	print('MR513 feature picker preset: %s' % name, flush=True)
+	print('MR513 feature picker preset: %s (RFOUNDRY_PRESET=%s, full variant)'
+	      % (name, picker_make_preset(name)), flush=True)
 	print('  on:  %s' % (', '.join(on) or '(none)'), flush=True)
 	print('  off: %s' % (', '.join(off) or '(none)'), flush=True)
 	skips = sorted(picker_skip_patches(features))
@@ -942,7 +967,7 @@ def main():
 	custom = args.without or args.with_modules or not args.dstar or args.no_m17 or args.no_mdc1200 or bench_options or args.p25_phase2
 	preset = 'custom' if custom else args.variant
 	if picker_features is not None:
-		preset = 'picker-' + picker_name
+		preset = picker_make_preset(picker_name)
 	options = {name: 'n' for key, name in OPTIONAL_MODULES.items() if key in disabled}
 	options['M17'] = 'n' if 'm17' in disabled else 'y'
 	options['MDC1200'] = 'n' if 'mdc1200' in disabled else 'y'
