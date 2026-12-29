@@ -1,0 +1,33 @@
+Streamline Phase 1b: spectrum repaint throttle (Dec 28, 2026). The spectrum
+screen dirtied itself on every UI tick, so it redrew and rehashed the full
+screen at the 50 ms frame gate while a sweep takes ~1.1 s. Gate its own dirty
+to 100 ms; sweep progress still shows, PTT lockout and sweep timing unchanged,
+keys/toasts/banners dirty through their own paths. Independent of Phase 1a;
+drop this file alone if the slower sweep repaint is not wanted. Placement:
+after spectrum-analyzer (anchor is its final ui_app.c text; no later patch in
+the stack touches ui_app.c).
+diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
+index ecfc4d9..8ed82d5 100644
+--- a/core/ui/ui_app.c
++++ b/core/ui/ui_app.c
+@@ -3362,9 +3362,17 @@
+ 		ui_rssi_tick(v, now_ms);
+ #if CONFIG_MONITOR_SCAN
+ 
+-	if (!soft_off && stack[sp].scr == SCR_SPECTRUM)
+-
+-		ui_dirty();	// sweep bins land about every 20 ms; frame gate caps redraws
++	// Streamline (Dec 28, 2026): a sweep takes about 1.1 s and the bins only
++	// move as it goes, so repainting at the 50 ms frame gate redraws and
++	// rehashes the whole screen twice as often as anything visibly changes.
++	// 100 ms still shows the sweep filling; keys, toasts and banners dirty
++	// the screen through their own paths and are not held back by this.
++	static uint32_t spectrum_dirty_ms;
++	if (!soft_off && stack[sp].scr == SCR_SPECTRUM &&
++	    now_ms - spectrum_dirty_ms >= 100u) {
++		spectrum_dirty_ms = now_ms;
++		ui_dirty();
++	}
+ 
+ #endif
+ #endif
