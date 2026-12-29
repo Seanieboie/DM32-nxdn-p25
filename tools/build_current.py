@@ -685,6 +685,14 @@ def main():
 		p25_phase2_options = ('CONFIG_P25=y', 'CONFIG_P25_TRUNK=y', f'CONFIG_DMR_REPLAY={replay}', 'CONFIG_AIR_RAW=n')
 	# Reserve more main RAM for the private D-STAR build while keeping the host link and APRS enabled.
 	dstar_options = ('CONFIG_NET_HTTP=n', 'CONFIG_SFR=n') if dstar or 'satellite' in args.with_modules or phase2 else ()
+	# Network stack off in the plain full build (Sean, Dec 28, 2026): no PPP/IP gateway, so
+	# NET_TCP/NET_KISS/MDNS/TFTP/TFTP_IDDB/DMR_CONTROL_STATION and the DMR air queue follow it
+	# off (config/features.mk defaults; platform/hrc7000/config.mk takes PPP along). HOSTLINK,
+	# DEBUGLINK, HOTSPOT and APRS stay on: the serial MMDVM hotspot, serial KISS TNC/iGate and
+	# the CPS/debug-link settings path (DL_CMD_SETTINGS) do not use the IP stack. The reduced
+	# variants and the experimental Phase 2 / bench images keep the stack, unchanged.
+	network_options = ('CONFIG_DMR_IP_GATEWAY=n', 'CONFIG_NET_PPP=n') \
+		if args.variant == 'full' and not args.p25_phase2 and not args.bench_tx_1p25m else ()
 	variant = ('VARIANT=' + args.variant,) if args.variant != 'full' else ()
 	bench_options = ()
 	if args.bench_tx_1p25m:
@@ -701,7 +709,7 @@ def main():
 	                else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
-	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, *p25_phase2_options, 'all', 'stack-check', cwd=tree)
+	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, *network_options, *p25_phase2_options, 'all', 'stack-check', cwd=tree)
 
 
 if __name__ == '__main__':
