@@ -6,11 +6,15 @@ keys/toasts/banners dirty through their own paths. Independent of Phase 1a;
 drop this file alone if the slower sweep repaint is not wanted. Placement:
 after spectrum-analyzer (anchor is its final ui_app.c text; no later patch in
 the stack touches ui_app.c).
+Re-anchored Dec 28, 2026 after run #259: spectrum-analyzer post-image has a blank
+line before the first #endif and another between the two #endif lines; the first
+version omitted the second blank. Generated from a diff of the reconstructed
+sequential ui_app.c region (spectrum hunk @@ -3360,4 +3360,12 @@).
 diff --git a/core/ui/ui_app.c b/core/ui/ui_app.c
-index ecfc4d9..8ed82d5 100644
 --- a/core/ui/ui_app.c
 +++ b/core/ui/ui_app.c
-@@ -3362,9 +3362,17 @@
+@@ -3361,11 +3361,19 @@
+ 	if (ui_app_rssi_graph_open())
  		ui_rssi_tick(v, now_ms);
  #if CONFIG_MONITOR_SCAN
  
@@ -30,4 +34,5 @@ index ecfc4d9..8ed82d5 100644
 +	}
  
  #endif
+ 
  #endif
