@@ -254,6 +254,7 @@ BATCH2_POST_COLOR_PATCHES = (
 	'rx-tone-display.patch',
 	'displays-advanced-stage1-pro.patch',
 	'displays-advanced-stage2-dual.patch',
+	'displays-advanced-stage3-trunk.patch',
 )
 
 
