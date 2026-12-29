@@ -243,6 +243,21 @@ def picker_skip_patches(features):
 		skips.add('ram-reclaim2.patch')
 	return frozenset(skips)
 
+def dpmr_excluded(variant, p25_phase2, bench_tx, no_dstar_tx_eq, picker_features):
+	"""dPMR rides the plain network-off image only (#285/#287).
+
+	Every extra/network-on image overflowed with it: experimental
+	Phase 2 (+12,888 B, #285), D-STAR TX EQ disabled (+14,692 B,
+	#287 -- that make does not repeat the plain network-off options),
+	bench-tx and the reduced variants keep the network stack, and a
+	picker build with the IP gateway on is network-on too. There is
+	no CONFIG_DPMR (it rides CONFIG_NXDN), so exclusion is skipping
+	dpmr-rx-tx.patch. Plain and picker network-off builds keep dPMR.
+	"""
+	if variant != 'full' or p25_phase2 or bench_tx or no_dstar_tx_eq:
+		return True
+	return picker_features is not None and picker_features['ip-gateway']
+
 
 def picker_card_home_nodstar(data):
 	"""card-home-ui.patch adapted to a tree without the D-STAR group.
@@ -1255,6 +1270,8 @@ def main():
 	                help='enable experimental P25 Phase 2 trunked voice')
 	ap.add_argument('--p25-phase2-calibration', type=Path, metavar='FILE',
 	                help='measured per-board RF profiles for Phase 2 transmit')
+	ap.add_argument('--no-dstar-tx-eq', action='store_true',
+	                help='build the D-STAR TX EQ disabled variant (dPMR excluded, #287)')
 	ap.add_argument('--bench-tx-1p25m', action='store_true',
 	                help='write the 220–230 MHz bench build with a separate name and output directory')
 	ap.add_argument('--monitor-cw-tests-only', action='store_true',
@@ -1269,9 +1286,9 @@ def main():
 	picker_name, picker_features = picker_resolve(args.preset, args.features)
 	if picker_features is not None:
 		if args.variant != 'full' or args.without or args.with_modules or args.no_m17 \
-		        or args.no_mdc1200 or not args.dstar or args.p25_phase2 or args.bench_tx_1p25m:
+		        or args.no_mdc1200 or not args.dstar or args.p25_phase2 or args.bench_tx_1p25m or args.no_dstar_tx_eq:
 			ap.error('the feature picker owns feature selection: do not combine --preset/--features '
-			         'with --variant/--without/--with/--no-m17/--no-mdc1200/--no-dstar/--p25-phase2/--bench-tx-1p25m')
+			         'with --variant/--without/--with/--no-m17/--no-mdc1200/--no-dstar/--p25-phase2/--bench-tx-1p25m/--no-dstar-tx-eq')
 		picker_print(picker_name, picker_features)
 		if args.picker_validate_only:
 			return
@@ -1307,13 +1324,10 @@ def main():
 	# stay Phase 1.
 	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
 	skip_patches = picker_skip_patches(picker_features)
-	if args.p25_phase2:
-		# The experimental Phase 2 image keeps the network stack the plain
-		# full build turns off (network_options below), so with dPMR added
-		# it overflowed by 12,888 B in #285 and the artifact was skipped.
-		# Exclude dPMR from this image only: there is no CONFIG_DPMR (it
-		# rides CONFIG_NXDN), so skip its patch, the same mechanism the
-		# picker uses for dpmr=off. The plain and picker builds keep dPMR.
+	if dpmr_excluded(args.variant, args.p25_phase2, args.bench_tx_1p25m,
+	                 args.no_dstar_tx_eq, picker_features):
+		print('dPMR excluded from this extra/network-on variant (#285/#287); '
+		      'the plain network-off build keeps it')
 		skip_patches = skip_patches | {'dpmr-rx-tx.patch'}
 	prepare(tree, dstar, phase2, args.p25_phase2_calibration, ap.error,
 	        skip_patches)
@@ -1341,13 +1355,28 @@ def main():
 	# variants and the experimental Phase 2 / bench images keep the stack, unchanged.
 	network_options = ('CONFIG_DMR_IP_GATEWAY=n', 'CONFIG_NET_PPP=n') \
 		if args.variant == 'full' and not args.p25_phase2 and not args.bench_tx_1p25m else ()
+	if network_options and picker_features is None:
+		# Persist the plain network-off defaults in the prepared tree:
+		# the workflow's D-STAR TX EQ disabled step is a bare make in
+		# this tree and does not repeat the options above, so it built
+		# network-on and overflowed by 14,692 B in #287. A makefile
+		# assignment is overridden by any command-line CONFIG_ (plain
+		# passes =n, picker gateway-on passes =y), so the plain image
+		# is unchanged and extra makes in this tree mirror it.
+		with open(tree / 'config/features.mk', 'a') as f:
+			f.write('\n# MR513 plain build: network stack off (Sean, Dec 28, 2026)\n'
+			        'CONFIG_DMR_IP_GATEWAY = n\nCONFIG_NET_PPP = n\n')
+	eq_options = ('CONFIG_DSTAR_TX_EQ=n', 'BUILD=build/dm32-no-dstar-tx-eq') \
+		if args.no_dstar_tx_eq else ()
+	if args.no_dstar_tx_eq:
+		version += '-no-dstar-tx-eq'
 	variant = ('VARIANT=' + args.variant,) if args.variant != 'full' else ()
 	bench_options = ()
 	if args.bench_tx_1p25m:
 		variant_suffix = '' if args.variant == 'full' else '-' + args.variant
 		bench_options = (f'BUILD=build/dm32{variant_suffix}-bench-1p25m',)
 		version += '-bench-1p25m'
-	custom = args.without or args.with_modules or not args.dstar or args.no_m17 or args.no_mdc1200 or bench_options or args.p25_phase2
+	custom = args.without or args.with_modules or not args.dstar or args.no_m17 or args.no_mdc1200 or bench_options or args.p25_phase2 or args.no_dstar_tx_eq
 	preset = 'custom' if custom else args.variant
 	if picker_features is not None:
 		preset = picker_make_preset(picker_name)
@@ -1359,7 +1388,7 @@ def main():
 	                else 'n' for key, name in EXPERIMENTAL_MODULES.items()})
 	run('make', '-j%d' % args.jobs, 'BOARD=dm32', 'CROSS=' + args.cross, 'GITVERSION=' + version,
 	    'GITDIRTY=', 'RFOUNDRY_GIT_TIME=' + git_time, 'RFOUNDRY_PRESET=' + preset, *variant, *bench_options,
-	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, *network_options, *p25_phase2_options,
+	    *(f'CONFIG_{name}={value}' for name, value in options.items()), *dstar_options, *network_options, *eq_options, *p25_phase2_options,
 	    *(picker_config_options(picker_features) if picker_features is not None else ()), 'all', 'stack-check', cwd=tree)
 
 
