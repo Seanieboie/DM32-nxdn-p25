@@ -235,13 +235,333 @@ def picker_skip_patches(features):
 		return frozenset()
 	skips = {patch for feature, patches in PICKER_PATCH_SKIPS.items()
 	         if not features[feature] for patch in patches}
-	# Cascades: ram-reclaim2 anchors on APRS-map + spectrum code, and
-	# dstar-voice-tone's menu context includes the Pro Home layout row.
+	# Cascade: ram-reclaim2 anchors on APRS-map + spectrum code, so it
+	# is skipped when either is off. (dstar-voice-tone's menu context
+	# includes the Pro Home layout row, but it applies at -C1 without
+	# Pro; see COLOR_PATCH_CONTEXT.)
 	if not features['aprs-map'] or not features['spectrum']:
 		skips.add('ram-reclaim2.patch')
-	if not features['pro-layout']:
-		skips.add('dstar-voice-tone.patch')
 	return frozenset(skips)
+
+
+def picker_card_home_nodstar(data):
+	"""card-home-ui.patch adapted to a tree without the D-STAR group.
+
+	Three test hunks anchor on D-STAR lines a picker lite/trunk/analog
+	build does not have: settingsTest.c's dstar_tx_eq check (the field
+	itself is D-STAR-gated) and ui_sim.c's dlmode chain, whose dstar
+	entry and comment dstar-quick-width adds. Drop those lines from the
+	patch text and fix the hunk counts; every other hunk is untouched,
+	so the cards/About/TX-red/RX-green/large-menu result is identical.
+	Each anchor must match exactly as often as expected: if card-home
+	changes shape this fails loudly instead of misapplying, and the
+	anchors are updated with it. Plain full never takes this path.
+	"""
+	edits = (
+		# settingsTest.c: context line for a field that does not exist here
+		(b'@@ -185,7 +185,7 @@\n', b'@@ -185,6 +185,6 @@\n', 1),
+		(b' \tCHECK(s.dstar_tx_eq == 2);\n', b'', 1),
+		# ui_sim.c dlmode: the comment dstar-quick-width rewrites (two hunks)
+		(b' \tif (strcmp(t, "dlmode") == 0 && arg != NULL) {\t// set the channel or VFO\'s radio mode\n',
+		 b' \tif (strcmp(t, "dlmode") == 0 && arg != NULL) {\t// the debug link sets the mode (DMR_FIELDS): fm, dmr, p25, nxdn or ysf\n', 2),
+		# ui_sim.c dlmode, first hunk: the dstar entry in the removed/added chain
+		(b'@@ -4015,8 +4015,18 @@\n', b'@@ -4015,7 +4015,17 @@\n', 1),
+		(b'-\t\t\tstrcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :\n', b'', 1),
+		(b'+\t\t\tstrcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :\n', b'', 1),
+		# ui_sim.c dlmode, second hunk: the dstar entry as context
+		(b'@@ -4015,6 +4015,7 @@\n', b'@@ -4015,5 +4015,6 @@\n', 1),
+		(b' \t\t\tstrcmp(arg, "dstar") == 0 ? RADIO_MODE_DSTAR :\n', b'', 1),
+	)
+	for old, new, count in edits:
+		if data.count(old) != count:
+			raise SystemExit('card-home-ui.patch changed shape: picker nodstar '
+			                 'anchor %r found %d times, want %d; update '
+			                 'picker_card_home_nodstar with it'
+			                 % (old, data.count(old), count))
+		data = data.replace(old, new)
+	return data
+
+
+# mic-gain-1-20.patch nodstar edits (see picker_mic_gain_nodstar).
+PICKER_MIC_GAIN_NODSTAR_EDITS = (
+	# ui_svc_storage.c: context after the mic case is the D-STAR TX EQ case
+	(b' #if CONFIG_DSTAR_TX_EQ\n \tcase UI_SET_DSTAR_TX_EQ:\n \t\tsettings_read(&st);\n',
+     b' #if CONFIG_DIGITAL_RX_TRIM\n \tcase UI_SET_DIGITAL_BASS:\n \tcase UI_SET_DIGITAL_TREBLE:\n', 1),
+	# dstarTxEqTest.c does not exist without the D-STAR group: drop its section
+	(b'''diff --git a/tests/host/dstarTxEqTest.c b/tests/host/dstarTxEqTest.c
+--- a/tests/host/dstarTxEqTest.c
++++ b/tests/host/dstarTxEqTest.c
+@@ -97,7 +97,7 @@
+ \t\t\t}
+ \t\t\tdstar_tx_eq_process(&eq, in, out, BLOCK);
+ \t\t\tCHECK(eq.low_q8 >= -8388608 && eq.low_q8 <= 8388352);
+-\t\t\tuint16_t requested = dstar_tx_eq_compensate_gain((uint16_t)(2u * mic_gain_step_q8(10)));
++\t\t\tuint16_t requested = dstar_tx_eq_compensate_gain((uint16_t)(2u * mic_gain_step_q8(20)));
+ \t\t\tuint16_t gain = mic_gain_limit_q8(out, BLOCK, requested);
+ \t\t\tlimited |= gain < requested;
+ \t\t\tfor (unsigned i = 0; i < BLOCK; i++) {
+''', b'', 1),
+	# radioCoreTest.c: the 5-to-10 energy test is D-STAR-gated, absent here
+	(b'''@@ -13727,7 +13727,7 @@
+ \tui_svc_apply(UI_SET_MIC_AGC, 0);
+ \tCHECK(ui_svc_setting_set(UI_SET_MIC_GAIN, saved_ui_gain));
+ \tradio_set_mic_gain(saved_gain);
+-\t// The 5-to-10 change boosts decoded energy, subject to the input peak limiter and AMBE quantization.
++\t// The 10-to-20 change boosts decoded energy, subject to the input peak limiter and AMBE quantization.
+ \tCHECK(energy[0] > 0 && energy[1] > 6 * energy[0] && energy[1] < 16 * energy[0]);
+ \tCHECK(energy[2] > 12 * energy[1] && energy[2] < 50 * energy[1]);
+ \tCHECK(energy[3] * 100 > energy[2] * 90 && energy[3] * 100 < energy[2] * 110);
+''', b'', 1),
+	# uiFlowTest.c: context after the mic-gain flow is the D-STAR tone flows
+	(b''' #if CONFIG_DSTAR_TX_EQ
+ \t{ "S D-STAR tone defaults to Normal", "", "ok 7 3 up", "focus=D-STAR_TX_tone shows=Normal", 4, false },
+ \t{ "S D-STAR tone low cut", "ok 7 3 up", "ok", "focus=D-STAR_TX_tone shows=Low_cut", 1, false },
+''',
+     b''' \t{ "S message tone", "", "msg:9991234,Hi", "beep=2", 0, false },
+ \t// The own DMR ID (Settings > My radio, set76, the codeplug's): digits type it, OK saves, BACK takes the last digit
+ \t// back and with none typed leaves it; 0 is refused
+''', 1),
+	(b'@@ -398,8 +398,11 @@\n', b'@@ -398,6 +398,9 @@\n', 1),
+	(b' A board can add D-STAR preamp gain to compensate for quiet microphone PCM. The peak limiter bounds the combined\n'
+     b' gain as one linear scale for the frame before AMBE encoding.\n', b'', 1),
+	(b"""@@ -407,13 +410,15 @@
+ 
+ | Board | FM | DMR |
+ |---|---|---|
+-| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the samples to the vocoder are not scaled |
++| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 10) dB, written into the modem's mic gain at each FM transmit start | the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the samples to the vocoder are not scaled |
+ | without it (including the DM-32UV) | not changed | the mic samples are scaled before the vocoder (`ambeVoiceSetMicGain`); positive gain is capped by the peak of each PCM block |
+ 
+ The board only stores the offset in the hook; a change takes effect at the next transmission. On an HR_C7000 radio
+ the register is clamped to 0-42 dB (`hrc7000_mic_db`). The VOX meter reads the same codec ADC, so on these radios
+ the mic gain also moves the VOX level. On boards without a microphone gain hook, D-STAR uses the saved manual level
+-even when the DMR vocoder uses AGC. Step 5 passes the original PCM and positive gain is limited by each block's peak.
++even when the DMR vocoder uses AGC, as do P25 and M17 on their own voice paths; NXDN and YSF share the
++DMR vocoder path, so its AGC evens their level at the unity step. Step 10 passes the original PCM and
++positive gain is limited by each block's peak.
+ Without `CONFIG_DMR` and without the hook the row is dimmed.
+ 
+ #### D-STAR transmit tone (CONFIG_DSTAR_TX_EQ)
+""",
+     b"""@@ -410,11 +410,14 @@
+ 
+ | Board | FM | DMR |
+ |---|---|---|
+-| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 5) x 2 dB, written into the modem's mic gain at each FM transmit start | the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the samples to the vocoder are not scaled |
++| with `hal_radio_t.mic_gain` (HR_C7000 boards) | the board's FM level for the channel bandwidth plus (step - 10) dB, written into the modem's mic gain at each FM transmit start | the board's DMR level plus the same offset, at each DMR entry and DMR transmit start; the samples to the vocoder are not scaled |
+ | without it | not changed | the mic samples are scaled before the vocoder (`ambeVoiceSetMicGain`, with saturation) |
+ 
+ The board only stores the offset in the hook; a change takes effect at the next transmission. On an HR_C7000 radio
+ the register is clamped to 0-42 dB (`hrc7000_mic_db`). The VOX meter reads the same codec ADC, so on these radios
+-the mic gain also moves the VOX level. Without `CONFIG_DMR` and without the hook the row is dimmed.
++the mic gain also moves the VOX level. On boards without a microphone gain hook, P25 and M17 keep the saved
++manual level even when the DMR vocoder uses AGC; NXDN and YSF share the DMR vocoder path, so its AGC evens
++their level at the unity step. Step 10 passes the original PCM and positive gain is limited by each block's
++peak. Without `CONFIG_DMR` and without the hook the row is dimmed.
+ 
+ ### 3.7 DTMF transmit (CONFIG_DTMF)
+""", 1),
+	(b"""-| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets DMR and D-STAR transmit audio, and FM on radios that set the level in their microphone path ([Radio reference](23-radios.md)). In DMR and D-STAR, positive software gain is limited by each block's peak. On radios with software mic gain, D-STAR keeps the manual level even while DMR uses AGC | Works (DMR); D-STAR checked in simulation; FM not checked on air |
++| Mic gain | 1 to 20 | 10 | Microphone level, about 1 dB a step. 10 is the radio's normal level. A level saved by older firmware (0 to 10, 5 normal) is carried over at the same gain. Sets DMR and D-STAR transmit audio, and FM on radios that set the level in their microphone path ([Radio reference](23-radios.md)). In DMR and D-STAR, positive software gain is limited by each block's peak. On radios with software mic gain, D-STAR keeps the manual level even while DMR uses AGC | Works (DMR); D-STAR checked in simulation; FM not checked on air |
+ | Mic AGC | On, Off | Off | Evens out your level on DMR. While it is on, DMR uses the board's base level and the vocoder controls gain. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
+ | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
+ | D-STAR TX tone | Normal, Low cut, Bright | Normal | Changes the tone of your transmitted D-STAR voice. Low cut reduces bass; Bright reduces it further for clearer presence. Normal keeps the original sound. Compare with the receiving station and choose your preferred setting; Mic gain still controls level. Saved across restart and applied at the next PTT. Available when D-STAR TX EQ is built in | Checked in simulation; comparison with physical receivers pending |
+""",
+     b"""-| Mic gain | 0 to 10 | 5 | Microphone level, 2 dB a step. 5 is the radio's normal level. Sets DMR, and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). A change counts from the next transmission. Shows "AGC" and can't be changed while Mic AGC is on | Works (DMR); FM not checked on air |
++| Mic gain | 1 to 20 | 10 | Microphone level, about 1 dB a step. 10 is the radio's normal level. A level saved by older firmware (0 to 10, 5 normal) is carried over at the same gain. Sets DMR, and FM on the radios that set the level in their microphone path ([Radio reference](23-radios.md)). A change counts from the next transmission. Shows "AGC" and can't be changed while Mic AGC is on | Works (DMR); FM not checked on air |
+ | Mic AGC | On, Off | Off | Evens out your level on DMR: a quiet voice is raised and a loud one lowered, so you don't need to set Mic gain. While it's on, Mic gain stays at 5. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
+ | Mic noise reduction | On, Off | On | Reduces steady background noise (fans, engines, wind) in what you send on DMR, also between words. Turn it off if a steady sound you want heard is cut. Dimmed on radios whose voice codec can't do it | Needs an on-air check (DMR) |
+ | Monitor by default | On, Off | Off | Digital monitor (DMR: every talkgroup, promiscuous) goes on each time you select a DMR channel, and applies at digital stops during a zone scan, even when starting on FM. Changing the setting during a zone scan takes effect immediately. **Back** on Home turns it off until the next channel | Works |
+""", 1),
+	)
+
+
+def picker_mic_gain_nodstar(data):
+	"""mic-gain-1-20.patch adapted to a tree without the D-STAR group.
+
+	Same class as picker_card_home_nodstar: the ui_svc_storage context
+	is the D-STAR TX EQ case, dstarTxEqTest.c and the radioCoreTest
+	energy test do not exist, the uiFlowTest context is the D-STAR tone
+	flows, and the two docs hunks anchor on D-STAR text. Drop or
+	re-anchor those hunks; the mic 1-20 code result is identical.
+	Anchors must match exactly or this fails loudly.
+	"""
+	for old, new, count in PICKER_MIC_GAIN_NODSTAR_EDITS:
+		if data.count(old) != count:
+			raise SystemExit('mic-gain-1-20.patch changed shape: picker nodstar '
+			                 'anchor %r found %d times, want %d; update '
+			                 'picker_mic_gain_nodstar with it'
+			                 % (old, data.count(old), count))
+		data = data.replace(old, new)
+	return data
+
+# Color-stack patches adapted at apply time when the D-STAR group is
+# skipped (picker lite/trunk/analog/custom with dstar=off).
+PICKER_NODSTAR_TRANSFORMS = {
+	'card-home-ui.patch': picker_card_home_nodstar,
+	'mic-gain-1-20.patch': picker_mic_gain_nodstar,
+}
+
+def picker_card_home_nophase2(data):
+	"""card-home-ui.patch adapted to a tree without p25-phase2.patch.
+
+	Phase 2 is off for picker analog-aprs / custom p25=off (and the
+	legacy reduced variants / --without p25). One radio_p25.c hunk
+	inserts the 6 s voice_lost_ms dwell after trunk_params(), with
+	context lines (tdma_rx/tdma_tx/tdma_cc) that only p25-phase2.patch
+	adds; without it trunk_params() is followed directly by the ttx
+	line. Re-anchor on those two lines; the dwell insertion itself is
+	unchanged (voice_lost_ms is a base p25_follow field, not Phase 2).
+	The anchor must match exactly or this fails loudly. Plain full
+	(Phase 2 on) never takes this path.
+	"""
+	old = (b'@@ -857,8 +857,15 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)\n')
+	new = (b'@@ -857,2 +857,9 @@ bool radio_p25_begin(const channel_t *ch, uint16_t number, uint32_t own_id)\n')
+	if data.count(old) != 1:
+		raise SystemExit('card-home-ui.patch changed shape: picker nophase2 '
+		                 'anchor %r found %d times, want 1; update '
+		                 'picker_card_home_nophase2 with it'
+		                 % (old, data.count(old)))
+	data = data.replace(old, new)
+	old = (b' \t\tmem->trunk.cfg.tdma_rx = tdma;\n'
+	       b' \t\tconst hal_tdma_tx_t *tx = tdma && bb->now_us ? bb->tdma_tx : NULL;\n'
+	       b' \t\tmem->trunk.cfg.tdma_tx = tx && tx->open && tx->space && tx->submit && tx->close &&\n'
+	       b' \t\t\t\t\t (!tx->available || tx->available()) &&\n'
+	       b' \t\t\t\t\t !ch->rx_only && ch->kind == CODEPLUG_KIND_P25_TRUNK;\n'
+	       b' \t\tmem->trunk.cfg.tdma_cc = tdma;\n')
+	if data.count(old) != 1:
+		raise SystemExit('card-home-ui.patch changed shape: picker nophase2 '
+		                 'tdma context found %d times, want 1; update '
+		                 'picker_card_home_nophase2 with it' % data.count(old))
+	return data.replace(old, b'')
+
+
+def picker_nxdn_idle_nophase2(data):
+	"""nxdn-state-idle-fix.patch adapted to a tree without Phase 2.
+
+	Same phase2-off class as picker_card_home_nophase2: the air_tick
+	hunk's context is the CONFIG_P25_TRUNK / radio_p25_tdma_failed()
+	block p25-phase2.patch inserts right after the AIR_TX_DONE line.
+	Without Phase 2 that line is followed directly by the air_keyed
+	check, so re-anchor on it; the DONE-or-IDLE change is identical.
+	The anchor must match exactly or this fails loudly.
+	"""
+	old = b'@@ -11665,4 +11671,4 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)\n'
+	if data.count(old) != 1:
+		raise SystemExit('nxdn-state-idle-fix.patch changed shape: picker '
+		                 'nophase2 hunk header found %d times, want 1; update '
+		                 'picker_nxdn_idle_nophase2 with it' % data.count(old))
+	data = data.replace(old, b'@@ -11665,2 +11671,2 @@ static void air_tick(radio_sm_t *sm, uint32_t now_ms)\n')
+	old = (b' #if CONFIG_P25_TRUNK\n'
+	       b' \t\tbool failed = sm->view.ch.mode == RADIO_MODE_P25 && radio_p25_tdma_failed();\n'
+	       b' #endif\n')
+	if data.count(old) != 1:
+		raise SystemExit('nxdn-state-idle-fix.patch changed shape: picker '
+		                 'nophase2 anchor found %d times, want 1; update '
+		                 'picker_nxdn_idle_nophase2 with it' % data.count(old))
+	return data.replace(old, b' \t\tif (sm->air_keyed) {\n')
+
+
+# Color-stack patches adapted at apply time when p25-phase2.patch is
+# not in the stack (picker analog-aprs / custom p25=off; legacy reduced
+# variants / --without p25). Plain full (Phase 2 on) never takes these.
+PICKER_NOPHASE2_TRANSFORMS = {
+	'card-home-ui.patch': picker_card_home_nophase2,
+	'nxdn-state-idle-fix.patch': picker_nxdn_idle_nophase2,
+}
+
+def picker_spectrum_no_aprs_map(data):
+	"""spectrum-analyzer.patch adapted to a tree without the APRS map.
+
+	Five hunks anchor on APRS-map lines: the SCR_APRS_MAP enum entry,
+	its screen-table row, and the aprsMapTest Makefile lines. Re-anchor
+	on the APRS sonde/aprsTest neighbors; the spectrum result is
+	identical. Anchors must match exactly or this fails loudly.
+	"""
+	edits = (
+		(b'-\tSCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE, SCR_APRS_MAP,\n'
+		 b'+\tSCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE, SCR_APRS_MAP, SCR_SPECTRUM,\n',
+		 b'-\tSCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE,\n'
+		 b'+\tSCR_NEARBY_REPEATERS, SCR_APRS_FRAME, SCR_APRS_SCOPE, SCR_APRS_SONDE, SCR_SPECTRUM,\n', 1),
+		(b' \t[SCR_APRS_MAP] = &ui_aprs_map_screen,\n',
+		 b' \t[SCR_APRS_SONDE] = &ui_aprs_sonde_screen,\n', 1),
+		(b'-TESTS   += aprsTest aprsMapTest\n+TESTS   += aprsTest aprsMapTest spectrumTest\n',
+		 b'-TESTS   += aprsTest\n+TESTS   += aprsTest spectrumTest\n', 1),
+		(b' # APRS radar map math (projection, zoom, bearing, clamps, selection)\n'
+		 b' aprsMapTest: aprsMapTest.c $(CORE)/ui/aprs_map.h\n'
+		 b' \t$(CC) $(CFLAGS) -o $@ aprsMapTest.c\n',
+		 b' aprsTest: aprsTest.c $(APRSLIB) $(NMEALIB) $(wildcard $(CORE)/aprs/*.h)\n'
+		 b' \t$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm\n'
+		 b' \n', 1),
+		(b'@@ -344,3 +344,4 @@\n \t./aprsTest\n \t./aprsMapTest\n',
+		 b'@@ -344,2 +344,3 @@\n \t./aprsTest\n', 1),
+	)
+	for old, new, count in edits:
+		if data.count(old) != count:
+			raise SystemExit('spectrum-analyzer.patch changed shape: picker '
+			                 'no-aprs-map anchor %r found %d times, want %d; '
+			                 'update picker_spectrum_no_aprs_map with it'
+			                 % (old, data.count(old), count))
+		data = data.replace(old, new)
+	return data
+
+
+def picker_dpmr_no_dual(data):
+	"""dpmr-rx-tx.patch adapted to a tree without the Dual layout.
+
+	One card_home.inc hunk labels the mode in dual_home(), which only
+	the Dual patch adds; without Dual there is nothing to label, so
+	drop that hunk. Every other dPMR hunk is untouched. The anchor
+	must match exactly or this fails loudly.
+	"""
+	old = (b'@@ -1085,11 +1085,11 @@ static __attribute__((noinline)) bool dual_home(const radio_view_t *v, const ui_\n'
+	       b' \t\t\tif (p->target[0])\n'
+	       b' \t\t\t\tsb_str(&b, p->target);\n'
+	       b' \t\t\telse if (p->vfo)\n'
+	       b'-\t\t\t\tsb_str(&b, p->am ? "AM" : ui_mode_name(p->mode));\n'
+	       b'+\t\t\t\tsb_str(&b, p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode));\n'
+	       b' \t\t\telse if (!s->home_no_zone && p->zone[0])\n'
+	       b' \t\t\t\tsb_str(&b, p->zone);\n'
+	       b' \t\t\telse\n'
+	       b'-\t\t\t\tsb_str(&b, p->am ? "AM" : ui_mode_name(p->mode));\n'
+	       b'+\t\t\t\tsb_str(&b, p->am ? "AM" : p->dpmr ? "dPMR" : ui_mode_name(p->mode));\n'
+	       b' \t\t\tcu_upper(frame->up, sizeof frame->up, frame->l1);\n'
+	       b' \t\t\tmain = frame->up;\n'
+	       b' \t\t\tif (tx)\n')
+	if data.count(old) != 1:
+		raise SystemExit('dpmr-rx-tx.patch changed shape: picker no-dual '
+		                 'anchor found %d times, want 1; update '
+		                 'picker_dpmr_no_dual with it' % data.count(old))
+	return data.replace(old, b'')
+
+
+def picker_patch_transform(name, dstar, skip_patches, phase2=True):
+	"""Apply-time patch adaptation for a picker build, or None.
+
+	A patch whose anchors depend on a skipped patch is adapted in
+	memory (loud anchors, see each transform) instead of being
+	skipped itself, so no selected feature is dropped. card-home-ui
+	can need two adaptations at once (no D-STAR and no Phase 2, the
+	analog-aprs / p25=off shape), so transforms compose in order.
+	"""
+	transforms = []
+	if not dstar and name in PICKER_NODSTAR_TRANSFORMS:
+		transforms.append(PICKER_NODSTAR_TRANSFORMS[name])
+	if not phase2 and name in PICKER_NOPHASE2_TRANSFORMS:
+		transforms.append(PICKER_NOPHASE2_TRANSFORMS[name])
+	if name == 'spectrum-analyzer.patch' and 'aprs-radar-map.patch' in skip_patches:
+		transforms.append(picker_spectrum_no_aprs_map)
+	if name == 'dpmr-rx-tx.patch' and 'displays-advanced-stage2-dual.patch' in skip_patches:
+		transforms.append(picker_dpmr_no_dual)
+	if not transforms:
+		return None
+	if len(transforms) == 1:
+		return transforms[0]
+	def composed(data, transforms=tuple(transforms)):
+		for transform in transforms:
+			data = transform(data)
+		return data
+	return composed
 
 
 def picker_print(name, features):
@@ -764,13 +1084,19 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None, skip_
 	run('git', 'apply', '--binary', PATCH_DIR / 'stock-dcs-bcd.patch', cwd=tree)
 	# DMR without an AES engine (DMR + FM preset): refuse AES and Enhanced Privacy channels with the mode reason (#338)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-aes-not-in-build.patch', cwd=tree)
-	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-zone-scan-lists.patch', cwd=tree)
+	# -C2: ui_svc_stub.c context's last line is the CONFIG_DSTAR #if that the
+	# auto-digital nodstar variant writes differently; picker lite/trunk/analog
+	# (D-STAR off) must still apply. Insertion target lines are unchanged.
+	run('git', 'apply', '--binary', '-C2', PATCH_DIR / 'dm32-zone-scan-lists.patch', cwd=tree)
 	# The scan lists' tab count builds in every host test, with the board macro unset
 	run('git', 'apply', '--binary', PATCH_DIR / 'dm32-zone-scan-lists-host-build.patch', cwd=tree)
 	# DMR: once an LC names a call only its privacy option and a PI header decide; the EMB PI bit is not privacy (#321)
 	run('git', 'apply', '--binary', PATCH_DIR / 'dmr-emb-pi-named-call.patch', cwd=tree)
 	# VFO: manual AM on every receivable frequency and the 25/8.33 kHz airband step setting (#346, #347)
-	run('git', 'apply', '--binary', PATCH_DIR / 'vfo-am-rx-and-airband-step.patch', cwd=tree)
+	# -C1: settings.h/ui_svc.h/docs context includes D-STAR rows (dstar_tx_eq,
+	# UI_SET_DSTAR_TX_EQ, D-STAR mic-gain text) absent when D-STAR is off
+	# (picker lite/trunk/analog); the inserted lines anchor on their neighbors.
+	run('git', 'apply', '--binary', '-C1', PATCH_DIR / 'vfo-am-rx-and-airband-step.patch', cwd=tree)
 	# Zone scan: dwell on the control channel of a P25 trunked channel (#324)
 	run('git', 'apply', '--binary', PATCH_DIR / 'p25-trunk-zone-scan.patch', cwd=tree)
 	# The graphics tests link radio_am.c, which now calls radio_bcast_band
@@ -789,6 +1115,15 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None, skip_
               # Batch3: RFKV channel-tag continuation (root E000, tail F000/D000)
               # + RX64 list extras (root key 0x1F00+list-1). CPS together.
               'rfkv-tag-continuation.patch', 'rx64-list.patch'):
+		# p25-simulcast anchors on the q_max local dstar-gmsk-rx adds; the
+		# nodstar variant introduces q_max = Q_MAX itself (box is never 1
+		# without D-STAR) and keeps the equalize threshold raise at 320.
+		if patch == 'p25-simulcast.patch' and not dstar:
+			patch = 'p25-simulcast-nodstar.patch'
+		# nxdn-rx-filter's fir insertion anchors on the D-STAR box assignment;
+		# the nodstar variant anchors on the pre-D-STAR box line instead.
+		if patch == 'nxdn-rx-filter.patch' and not dstar:
+			patch = 'nxdn-rx-filter-nodstar.patch'
 		run('git', 'apply', '--binary', PATCH_DIR / patch, cwd=tree)
 	run('git', 'submodule', 'update', '--init', '--depth=1', 'third_party/FreeRTOS-Kernel', cwd=tree)
 	# Color/UI patches last, inside prepare(): card-home expects ui-bubble-palettes +
@@ -797,6 +1132,27 @@ def prepare(tree, dstar=False, phase2=False, calibration=None, error=None, skip_
 	# Inside prepare so callers/tests that mock prepare do not really apply card-home to a
 	# nonexistent tree (the #147 first-step failure); marker guard stops any double-apply.
 	apply_color_patches(tree, phase2, calibration, error, dstar, skip_patches)
+
+
+# Color-stack patches whose context includes lines a picker build may skip
+# (the D-STAR group, or a picker-skipped display patch), applied with
+# reduced context so lite/trunk/analog/custom still apply. The lines each
+# patch changes are present either way; plain full matches full context
+# and is byte-identical. Semantic dependencies get a variant patch or a
+# picker cascade skip instead, never a context reduction.
+COLOR_PATCH_CONTEXT = {
+	# ui_sim.c context's #endif is the CONFIG_DSTAR feature line's
+	'my-radio-multimode-ids.patch': '-C2',
+	# ui_menus.c s_display context ends with the CONFIG_DSTAR_TX_EQ block
+	'displays-advanced-stage1-pro.patch': '-C1',
+	# codeplug_modes.h context's last row keeps its continuation backslash
+	# only when the D-STAR kind row follows it
+	'dpmr-rx-tx.patch': '-C2',
+	# ui_menus.c context includes the Pro Home layout row
+	'dstar-voice-tone.patch': '-C1',
+	# radio_dm32.c context is the D-STAR preamp value dstar-voice-tone sets
+	'voice-mic-agc.patch': '-C1',
+}
 
 
 def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=False, skip_patches=frozenset()):
@@ -817,11 +1173,13 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=
 		(DSTAR_BATCH1_PATCHES + ('voice-mic-agc.patch',) if dstar else ()) + \
 		(('ram-reclaim.patch',) if phase2 else ()) + ('shared-engine-voice-end.patch', 'ui-stack.patch', 'nxdn-state-idle-fix.patch')
 	if skip_patches:
-		print('feature picker: skipping patches %s' % ', '.join(sorted(set(names) & set(skip_patches))), flush=True)
+		print('skipping patches: %s' % ', '.join(sorted(set(names) & set(skip_patches))), flush=True)
 		names = tuple(name for name in names if name not in skip_patches)
 	stamp = '\n'.join(
 		'%s %s' % (name, hashlib.sha256((PATCH_DIR / name).read_bytes()).hexdigest())
 		for name in names) + '\n'
+	stamp += ''.join('%s transformed\n' % name for name in names
+	                 if picker_patch_transform(name, dstar, skip_patches, phase2))
 	marker = tree / COLOR_MARKER
 	if marker.exists():
 		if marker.read_text() == stamp:
@@ -831,7 +1189,15 @@ def apply_color_patches(tree, phase2=False, calibration=None, error=None, dstar=
 		# --unidiff-zero: zero-context replacement hunks (talkaround ui_sim.c:3291)
 		# search for their removed line instead of failing on line shift;
 		# hunks with context still check it exactly.
-		run('git', 'apply', '--binary', '--unidiff-zero', PATCH_DIR / name, cwd=tree)
+		context = (COLOR_PATCH_CONTEXT[name],) if name in COLOR_PATCH_CONTEXT else ()
+		transform = picker_patch_transform(name, dstar, skip_patches, phase2)
+		if transform is not None:
+			data = transform(
+				(PATCH_DIR / name).read_bytes().replace(b'\r\n', b'\n'))
+			subprocess.run(['git', 'apply', '--binary', '--unidiff-zero', *context, '-'],
+			               input=data, cwd=tree, check=True)
+		else:
+			run('git', 'apply', '--binary', '--unidiff-zero', *context, PATCH_DIR / name, cwd=tree)
 		if name == 'p25-phase2.patch' and calibration:
 			from p25_phase2_profiles import write_profiles
 			try:
@@ -940,8 +1306,17 @@ def main():
 	# the patch is applied once either way. Reduced variants and --without p25
 	# stay Phase 1.
 	phase2 = args.p25_phase2 or (args.variant == 'full' and 'p25' not in disabled)
+	skip_patches = picker_skip_patches(picker_features)
+	if args.p25_phase2:
+		# The experimental Phase 2 image keeps the network stack the plain
+		# full build turns off (network_options below), so with dPMR added
+		# it overflowed by 12,888 B in #285 and the artifact was skipped.
+		# Exclude dPMR from this image only: there is no CONFIG_DPMR (it
+		# rides CONFIG_NXDN), so skip its patch, the same mechanism the
+		# picker uses for dpmr=off. The plain and picker builds keep dPMR.
+		skip_patches = skip_patches | {'dpmr-rx-tx.patch'}
 	prepare(tree, dstar, phase2, args.p25_phase2_calibration, ap.error,
-	        picker_skip_patches(picker_features))
+	        skip_patches)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)
 	# The version is this repository's commit, the time its commit time: the patched tree is never committed
 	version = out('git', 'rev-parse', '--short=8', 'HEAD', cwd=ROOT)
