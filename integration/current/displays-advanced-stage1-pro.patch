@@ -69,10 +69,10 @@ index 7afede6..c4105fb 100644
  #define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
  #define SETTINGS_PAGE_BYTES	236u
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
-index 95f02d2..71b4645 100644
+index 95f02d2..bce4010 100644
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -558,6 +558,315 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+@@ -558,6 +558,320 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
  	return true;
  }
  
@@ -282,7 +282,11 @@ index 95f02d2..71b4645 100644
 +	}
 +	y += card_h + CU_GAP;
 +
-+	// Chips and sparkline are what density drops first; large text drops both for room
++	// Chips and sparkline are what density drops first; large text drops both for room.
++	// Chip widths are not thirds: without the Bubble font the small face is 8px
++	// mono, so "BATT 100%" needs 72px of text and a third (62px) middle-cuts it
++	// to "BAT..00%" (BubbleCompact, #269). BATT gets 2/5, volts 1/4, DW the rest;
++	// every chip's longest text fits both fonts at 240 wide.
 +	if (!lg && (density == 0 || density == 3)) {
 +		sb_init(&b, frame->buf, sizeof frame->buf);
 +		sb_str(&b, "BATT ");
@@ -292,7 +296,7 @@ index 95f02d2..71b4645 100644
 +			sb_u32(&b, batt_display_pct(s->battery_pct, transmitting, s->now_ms), 1);
 +			sb_chr(&b, '%');
 +		}
-+		ch_chip(x0, y, 26, frame->buf, CU_BOX, CU_TAN, bw / 3);
++		ch_chip(x0, y, 26, frame->buf, CU_BOX, CU_TAN, 2 * bw / 5);
 +		sb_init(&b, frame->buf, sizeof frame->buf);
 +		if (v->battery_mv != 0) {
 +			sb_u32(&b, v->battery_mv / 1000u, 1);
@@ -301,9 +305,10 @@ index 95f02d2..71b4645 100644
 +			sb_chr(&b, 'V');
 +		} else
 +			sb_str(&b, "--.-V");
-+		ch_chip(x0 + bw / 3, y, 26, frame->buf, CU_BOX, CU_TAN, bw / 3);
++		ch_chip(x0 + 2 * bw / 5, y, 26, frame->buf, CU_BOX, CU_TAN, bw / 4);
 +#if CONFIG_DUAL_WATCH
-+		ch_chip(x0 + 2 * bw / 3, y, 26, s->dual.on ? "DW ON" : "DW OFF", CU_BOX, CU_TAN, bw / 3);
++		ch_chip(x0 + 2 * bw / 5 + bw / 4, y, 26, s->dual.on ? "DW ON" : "DW OFF", CU_BOX, CU_TAN,
++			bw - 2 * bw / 5 - bw / 4);
 +#endif
 +		y += 30;
 +
@@ -671,7 +676,7 @@ index ad1caa6..53feffc 100644
  		board.bands = extended_bands;
  		board.band_count = sizeof extended_bands / sizeof extended_bands[0];
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 846ac28..d592a48 100644
+index 846ac28..2efaee9 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -346,7 +346,7 @@ static const flow_t flows[] = {
@@ -726,7 +731,7 @@ index 846ac28..d592a48 100644
  #else
  			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
  #endif
-@@ -3037,6 +3041,135 @@ static void lock_persistence_checks(void)
+@@ -3037,6 +3041,141 @@ static void lock_persistence_checks(void)
  	printf("# Lock persistence checked\n");
  }
  
@@ -747,6 +752,12 @@ index 846ac28..d592a48 100644
 +	};
 +	for (unsigned i = 0; i < sizeof styles / sizeof styles[0]; i++) {
 +		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		// Chips/sparkline show only at density Full/Roomy without large text;
++		// sim_reset does not reset mr_disp, so pin both (sibling caller checks do)
++		ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++		ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++		ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++		ui_apply_setting(UI_SET_MR_DENSITY, 0);
 +		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, styles[i].style);
 +		ui_apply_setting(UI_SET_CLASSIC_STYLE, styles[i].style);
 +		ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
@@ -862,7 +873,7 @@ index 846ac28..d592a48 100644
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
  // Trunk following as cards (Mr/Bubble/Default), plus scan/entry in cards
  static void trunk_card_checks(void)
-@@ -3639,7 +3772,7 @@ int main(int argc, char **argv)
+@@ -3639,7 +3778,7 @@ int main(int argc, char **argv)
  {
      (void)argc; (void)argv;
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
@@ -871,7 +882,7 @@ index 846ac28..d592a48 100644
  #endif
  #if CONFIG_UI_COLOR
      if (argc > 1 && !strcmp(argv[1], "--deleted-styles")) { deleted_style_theme_checks(); return fails != 0; }
-@@ -3647,6 +3780,7 @@ int main(int argc, char **argv)
+@@ -3647,6 +3786,7 @@ int main(int argc, char **argv)
  #endif
  	lock_persistence_checks();
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
