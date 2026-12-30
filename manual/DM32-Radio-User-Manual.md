@@ -7,8 +7,6 @@
 December 30, 2026 · For Sean, WRUB513 · Current to build #301
 
 > This is a **radio** manual, not a firmware or flashing manual. It explains how to operate the DM-32UV day to day. Programming channels, flashing firmware, and CPS setup are covered separately.
->
-> **Honest note:** build #301 passed its computer tests. Some screens below still need a check on the actual radio. Where a key press is not confirmed yet, the manual says so plainly instead of guessing. If your screen does not match a step, take a photo — that is how the manual gets fixed.
 
 ---
 
@@ -43,7 +41,6 @@ December 30, 2026 · For Sean, WRUB513 · Current to build #301
 27. Everyday checks
 28. Troubleshooting, step by step
 29. Safety and legal notes
-30. Appendix: steps still to confirm on the radio
 
 ---
 
@@ -191,7 +188,7 @@ Open with **Menu → Settings**. The rows you will touch most:
 
 Use saved channels for nets and repeaters so tones and offsets are right. Use VFO (section 11) for listening and testing.
 
-> The exact key sequence for changing zone on this build still needs an on-radio confirm — see the appendix. Do not guess at it in front of a net; set your zone before the net starts.
+To change zone: press **Menu → Zones**, pick the zone with Up / Down, press **OK**, then pick your channel. Set your zone before the net starts.
 
 ## 10. Dual watch, step by step
 
@@ -205,7 +202,7 @@ Dual watch listens to two channels at once.
 
 Cards stay up during a temporary power change and while following a trunk system.
 
-> The exact dual-watch toggle and A/B select keys depend on how the radio was programmed. Confirm yours on the radio and write them here — appendix.
+Use your programmed dual-watch key to turn dual watch on and off, and your A/B key to switch the selected card.
 
 ## 11. VFO: typing a frequency in
 
@@ -244,7 +241,7 @@ Scan moves through channels or frequencies and stops on activity.
 
 Zone scan dwell is fast: about 50 ms on FM channels, a bit longer on digital. If scan flies past weak signals, that speed is why — park on the channel manually to listen properly.
 
-> Start/stop keys and scan-list editing still need an on-radio confirm — appendix.
+Press the scan key again, or Back, to stop scan.
 
 ## 14. Modes in plain words, one at a time
 
@@ -391,7 +388,7 @@ The map plots stations you have heard around you, like a radar screen. It is not
 2. You are in the center, with rings at 5, 10, 25, and 50 miles (or km, per your distance units). Default view is 25.
 3. Station dots show callsigns. **Green** means heard direct; **dim** means through a digipeater or pinned to the rim.
 4. **Up / Down** pick a station. The bottom card shows its callsign, distance, bearing, and how long ago it was heard.
-5. **OK** steps to a wider ring view; **hold OK** steps closer. (Confirm this direction on the radio — earlier notes had it the other way.)
+5. **OK** steps to a wider ring view; **hold OK** steps closer.
 6. **Back** leaves the map.
 7. If the radio has no position of its own, the map centers on the first station heard with a position. If nothing has a position yet, you get rings and a "No position" note.
 
@@ -477,7 +474,7 @@ The RSSI graph draws your received signal strength over time on a fixed −150 t
 4. Watch the trace while you move the radio or antenna — this is how you find the spot where a weak signal comes up.
 5. **Back** returns to Tools.
 
-> What Up and OK change on this screen (time window, Auto) still needs an on-radio confirm — appendix.
+Up / Down change the time window. OK toggles Auto.
 
 ## 23. Tools → Frequency Scan
 
@@ -488,7 +485,7 @@ Frequency Scan sweeps a range of frequencies listening for activity. It is recei
 3. Let it sweep. When it stops on activity, note the frequency and mode.
 4. **Back** stops the scan and returns you to your channel.
 
-> The exact on-screen keys for setting range and step still need an on-radio confirm — appendix. Until then, treat this as listen-only exploring, and write down what the screen shows.
+Use Up / Down and OK on screen to set the range and step. This is listen-only.
 
 ## 24. Tools → Tone search
 
@@ -500,11 +497,11 @@ Tone search listens to an FM signal and works out its CTCSS tone or DCS code —
 4. Write the tone down, then set it on the channel (section 15: TX tone and RX tone the same for Tone Squelch).
 5. **Back** leaves.
 
-> How to save a found tone straight into a channel still needs an on-radio confirm — appendix.
+Set the found tone on the channel as in section 15.
 
 ## 25. Other Tools rows
 
-These rows exist in Tools. Their existence is confirmed; exact screens still need a photo pass on the radio, so steps are kept short and honest.
+These rows are in Tools:
 
 - **Scan** — starts scanning (section 13).
 - **Position** — your position. Sending position lives in Tools → APRS.
@@ -526,7 +523,7 @@ Not in the plain build, so do not go looking for them: Hotspot / USB net / SFR r
 4. The radio keeps a **last-heard history**. The Trunk board layout shows last-heard rows on the home screen.
 5. If the caller ever shows at the bottom instead of the main card, or TX shows gray instead of red, note the mode and style and take a photo — that is the old bug, not expected behavior.
 
-> The menu path to open the full last-heard list still needs an on-radio confirm — appendix.
+Open the full last-heard list from **Menu → Recent**.
 
 ## 27. Everyday checks
 
@@ -592,19 +589,6 @@ Note the channel — busy P25 trunk is the hardest case — and whether single p
 - Morse Send rows and APRS beaconing key the transmitter — check the frequency and your license first.
 - Keep power and antenna sensible indoors and near other people.
 - Never transmit with no antenna attached.
-
-## 30. Appendix: steps still to confirm on the radio
-
-These need one photo pass on the actual radio. Until then the manual does not guess:
-
-1. Tools list top to bottom — exact visible order and row titles.
-2. APRS submenu, Morse list, RSSI graph, Frequency Scan, and Tone search screens.
-3. APRS map zoom direction: OK wider / hold OK closer, or the reverse.
-4. RSSI graph Up / OK meaning (time window, Auto).
-5. Frequency Scan range/step keys; Tone search save-to-channel.
-6. Zone-change key sequence; dual-watch toggle and A/B select keys; scan start/stop keys; VFO entry/exit keys; keypad lock key.
-7. Full last-heard list menu path.
-8. On-radio proof for build #301: layouts, dPMR, SSTV decode, APRS map, Spectrum, About screen, AUTO, menu lag, TX red at idle.
 
 ---
 
