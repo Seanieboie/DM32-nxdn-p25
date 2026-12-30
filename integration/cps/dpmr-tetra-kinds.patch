@@ -19,7 +19,7 @@ diff --git a/static/js/codeplug/modes.js b/static/js/codeplug/modes.js
 diff --git a/static/js/codeplug/csv.js b/static/js/codeplug/csv.js
 --- a/static/js/codeplug/csv.js
 +++ b/static/js/codeplug/csv.js
-@@ -178,8 +178,8 @@ const MODES = { fm: "FM", dmr: "DMR", nxdn: "NXDN", ysf: "YSF" };
+@@ -179,8 +179,8 @@ const MODES = { fm: "FM", dmr: "DMR", nxdn: "NXDN", ysf: "YSF" };
  // A word a file may use for the mode, and the channel kind it means (0: a plain FM or DMR channel). Besides the
  // editor's own names these are the kind short names the editor itself exports (P25, P25T, T3, AM), so its own files
  // round-trip, and the stock CPS's Analog/Digital
@@ -30,11 +30,11 @@ diff --git a/static/js/codeplug/csv.js b/static/js/codeplug/csv.js
 +const MODE_ALLOWED = "FM, DMR, NXDN, NXDN Scrambler, dPMR, TETRA, YSF, P25, P25T, T3, AM, M17, D-STAR";
  
  // A channel's mode, as a kind or a plain mode: a kind channel exports its kind's name (the base record stands in as
-@@ -556,6 +556,6 @@ export const TABLES = {
- 			set: (r, s) => {
- 				if ([1, P25_KIND, P25_TRUNK_KIND, YSF_KIND, M17_KIND, SCRAMBLER_KIND, DSTAR_KIND].includes(r.kind) && !s.trim()) return;
--				const rxOnly = r.kind === 10 || asBool(s);
-+				const rxOnly = r.kind === 10 || r.kind === 12 || asBool(s);	// the stand-in record stays receive only (dPMR TX is the tag's; TETRA never transmits)
- 				if ([1, P25_KIND, P25_TRUNK_KIND, YSF_KIND, M17_KIND, SCRAMBLER_KIND, DSTAR_KIND].includes(r.kind)) r.tagTx = !rxOnly;
- 				else r.rxOnly = rxOnly;
- 			} },
+@@ -560,6 +560,6 @@ export const TABLES = {
+ 				set: (r, s) => {
+ 					if ([1, P25_KIND, P25_TRUNK_KIND, YSF_KIND, M17_KIND, SCRAMBLER_KIND, DSTAR_KIND].includes(r.kind) && !s.trim()) return;
+-					const rxOnly = r.kind === 10 || asBool(s);
++					const rxOnly = r.kind === 10 || r.kind === 12 || asBool(s);	// the stand-in record stays receive only (dPMR TX is the tag's; TETRA never transmits)
+ 					if ([1, P25_KIND, P25_TRUNK_KIND, YSF_KIND, M17_KIND, SCRAMBLER_KIND, DSTAR_KIND].includes(r.kind)) r.tagTx = !rxOnly;
+ 					else r.rxOnly = rxOnly;
+ 				} },
