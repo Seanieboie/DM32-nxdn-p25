@@ -2,7 +2,7 @@
 
 ## Baofeng DM-32UV with MR513 — Expanded Edition
 
-**Plain guide to using the radio: buttons, menus, Tools, modes, layouts, and nets — step by step.**
+**Plain guide to using the radio: buttons, menus, Tools, modes, and layouts — step by step.**
 
 December 30, 2026 · For Sean, WRUB513 · Current to build #301
 
@@ -27,26 +27,25 @@ December 30, 2026 · For Sean, WRUB513 · Current to build #301
 13. Scan
 14. Modes in plain words, one at a time
 15. FM tones: Tone, Tone Squelch, DCS
-16. Highlands County GMRS nets
-17. Tools: how to get in and out
-18. Tools → APRS (including the radar map)
-19. Tools → Spectrum
-20. Tools → SSTV (picture receive)
-21. Tools → Morse
-22. Tools → RSSI graph
-23. Tools → Frequency Scan
-24. Tools → Tone search
-25. Other Tools rows
-26. Caller ID and last-heard
-27. Everyday checks
-28. Troubleshooting, step by step
-29. Safety and legal notes
+16. Tools: how to get in and out
+17. Tools → APRS (including the radar map)
+18. Tools → Spectrum
+19. Tools → SSTV (picture receive)
+20. Tools → Morse
+21. Tools → RSSI graph
+22. Tools → Frequency Scan
+23. Tools → Tone search
+24. Other Tools rows
+25. Caller ID and last-heard
+26. Everyday checks
+27. Troubleshooting, step by step
+28. Safety and legal notes
 
 ---
 
 ## 1. First things first
 
-1. Charge the battery before a net or a trip. A weak battery can make transmit audio poor and can shut the radio down when you key up.
+1. Charge the battery before a trip. A weak battery can make transmit audio poor and can shut the radio down when you key up.
 2. Screw the antenna on snug. Never transmit with no antenna attached.
 3. Turn the radio on and set volume so you can hear comfortably.
 4. Check the screen: channel name, mode, battery, and whether you are in single watch or dual watch.
@@ -100,7 +99,7 @@ The home screen is built from big **cards**.
 
 On FM and AM there is no caller ID, so the card shows the channel name and "Receiving."
 
-The radio also keeps a **last-heard history**, so you can look back at who called (section 26).
+The radio also keeps a **last-heard history**, so you can look back at who called (section 25).
 
 ## 5. Home layouts: Standard, Pro, Dual-pane, Trunk board
 
@@ -186,9 +185,9 @@ Open with **Menu → Settings**. The rows you will touch most:
 3. Stop on the channel you want and read the card: name, mode, frequency.
 4. Listen a few seconds before transmitting.
 
-Use saved channels for nets and repeaters so tones and offsets are right. Use VFO (section 11) for listening and testing.
+Use saved channels for repeaters so tones and offsets are right. Use VFO (section 11) for listening and testing.
 
-To change zone: press **Menu → Zones**, pick the zone with Up / Down, press **OK**, then pick your channel. Set your zone before the net starts.
+To change zone: press **Menu → Zones**, pick the zone with Up / Down, press **OK**, then pick your channel.
 
 ## 10. Dual watch, step by step
 
@@ -216,7 +215,7 @@ Use your programmed dual-watch key to turn dual watch on and off, and your A/B k
 
 VFO is for listening and testing. For repeaters, saved channels already carry the right offset and tone. Transmitting from VFO is only legal where you are licensed — the radio tuning there does not make it legal.
 
-**RX past bands** (Tools, section 25) extends receive tuning and is off until you turn it on. It is always receive-only.
+**RX past bands** (Tools, section 24) extends receive tuning and is off until you turn it on. It is always receive-only.
 
 ## 12. AUTO in VFO: let the radio find the mode
 
@@ -250,7 +249,7 @@ Common to every mode: pick zone, then channel; in dual watch confirm the selecte
 ### FM analog
 
 1. Pick the saved FM channel.
-2. Check the tone matches the repeater (section 15). Highlands repeaters: PL 100.0 both ways.
+2. Check the tone matches the repeater (section 15).
 3. Key up after listening. No caller ID on FM — the card shows the channel name and "Receiving."
 
 ### AM receive
@@ -285,7 +284,7 @@ Known open issue: a nearby DMR hotspot on simplex can be deaf even though repeat
 
 ### P25 trunk following
 
-1. Pick the follow-all trunk channel (for example the Highlands or Polk channel).
+1. Pick a follow-all trunk channel from your codeplug.
 2. The radio follows unencrypted talkgroups by itself; cards stay up while following.
 3. Encrypted calls are skipped. The radio cannot and should not decode them.
 4. Weak 800 MHz indoors is normal. Try near a window or outside before changing settings.
@@ -304,51 +303,27 @@ Known open issue: a nearby DMR hotspot on simplex can be deaf even though repeat
 
 ### APRS and SSTV
 
-APRS is position beacons and a station list, plus the radar map — section 18. SSTV is picture decoding, receive only — section 20.
+APRS is position beacons and a station list, plus the radar map — section 17. SSTV is picture decoding, receive only — section 19.
 
 ## 15. FM tones: Tone, Tone Squelch, DCS
 
 Analog repeaters use tones to open them and to keep your speaker quiet:
 
 - **Tone:** your radio sends a tone to open the repeater, but your speaker opens for any signal. When the repeater drops, you hear the cutoff crash.
-- **Tone Squelch:** your radio sends the tone **and** only opens your speaker when the repeater sends the same tone back. The tail goes quiet instead of crashing. This is the setting to use on the Highlands repeaters.
+- **Tone Squelch:** your radio sends the tone **and** only opens your speaker when the repeater sends the same tone back. The tail goes quiet instead of crashing.
 - **DCS (DPL):** a digital code instead of a tone, same idea.
 
 ### Setting Tone Squelch, step by step
 
 1. Open the channel's settings (or set it in the CPS).
-2. Set **TX tone** to the repeater tone — for Highlands, 100.0.
-3. Set **RX tone** to the **same** tone — 100.0.
+2. Set **TX tone** to the repeater tone.
+3. Set **RX tone** to the **same** tone.
 4. Save and go back home.
 5. Listen through a repeater drop. The tail should go quiet instead of crashing.
 
 TX tone with RX set to None is plain Tone. There is no separate menu switch to find — TX tone plus matching RX tone **is** Tone Squelch.
 
-## 16. Highlands County GMRS nets
-
-Nets run **Tuesday and Thursday at 7:30 p.m.** and **Saturday at 12:00 noon** (mid day).
-
-| Use | Repeater | Frequency | Tone |
-|---|---|---|---|
-| Primary | Sebring | 462.675 / 467.675 | PL 100.0 |
-| Alternate 1 | Lake Placid (WRUP830) | 462.600 / 467.600 | PL 100.0 |
-| Alternate 2 | Avon Park (WRKI349) | 462.650 / 467.650 | PL 100.0 |
-| Alternate 3 | Sebring (WSIF806) | 462.700 / 467.700 | PL 100.0 |
-| Contingency | Simplex | Channel 20 / 19 | — |
-| Emergency | FRS Channel 1 · MURS 151.880 · W4HCA Avon Park 442.350 | — | PL 100.0 on W4HCA |
-
-### Checking in, step by step
-
-1. Be on the primary repeater a few minutes early. Battery, antenna, volume, right card selected.
-2. Listen first. Wait for net control to call for check-ins.
-3. Key up, wait a beat, give your call sign and first name, plus your status: Regular, Short Time, or Relay. Mobiles count too — say so.
-4. Release PTT and listen for net control to acknowledge you.
-5. If you are not heard on the primary, try an alternate repeater or ask for a relay.
-6. Keep transmissions short during the net. Save long conversations for after.
-
-Sean is net control for the Saturday noon net and reports to Net Manager Mike, WRZL701. On the air, Sean is first name only.
-
-## 17. Tools: how to get in and out
+## 16. Tools: how to get in and out
 
 Tools holds the extras: APRS, Spectrum, SSTV, Morse, RSSI graph, Frequency Scan, Tone search, and more.
 
@@ -364,7 +339,7 @@ Two safety rules that apply inside tools:
 - Some tools **lock PTT** while open (Spectrum, SSTV, Frequency Scan). Pressing PTT does nothing. That protects you from keying a swept or wrong frequency.
 - Some tools pause normal receive while open. Press Back and the radio returns to your exact original channel and mode, speaker back on.
 
-## 18. Tools → APRS (including the radar map)
+## 17. Tools → APRS (including the radar map)
 
 APRS stations send their position by radio. The APRS menu holds beacon settings, the station list, and the radar map.
 
@@ -394,7 +369,7 @@ The map plots stations you have heard around you, like a radar screen. It is not
 
 The map only receives and displays. It does not change your APRS transmit settings.
 
-## 19. Tools → Spectrum
+## 18. Tools → Spectrum
 
 The spectrum display sweeps the receiver across a slice of band and draws how strong the signal is at each step, like a cheap spectrum analyzer. It is optional — it never replaces your home cards. Spectrum is the last row in Tools, just below RSSI graph.
 
@@ -410,7 +385,7 @@ The spectrum display sweeps the receiver across a slice of band and draws how st
 
 While Spectrum is open, normal receive pauses and the speaker is muted. **Transmit is locked** — PTT does nothing, so you can never key a swept frequency by accident.
 
-## 20. Tools → SSTV (picture receive)
+## 19. Tools → SSTV (picture receive)
 
 SSTV decodes slow-scan TV pictures: Martin 1/2, Scottie 1/2, and Robot 36, with VIS auto-detect. Receive only.
 
@@ -429,7 +404,7 @@ SSTV decodes slow-scan TV pictures: Martin 1/2, Scottie 1/2, and Robot 36, with 
 - The picture is **not saved**. Leaving loses it — take a photo of the screen if you want to keep it.
 - If SSTV refuses to open, it tells you why on screen: "Select an FM channel," "Stop scan/dual watch first," or "Stop transmitting first." Fix that and try again.
 
-## 21. Tools → Morse
+## 20. Tools → Morse
 
 The Morse tool receives and sends CW, and can key FM Morse on a channel you pick.
 
@@ -464,7 +439,7 @@ CQ / Call / 73 preview rows and Play message play Morse **locally** in the speak
 3. Pick the send row and press OK.
 4. If the TX channel does not exist, the radio refuses — "TX channel invalid; not sent" — and does not fall back to another channel.
 
-## 22. Tools → RSSI graph
+## 21. Tools → RSSI graph
 
 The RSSI graph draws your received signal strength over time on a fixed −150 to −30 dBm scale — the same scale Spectrum uses. It sits one Up press above Spectrum in Tools.
 
@@ -476,7 +451,7 @@ The RSSI graph draws your received signal strength over time on a fixed −150 t
 
 Up / Down change the time window. OK toggles Auto.
 
-## 23. Tools → Frequency Scan
+## 22. Tools → Frequency Scan
 
 Frequency Scan sweeps a range of frequencies listening for activity. It is receive-only: while it owns the receiver, PTT cannot key, and your saved channel and mode are restored when you stop.
 
@@ -487,7 +462,7 @@ Frequency Scan sweeps a range of frequencies listening for activity. It is recei
 
 Use Up / Down and OK on screen to set the range and step. This is listen-only.
 
-## 24. Tools → Tone search
+## 23. Tools → Tone search
 
 Tone search listens to an FM signal and works out its CTCSS tone or DCS code — handy for a repeater whose tone you do not know. It sits above RSSI graph in Tools.
 
@@ -499,7 +474,7 @@ Tone search listens to an FM signal and works out its CTCSS tone or DCS code —
 
 Set the found tone on the channel as in section 15.
 
-## 25. Other Tools rows
+## 24. Other Tools rows
 
 These rows are in Tools:
 
@@ -515,7 +490,7 @@ These rows are in Tools:
 
 Not in the plain build, so do not go looking for them: Hotspot / USB net / SFR rows are hidden (the serial hotspot still works), and Satellite is not in the plain build.
 
-## 26. Caller ID and last-heard
+## 25. Caller ID and last-heard
 
 1. When a digital call comes in — DMR, NXDN, P25, YSF, M17, D-STAR, dPMR — the caller's **ID and name show big in the main card**, in every layout and Mr style.
 2. The S-meter stays lower so it never covers the caller.
@@ -525,18 +500,18 @@ Not in the plain build, so do not go looking for them: Hotspot / USB net / SFR r
 
 Open the full last-heard list from **Menu → Recent**.
 
-## 27. Everyday checks
+## 26. Everyday checks
 
-Before a net, shift, or trip:
+Before a shift or trip:
 
 1. Battery charged, antenna snug.
 2. Right zone and channel selected. In dual watch, right card selected.
 3. Volume up enough to hear; keypad unlocked.
-4. Mode and tone match the repeater — for Highlands nets, FM with PL 100.0 TX and RX.
+4. Mode and tone match the repeater.
 5. Layout and style readable where you will be — check light styles in daylight.
 6. A short radio check if you are unsure, then listen.
 
-## 28. Troubleshooting, step by step
+## 27. Troubleshooting, step by step
 
 **No audio.**
 1. Volume up. Squelch not set too tight.
@@ -544,7 +519,7 @@ Before a net, shift, or trip:
 3. Did you just leave Spectrum or SSTV? Press Back, change channel once and back.
 
 **Repeater will not open.**
-1. Check tone and offset. Highlands repeaters: PL 100.0 both ways.
+1. Check that the tone and offset match the repeater.
 2. Check you are on the right channel and card.
 3. Try an alternate repeater — you may simply be too far away.
 
@@ -564,13 +539,13 @@ By design. AUTO is listen-only (section 12).
 Spectrum, SSTV, and Frequency Scan lock PTT while open. Press Back to your channel first.
 
 **SSTV will not open.**
-Read the on-screen reason: pick an FM channel, stop scan/dual watch, or stop transmitting, then try again (section 20).
+Read the on-screen reason: pick an FM channel, stop scan/dual watch, or stop transmitting, then try again (section 19).
 
 **dPMR PTT refused on GMRS.**
 By design — dPMR transmit is ham bands only (section 14).
 
 **P25 trunk not holding indoors.**
-Usually antenna and position, not settings. Try near a window or outside. Weak 800 MHz indoors is normal. Use the RSSI graph (section 22) to find the good spot.
+Usually antenna and position, not settings. Try near a window or outside. Weak 800 MHz indoors is normal. Use the RSSI graph (section 21) to find the good spot.
 
 **DMR hotspot not heard on simplex.**
 Known open issue: repeaters and other modes work, but a nearby hotspot on DMR simplex can be deaf. Note color code, timeslot, and talkgroup.
@@ -581,7 +556,7 @@ Keypad lock. It stays locked through power off and on.
 **Menus feel slow.**
 Note the channel — busy P25 trunk is the hardest case — and whether single presses lag or only holding Down.
 
-## 29. Safety and legal notes
+## 28. Safety and legal notes
 
 - Transmit only where you are licensed and allowed: GMRS needs a GMRS license, ham bands need a ham license, some frequencies are receive-only.
 - P25 Phase II, AUTO, AM, and SSTV are receive-only. Do not try to defeat that.
