@@ -1,0 +1,50 @@
+diff --git a/core/ui/ui_screens.c b/core/ui/ui_screens.c
+index 2628aa9..ef5f2e2 100644
+--- a/core/ui/ui_screens.c
++++ b/core/ui/ui_screens.c
+@@ -4937,8 +4937,11 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
+ #ifndef UI_RENDER_ROW_TEXT_BYTES
+ #define UI_RENDER_ROW_TEXT_BYTES 200u
+ #endif
+-	if (strlen(text) <= UI_RENDER_ROW_TEXT_BYTES)
++	const bool long_text = strlen(text) > UI_RENDER_ROW_TEXT_BYTES;
++	if (!long_text)
+ 		ch_theme_sync();
++#else
++	const bool long_text = false;
+ #endif
+ 	const ui_layout_t *L = &ui_layout;
+ 	const font_t *f = L->tiny;
+@@ -4947,7 +4950,11 @@ int ui_draw_text_page(const radio_view_t *v, const ui_state_t *s, const char *ti
+ 	gfx_clear(ui_col.bg);
+ 	// No status strip while idle: the page gets the whole height. A call or a transmission brings it back (P2: the
+ 	// TX / RX pill is never hidden)
+-	int y = v->state != RS_IDLE ? ui_draw_top(v, s, NULL, title) : 0;
++	// ui_draw_top syncs the palette into the render scratch too: on a long
++	// page (About while receiving, Sean's photo Dec 29, 2026: License cut
++	// at byte 200, "(c) 20a", maintainers gone) draw the strip directly.
++	int y = v->state == RS_IDLE ? 0 : long_text ? draw_top_as(v, v->state, s, NULL, title, NULL)
++		: ui_draw_top(v, s, NULL, title);
+ 	int y_end = list_bottom(s);
+ 	int rows = (y_end - y) / f->h;
+ 	if (rows < 1)
+diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
+index 9626f9a..d86835e 100644
+--- a/tests/host/uiFlowTest.c
++++ b/tests/host/uiFlowTest.c
+@@ -3991,10 +3991,14 @@ static void trunk_card_checks(void)
+ 		};
+ 		unsigned stage = 0;
+ 		bool preset = false, old_version = false, long_divider = false;
+-		if (!sim_run("wait:300 ok 7 up ok ok expect:screen=about", err, sizeof err)) {
++		if (!sim_run("dlmode:dmr wait:300 ok 7 up ok ok expect:screen=about", err, sizeof err)) {
+ 			printf("FAIL about navigation in Mr513: %s\n", err);
+ 			fails++;
+ 		} else {
++			// Receiving brings the status strip back over About; its theme
++			// sync must not write the palette over the scratch text at byte
++			// 200 (Sean, Dec 29, 2026: License "(c) 20a", rest missing).
++			sim_run("rx:9991234,201,a", err, sizeof err);
+ 			for (unsigned row = 0; row < 80 && stage < sizeof about_order / sizeof about_order[0]; row++) {
+ 				while (stage < sizeof about_order / sizeof about_order[0] &&
+ 				       sim_run(about_order[stage], err, sizeof err))
