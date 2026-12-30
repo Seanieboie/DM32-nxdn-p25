@@ -80,17 +80,19 @@ PICKER_PATCH_SKIPS = {
 	'trunk-layout': ('displays-advanced-stage3-trunk.patch',),
 	'rx-tone-display': ('rx-tone-display.patch',),
 	'dpmr': ('dpmr-rx-tx.patch',),
+	'sstv': ('sstv-rx.patch',),
 }
 # Not built in the plain tree: selecting one is a clear error, never a
-# silent no-op. TETRA/SSTV exist upstream only as separate variants.
+# silent no-op. TETRA exists upstream only as a separate variant.
 # (Dual/trunk layouts shipped green #272/#276; dPMR RX+TX ham bands
 # is patch-level dpmr-rx-tx.patch stacked after Trunk. TETRA stage 1
 # plumbing (tetra-rx-stage1.patch, kind 12 parked) is in the plain
 # stack after dPMR, but there is no RX engine yet, so the picker
-# feature stays planned until stage 2 lands.)
+# feature stays planned until stage 2 lands. SSTV receive is
+# patch-level sstv-rx.patch, last in BATCH2: Tools screen only,
+# receive/display only, no channel mode and no TX.)
 PICKER_PLANNED = {
 	'tetra': 'TETRA RX is a separate upstream variant, not in the plain MR513 stack',
-	'sstv': 'SSTV is in the upstream Signal Tools variant, not in the plain MR513 stack',
 }
 # Staged: none left. Pro/Dual/Trunk/rx-tone all landed (#270/#272/#276);
 # the staged-warning mechanism stays for the next staged feature.
@@ -105,7 +107,7 @@ PICKER_STAGED = ()
 # dmr=off is refused until a CONFIG_DMR=n build is proven.
 PICKER_PRESETS = {
 	'mr513-full': frozenset((
-		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr',
+		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr', 'sstv',
 		'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
 		'rx-tone-display', 'mdc1200', 'caller-history')),
 	'lite': frozenset((
@@ -115,11 +117,11 @@ PICKER_PRESETS = {
 		'dmr', 'p25', 'nxdn', 'dpmr', 'pro-layout', 'dual-layout', 'trunk-layout',
 		'rx-tone-display', 'caller-history')),
 	'digital-ham': frozenset((
-		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr',
+		'dmr', 'p25', 'nxdn', 'ysf', 'dstar', 'm17', 'dpmr', 'sstv',
 		'aprs-map', 'spectrum', 'pro-layout', 'dual-layout', 'trunk-layout',
 		'rx-tone-display', 'caller-history')),
 	'analog-aprs': frozenset((
-		'dmr', 'aprs-map', 'spectrum',
+		'dmr', 'sstv', 'aprs-map', 'spectrum',
 		'rx-tone-display', 'mdc1200', 'caller-history')),
 	'custom': None,
 }
@@ -256,6 +258,24 @@ def dpmr_excluded(variant, p25_phase2, bench_tx, no_dstar_tx_eq, picker_features
 	picker build with the IP gateway on is network-on too. There is
 	no CONFIG_DPMR (it rides CONFIG_NXDN), so exclusion is skipping
 	dpmr-rx-tx.patch. Plain and picker network-off builds keep dPMR.
+	"""
+	if variant != 'full' or p25_phase2 or bench_tx or no_dstar_tx_eq:
+		return True
+	return picker_features is not None and picker_features['ip-gateway']
+
+
+def sstv_excluded(variant, p25_phase2, bench_tx, no_dstar_tx_eq, picker_features):
+	"""SSTV RX rides the plain network-off image only, like dPMR.
+
+	Plain #298 free flash was 22,628 B / RAM 8,768 B; the SSTV patch
+	(decoder + Tools screen, image in the lent codec window) is
+	estimated inside that, but the extra/network-on images have no
+	measured room for it: experimental Phase 2, D-STAR TX EQ disabled,
+	bench-tx and the reduced variants (multimode/dmr-fm, which keep
+	the network stack), and a picker build with the IP gateway on.
+	There is no CONFIG_SSTV (it rides CONFIG_MONITOR_SCAN), so
+	exclusion is skipping sstv-rx.patch. Plain and picker network-off
+	builds keep SSTV where the preset selects it.
 	"""
 	if variant != 'full' or p25_phase2 or bench_tx or no_dstar_tx_eq:
 		return True
@@ -631,6 +651,96 @@ def picker_dpmr_no_dual(data):
 	return data.replace(old, b'')
 
 
+def picker_sstv_no_spectrum_aprs(skip_patches):
+	"""sstv-rx.patch adapted to a tree without spectrum and/or APRS map.
+
+	The SSTV code anchors on monitor-scan/CW/MDC neighbors, but a few
+	hunks carry spectrum/APRS-map lines as diff context (the spectrum
+	PTT-lock lines in key_rf/tx_check, the Tools enum/tool_shown, the
+	radio.h spectrum include/view/decl, the radio_task spectrum post,
+	and the host Makefile spectrum/aprsMap test lines). Re-anchor
+	those context lines on the neighbors a spectrum/aprs-off tree
+	actually has; the SSTV result is identical. Anchors must match
+	exactly or this fails loudly. Plain full never takes this path.
+	"""
+	spectrum_off = 'spectrum-analyzer.patch' in skip_patches
+	aprs_off = 'aprs-radar-map.patch' in skip_patches
+	def transform(data):
+		edits = []
+		if spectrum_off:
+			edits += [
+				# radio.h: no spectrum include before the SSTV view
+				(b'@@ -460,6 +460,25 @@ typedef struct {\n \n #include "radio/spectrum.h"\n \n',
+				 b'@@ -460,5 +460,24 @@ typedef struct {\n #include "radio/monitor_cw.h"\n \n', 1),
+				# radio.h: no spectrum view field after the SSTV field
+				(b'@@ -510,6 +529,7 @@ typedef struct {\n', b'@@ -510,4 +529,5 @@ typedef struct {\n', 1),
+				(b' \tradio_spectrum_view_t spectrum;\n \n', b'', 1),
+				# radio.h: no spectrum decl after the SSTV decls
+				(b'@@ -733,6 +753,13 @@ bool radio_req_monitor_scan_start(uint32_t lo_hz, uint32_t hi_hz, uint32_t step_\n',
+				 b'@@ -733,4 +753,11 @@ bool radio_req_monitor_scan_start(uint32_t lo_hz, uint32_t hi_hz, uint32_t step_\n', 1),
+				(b' // Spectrum sweep: arg 0..SPECTRUM_SPANS-1 starts (centre = tuned RX) or\n'
+				 b' // changes span; arg < 0 stops and restores the channel it took over.\n'
+				 b' void radio_req_spectrum(int32_t arg);\n',
+				 b' #endif\n', 1),
+				# radio_sm.c key_rf/tx_check PTT-lock context (2 hunks)
+				(b' \tif (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)\n',
+				 b' \tif (mc_session_tx_blocked(&sm->monitor_session))\n', 2),
+				# radio_sm.h: no RREQ_SPECTRUM after RREQ_SSTV
+				(b'@@ -229,6 +230,7 @@ typedef enum {\n', b'@@ -229,4 +230,5 @@ typedef enum {\n', 1),
+				(b' \tRREQ_SPECTRUM,\t\t// arg: span index to start/change, < 0 stop/restore\n \n', b'', 1),
+				# radio_task.c: no spectrum post after the SSTV post
+				(b'@@ -898,6 +898,7 @@ bool radio_req_monitor_scan_list(const uint32_t *hz, uint8_t count, uint16_t mas\n', b'@@ -898,4 +898,5 @@ bool radio_req_monitor_scan_list(const uint32_t *hz, uint8_t count, uint16_t mas\n', 1),
+				(b' void radio_req_spectrum(int32_t arg) { post(RREQ_SPECTRUM, arg, pdMS_TO_TICKS(50)); }\n \n',
+				 b'', 1),
+				# ui_menus.c Tools enum: no T_SPECTRUM
+				(b'        T_SATELLITE, T_NXDN_CHMAP, T_SPECTRUM, T_COUNT };\n',
+				 b'        T_SATELLITE, T_NXDN_CHMAP, T_COUNT };\n', 1),
+				# ui_menus.c tool_shown: T_TONE_SCAN follows the CW block
+				(b'@@ -8354,6 +8354,8 @@ static bool tool_shown(uint16_t i)\n', b'@@ -8354,4 +8354,6 @@ static bool tool_shown(uint16_t i)\n', 1),
+				(b' \n \tif (i == T_SPECTRUM)\n \n',
+				 b' \tif (i == T_TONE_SCAN)\n', 1),
+				# tests/host/Makefile: the test rule before MDC is the
+				# APRS map rule (aprs on) or the APRS rule (both off)
+				(b' \t$(CC) $(CFLAGS) -o $@ spectrumTest.c\n',
+				 b' \t$(CC) $(CFLAGS) -o $@ aprsTest.c $(APRSLIB) $(NMEALIB) -lm\n'
+				 if aprs_off else
+				 b' \t$(CC) $(CFLAGS) -o $@ aprsMapTest.c\n', 1),
+				# tests/host/Makefile run list: no spectrumTest line
+				(b'@@ -353,6 +357,7 @@ run: $(TESTS)\n', b'@@ -353,5 +357,6 @@ run: $(TESTS)\n', 1),
+				(b' \t./spectrumTest\n', b'', 1),
+			]
+		if aprs_off and not spectrum_off:
+			# tests/host/Makefile: no blank between the spectrum rule
+			# and the MDC comment (picker_spectrum_no_aprs_map shape)
+			edits += [
+				(b'@@ -300,6 +300,10 @@ spectrumTest: spectrumTest.c $(CORE)/radio/spectrum.h\n',
+				 b'@@ -300,5 +300,9 @@ spectrumTest: spectrumTest.c $(CORE)/radio/spectrum.h\n', 1),
+				(b' \t$(CC) $(CFLAGS) -o $@ spectrumTest.c\n \n # The MDC-1200 burst encoder',
+				 b' \t$(CC) $(CFLAGS) -o $@ spectrumTest.c\n # The MDC-1200 burst encoder', 1),
+			]
+		if aprs_off:
+			# tests/host/Makefile run list: no aprsMapTest line
+			# (header already shrunk above when spectrum is also off)
+			if spectrum_off:
+				edits += [
+					(b'@@ -353,5 +357,6 @@ run: $(TESTS)\n', b'@@ -353,4 +357,5 @@ run: $(TESTS)\n', 1),
+				]
+			else:
+				edits += [
+					(b'@@ -353,6 +357,7 @@ run: $(TESTS)\n', b'@@ -353,5 +357,6 @@ run: $(TESTS)\n', 1),
+				]
+			edits += [(b' \t./aprsMapTest\n', b'', 1)]
+		for old, new, count in edits:
+			if data.count(old) != count:
+				raise SystemExit('sstv-rx.patch changed shape: picker '
+				                 'no-spectrum/aprs anchor %r found %d times, want %d; '
+				                 'update picker_sstv_no_spectrum_aprs with it'
+				                 % (old, data.count(old), count))
+			data = data.replace(old, new)
+		return data
+	return transform
+
+
 def picker_patch_transform(name, dstar, skip_patches, phase2=True):
 	"""Apply-time patch adaptation for a picker build, or None.
 
@@ -649,6 +759,9 @@ def picker_patch_transform(name, dstar, skip_patches, phase2=True):
 		transforms.append(picker_spectrum_no_aprs_map)
 	if name == 'dpmr-rx-tx.patch' and 'displays-advanced-stage2-dual.patch' in skip_patches:
 		transforms.append(picker_dpmr_no_dual)
+	if name == 'sstv-rx.patch' and ('spectrum-analyzer.patch' in skip_patches or
+	                                'aprs-radar-map.patch' in skip_patches):
+		transforms.append(picker_sstv_no_spectrum_aprs(skip_patches))
 	if not transforms:
 		return None
 	if len(transforms) == 1:
@@ -928,6 +1041,16 @@ BATCH2_POST_COLOR_PATCHES = (
 	# builds that skip those patches still apply it (About is an
 	# invariant, no picker skip).
 	'about-long-text-rx-strip.patch',
+	# SSTV receive (Sean, Dec 30, 2026): Tools > SSTV, receive/display
+	# only on the tuned FM channel (hal_afsk 8 kHz tap, CW pattern),
+	# Martin/Scottie/Robot VIS decode into a 160x128 RGB565 picture in
+	# the lent vocoder code window (DMR voice paused while the screen
+	# is open, PTT locked, no TX path). Last in BATCH2. Picker sstv
+	# on in mr513-full/digital-ham/analog-aprs, off in lite/trunk;
+	# excluded from multimode/dmr-fm/Phase 2/network images
+	# (sstv_excluded). Spectrum/APRS-map-off picker builds take
+	# picker_sstv_no_spectrum_aprs for its context lines.
+	'sstv-rx.patch',
 )
 
 
@@ -1428,6 +1551,11 @@ def main():
 		print('dPMR excluded from this extra/network-on variant (#285/#287); '
 		      'the plain network-off build keeps it')
 		skip_patches = skip_patches | {'dpmr-rx-tx.patch'}
+	if sstv_excluded(args.variant, args.p25_phase2, args.bench_tx_1p25m,
+	                 args.no_dstar_tx_eq, picker_features):
+		print('SSTV excluded from this extra/network-on variant; '
+		      'the plain network-off build keeps it')
+		skip_patches = skip_patches | {'sstv-rx.patch'}
 	prepare(tree, dstar, phase2, args.p25_phase2_calibration, ap.error,
 	        skip_patches)
 	run('python3', tree / 'tools/i18n.py', '--sync', cwd=tree)

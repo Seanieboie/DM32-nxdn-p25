@@ -1,0 +1,2043 @@
+diff --git a/Makefile b/Makefile
+index c54bff5..b703191 100644
+--- a/Makefile
++++ b/Makefile
+@@ -118,6 +118,11 @@ endif
+ ifeq ($(CONFIG_MDC1200),y)
+ CORE_DIRS += core/mdc
+ endif
++# SSTV receive (Tools > SSTV, receive/display only): decoder core only;
++# the screen/radio wiring is patch-level with the monitor-scan tools
++ifeq ($(CONFIG_MONITOR_SCAN),y)
++CORE_DIRS += core/sstv
++endif
+ ifeq ($(CONFIG_YSF),y)
+ CORE_DIRS += core/ysf
+ endif
+diff --git a/core/radio/radio.h b/core/radio/radio.h
+index 83df401..4cf8ab6 100644
+--- a/core/radio/radio.h
++++ b/core/radio/radio.h
+@@ -460,6 +460,25 @@ typedef struct {
+ 
+ #include "radio/spectrum.h"
+ 
++// SSTV receive (Tools > SSTV): receive/display only on the tuned FM
++// channel. The picture (160x128 RGB565) and decoder live in the lent
++// vocoder code window, so DMR voice is paused while the screen is open
++// and no image RAM is held in SRAM. seq bumps on every published change
++// (lock, line, frame, refusal); mode is sstv_mode_t (core/sstv/sstv_rx.h).
++#define RADIO_SSTV_W 160u
++#define RADIO_SSTV_H 128u
++enum { RADIO_SSTV_OK, RADIO_SSTV_NOT_FM, RADIO_SSTV_BUSY, RADIO_SSTV_NO_AUDIO,
++       RADIO_SSTV_NO_WINDOW, RADIO_SSTV_TX };
++typedef struct {
++	bool active;
++	uint8_t refused;	// RADIO_SSTV_* when a start was refused, else OK
++	uint8_t mode;		// sstv_mode_t, 0 = waiting for VIS
++	uint8_t vis;		// raw VIS code of the last lock
++	uint16_t lines, src_h;	// source lines written / source height
++	int16_t freq_hz;	// discriminator estimate, 0 = none
++	uint32_t hz, frames, seq;
++} radio_sstv_view_t;
++
+ enum { MONITOR_DMR_NO_CONTROL, MONITOR_DMR_CONTROL, MONITOR_DMR_TSCC };
+ enum { RADIO_MONITOR_STOP, RADIO_MONITOR_PAUSE, RADIO_MONITOR_RESUME, RADIO_MONITOR_SKIP };
+ typedef struct {
+@@ -510,6 +529,7 @@ typedef struct {
+ 	bool talkaround;	// transmit on the RX frequency for this conventional channel or VFO
+ #if CONFIG_MONITOR_SCAN
+ 	radio_monitor_view_t monitor_scan;
++	radio_sstv_view_t sstv;
+ 	radio_spectrum_view_t spectrum;
+ 
+ #endif
+@@ -733,6 +753,13 @@ bool radio_req_monitor_scan_start(uint32_t lo_hz, uint32_t hi_hz, uint32_t step_
+ // Ordered, bounded list; a nonzero mask restricts protocol probes. Receive-only.
+ bool radio_req_monitor_scan_list(const uint32_t *hz, uint8_t count, uint16_t mask);
+ void radio_req_monitor_scan(uint8_t cmd);
++// SSTV receive: arg 0 starts on the tuned FM channel (PTT locked while
++// active), 1 clears/restarts the decoder, < 0 stops and gives the codec
++// window back. No transmit path exists.
++void radio_req_sstv(int32_t arg);
++// The 160x128 RGB565 picture in the lent codec window while SSTV is
++// active, else NULL. Valid only until the stop request is handled.
++const uint16_t *radio_sstv_image(void);
+ // Spectrum sweep: arg 0..SPECTRUM_SPANS-1 starts (centre = tuned RX) or
+ // changes span; arg < 0 stops and restores the channel it took over.
+ void radio_req_spectrum(int32_t arg);
+diff --git a/core/radio/radio_sm.c b/core/radio/radio_sm.c
+index 6ee4dc4..1223a3c 100644
+--- a/core/radio/radio_sm.c
++++ b/core/radio/radio_sm.c
+@@ -1931,6 +1931,10 @@ static bool bcl_busy(const radio_sm_t *sm)
+ // The test TX limit applies to all RF keying, including manual FM PTT.
+ static bool key_rf(const radio_sm_t *sm, uint32_t hz, radio_bw_t bw, uint8_t power, const subtone_t *tone)
+ {
++#if CONFIG_MONITOR_SCAN
++	if (sm->sstv_active)
++		return false;	// SSTV screen open: PTT locked, receive only
++#endif
+ #if CONFIG_MONITOR_SCAN
+ 	if (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)
+ 		return false;
+@@ -2036,6 +2040,10 @@ static dmrPrivacyKey_t dmr_privacy_pick(const radio_sm_t *sm)
+ 
+ static uint8_t tx_check(const radio_sm_t *sm)
+ {
++#if CONFIG_MONITOR_SCAN
++	if (sm->sstv_active)
++		return TXDENY_INHIBIT;	// SSTV screen open: PTT locked
++#endif
+ #if CONFIG_MONITOR_SCAN
+ 	if (mc_session_tx_blocked(&sm->monitor_session) || sm->spectrum_active)
+ 		return TXDENY_INHIBIT;
+@@ -7349,6 +7357,10 @@ static bool mdc_rx_wanted(const radio_sm_t *sm)
+ #endif
+ 	const channel_t *ch = &sm->view.ch;
+ 	const hal_afsk_t *h = board.afsk;
++#if CONFIG_MONITOR_SCAN
++	if (sm->sstv_active)
++		return false;	// SSTV has the audio tap
++#endif
+ 	if (ch->mode != RADIO_MODE_FM || ch->ani_type != CODEPLUG_ANI_MDC1200 || !(ch->ani_opts & CODEPLUG_ANI_DECODE) ||
+ 	    sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED || sm->ptt || sm->hotspot || sm->view.am ||
+ 	    sm->view.bcast || sm->aprs_phase != APRS_RF_OFF || h == NULL || h->rx_start == NULL || h->rx_read == NULL ||
+@@ -11436,6 +11448,233 @@ static void monitor_tick(radio_sm_t *sm, uint32_t now_ms)
+ }
+ #endif
+ 
++#if CONFIG_MONITOR_SCAN
++// --- SSTV receive (Tools > SSTV): receive/display only ---
++// The CW-receive pattern: the board's FM audio tap (hal_afsk_t rx,
++// 8 kHz) on the tuned FM channel feeds the decoder; nothing retunes,
++// so Back restores nothing because nothing was taken over -- channel,
++// mode and speaker are exactly as they were. The decoder and the
++// 160x128 RGB565 picture live in the vocoder code window lent for the
++// session (hal_vocoder_t.lend_window, the M17 pattern), so SRAM holds
++// no image and no decoder state; while the window is lent the codec
++// is out and DMR voice is paused (silence) until the screen closes.
++// PTT is locked: requests other than stop/clear, power, standby,
++// settings and volume/beep are discarded while active, and key_rf /
++// tx_check refuse as a second line. There is no SSTV transmit path.
++#define SSTV_AUDIO_BLOCK 80u	// 10 ms at 8 kHz, the CW block size
++#define SSTV_AUDIO_STALL_MS 160u
++#define SSTV_DEC_BYTES ((sizeof(sstv_rx_t) + 7u) & ~(size_t)7u)
++#define SSTV_WINDOW_BYTES (SSTV_DEC_BYTES + RADIO_SSTV_W * RADIO_SSTV_H * 2u)
++
++static const uint16_t *sstv_image_pub;	// for radio_sstv_image(), radio task writes
++
++const uint16_t *radio_sstv_image(void)
++{
++	return sstv_image_pub;
++}
++
++static void sstv_publish(radio_sm_t *sm)
++{
++	radio_sstv_view_t *v = &sm->view.sstv;
++	v->active = sm->sstv_active;
++	v->hz = sm->sstv_hz;
++	if (sm->sstv_dec != NULL) {
++		// Latch mode/lines: the decoder resets them at frame end,
++		// but the finished picture stays on screen with its name.
++		if (sm->sstv_dec->mode != SSTV_MODE_NONE) {
++			v->mode = (uint8_t)sm->sstv_dec->mode;
++			v->vis = sm->sstv_dec->vis_code;
++			v->lines = sm->sstv_dec->lines_done;
++			v->src_h = sm->sstv_dec->src_h;
++		}
++		v->freq_hz = sm->sstv_dec->freq_hz;
++		v->frames = sm->sstv_dec->frames_done;
++	}
++	v->seq++;
++	changed(sm);
++}
++
++static void sstv_stop(radio_sm_t *sm)
++{
++	if (!sm->sstv_active && sm->sstv_window == NULL)
++		return;
++	if (sm->sstv_capture && board.afsk != NULL && board.afsk->rx_stop != NULL)
++		board.afsk->rx_stop();
++	sm->sstv_capture = false;
++	sm->sstv_active = false;
++	sstv_image_pub = NULL;	// UI must not read the window past here
++	sm->sstv_dec = NULL;
++	sm->sstv_image = NULL;
++	if (sm->sstv_window != NULL && board.vocoder != NULL &&
++	    board.vocoder->reclaim_window != NULL)
++		board.vocoder->reclaim_window();	// codec code copied back
++	sm->sstv_window = NULL;
++	sstv_publish(sm);
++}
++
++static uint8_t sstv_refusal(const radio_sm_t *sm)
++{
++	const channel_t *ch = &sm->view.ch;
++	if (sm->monitor_session.owns_rx || sm->standby || sm->hotspot ||
++	    sm->power_off_req || BENCH_HELD(sm))
++		return RADIO_SSTV_BUSY;
++	if (sm->ptt || sm->view.state == RS_TX || sm->view.state == RS_TX_DENIED)
++		return RADIO_SSTV_TX;
++	if (ch->mode != RADIO_MODE_FM || sm->view.am || sm->view.bcast ||
++	    (ch->bw != RADIO_BW_12K5 && ch->bw != RADIO_BW_25K))
++		return RADIO_SSTV_NOT_FM;
++#if CONFIG_SCAN
++	if (scan_on(&sm->scan))
++		return RADIO_SSTV_BUSY;	// the receiver hops: no picture would be whole
++#endif
++	if (dual_running(sm))
++		return RADIO_SSTV_BUSY;
++#if CONFIG_CW
++	if (sm->view.cw.active || sm->view.cw.preview || sm->view.cw.key_armed ||
++	    sm->view.cw.rf_tx)
++		return RADIO_SSTV_BUSY;
++#endif
++#if CONFIG_APRS_AFSK
++	if (sm->aprs_phase != APRS_RF_OFF)
++		return RADIO_SSTV_BUSY;
++#endif
++	if (voice_streaming())
++		return RADIO_SSTV_BUSY;
++	const hal_afsk_t *h = board.afsk;
++	if (h == NULL || h->rx_start == NULL || h->rx_read == NULL ||
++	    h->rx_stop == NULL || h->rx_rate_hz != SSTV_RX_RATE_HZ)
++		return RADIO_SSTV_NO_AUDIO;
++	if (board.vocoder == NULL || board.vocoder->lend_window == NULL ||
++	    board.vocoder->reclaim_window == NULL)
++		return RADIO_SSTV_NO_WINDOW;
++	return RADIO_SSTV_OK;
++}
++
++static void sstv_start(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (sm->sstv_active)
++		return;
++	uint8_t why = sstv_refusal(sm);
++	sm->view.sstv.refused = why;
++	if (why != RADIO_SSTV_OK) {
++		sstv_publish(sm);
++		return;
++	}
++#if CONFIG_APRS_RX
++	aprs_rx_stop();	// APRS gives up the audio tap (cw pattern)
++#endif
++#if RADIO_MDC_RX
++	mdc_rx_stop(sm);
++#endif
++	dmr_end(sm);	// DMR stack stopped before the window is lent (M17 rule)
++	activity(sm, now_ms);
++#if CONFIG_BATTERY_SAVE
++	if (sm->save_asleep && board.radio->rx_sleep != NULL)
++		board.radio->rx_sleep(false);
++	sm->save_on = sm->save_asleep = sm->view.rx_sleeping = false;
++#endif
++	size_t len = 0;
++	void *win = board.vocoder->lend_window(&len);
++	if (win == NULL || ((uintptr_t)win & 7u) != 0 || len < SSTV_WINDOW_BYTES) {
++		if (win != NULL)
++			board.vocoder->reclaim_window();
++		sm->view.sstv.refused = RADIO_SSTV_NO_WINDOW;
++		sstv_publish(sm);
++		return;
++	}
++	sm->sstv_window = win;
++	sm->sstv_dec = (sstv_rx_t *)win;
++	sm->sstv_image = (uint16_t *)((uint8_t *)win + SSTV_DEC_BYTES);
++	memset(sm->sstv_image, 0, RADIO_SSTV_W * RADIO_SSTV_H * 2u);
++	sstv_rx_init(sm->sstv_dec, sm->sstv_image, RADIO_SSTV_W, RADIO_SSTV_H,
++		     RADIO_SSTV_W, NULL, NULL);
++	if (!board.afsk->rx_start()) {
++		sm->view.sstv.refused = RADIO_SSTV_NO_AUDIO;
++		sstv_stop(sm);	// gives the window back, publishes inactive
++		return;
++	}
++	sm->view.sstv.mode = 0;
++	sm->view.sstv.lines = sm->view.sstv.src_h = 0;
++	sm->view.sstv.frames = 0;
++	sm->sstv_capture = true;
++	sm->sstv_active = true;
++	sm->sstv_hz = sm->view.ch.rx_hz;
++	sm->sstv_sample_last_ms = now_ms;
++	sstv_image_pub = sm->sstv_image;
++	sstv_publish(sm);
++}
++
++static void sstv_command(radio_sm_t *sm, int32_t arg, uint32_t now_ms)
++{
++	if (arg < 0)
++		sstv_stop(sm);
++	else if (arg == 1) {	// clear: blank picture, back to VIS hunt
++		if (sm->sstv_active && sm->sstv_dec != NULL) {
++			memset(sm->sstv_image, 0, RADIO_SSTV_W * RADIO_SSTV_H * 2u);
++			sm->view.sstv.mode = 0;
++			sm->view.sstv.lines = sm->view.sstv.src_h = 0;
++			sstv_rx_reset(sm->sstv_dec);
++			sstv_publish(sm);
++		}
++	} else
++		sstv_start(sm, now_ms);
++}
++
++// Every tick while active (10 ms): drain the audio tap into the decoder,
++// bounded like CW receive. A stall or discontinuity resets to VIS hunt
++// rather than decoding across a gap.
++static void sstv_tick(radio_sm_t *sm, uint32_t now_ms)
++{
++	if (!sm->sstv_active)
++		return;
++	if (sm->standby || sm->hotspot || sm->power_off_req ||
++	    sm->sstv_hz != sm->view.ch.rx_hz || sm->view.ch.mode != RADIO_MODE_FM) {
++		sstv_stop(sm);
++		return;
++	}
++	const hal_afsk_t *h = board.afsk;
++	bool stalled = now_ms - sm->sstv_sample_last_ms > SSTV_AUDIO_STALL_MS;
++	if (stalled || (h->rx_discontinuity != NULL && h->rx_discontinuity())) {
++		sstv_rx_reset(sm->sstv_dec);
++		sm->sstv_sample_last_ms = now_ms;
++		if (stalled) {
++			h->rx_stop();
++			sm->sstv_capture = h->rx_start();
++			if (!sm->sstv_capture) {
++				sm->view.sstv.refused = RADIO_SSTV_NO_AUDIO;
++				sstv_stop(sm);
++				return;
++			}
++		}
++		sstv_publish(sm);
++	}
++	int16_t samples[SSTV_AUDIO_BLOCK];
++	unsigned events = 0;
++	for (unsigned budget = 1024; budget != 0;) {
++		uint16_t max = budget < SSTV_AUDIO_BLOCK ? (uint16_t)budget : SSTV_AUDIO_BLOCK;
++		uint16_t n = h->rx_read(samples, max);
++		if (h->rx_discontinuity != NULL && h->rx_discontinuity()) {
++			sstv_rx_reset(sm->sstv_dec);
++			sm->sstv_sample_last_ms = now_ms;
++			sstv_publish(sm);
++			return;
++		}
++		if (n == 0)
++			break;
++		if (n > max) {
++			sm->view.sstv.refused = RADIO_SSTV_NO_AUDIO;
++			sstv_stop(sm);
++			return;
++		}
++		budget -= n;
++		sm->sstv_sample_last_ms = now_ms;
++		events |= sstv_rx_feed(sm->sstv_dec, samples, n);
++	}
++	if (events != 0)
++		sstv_publish(sm);	// lock / line / frame / reject: redraw
++}
++#endif
++
+ #if CONFIG_CW
+ #define CW_ENVELOPE_DBM (-105)
+ #define CW_AUDIO_STALL_MS 160u
+@@ -11461,7 +11700,7 @@ static void cw_receive_reset(radio_sm_t *sm)
+ static bool cw_tool_available(const radio_sm_t *sm)
+ {
+ #if CONFIG_MONITOR_SCAN
+-	if (sm->monitor_session.owns_rx)
++	if (sm->monitor_session.owns_rx || sm->sstv_active)
+ 		return false;
+ #endif
+ 	if (sm->standby || sm->hotspot || BENCH_HELD(sm) || sm->ptt || sm->view.scan ||
+@@ -11922,6 +12161,21 @@ static void cw_tool_tick(radio_sm_t *sm, uint32_t now_ms)
+ void radio_sm_request(radio_sm_t *sm, const radio_req_t *req, uint32_t now_ms)
+ {
+ #if CONFIG_MONITOR_SCAN
++	if (req->type == RREQ_SSTV) {
++		sstv_command(sm, req->arg, now_ms);
++		return;
++	}
++	if (sm->sstv_active && ((req->type == RREQ_POWER_OFF && req->arg == 0) ||
++	    (req->type == RREQ_STANDBY && req->arg != 0)))
++		sstv_stop(sm);	// codec window back before the radio sleeps/off
++	if (sm->sstv_active && req->type != RREQ_POWER_OFF && req->type != RREQ_STANDBY &&
++	    req->type != RREQ_SETTINGS && req->type != RREQ_VOLUME &&
++	    req->type != RREQ_VOLUME_OVERRIDE && req->type != RREQ_VOLUME_HOLD &&
++	    req->type != RREQ_BEEP && req->type != RREQ_VIBRATE) {
++		if (req->type == RREQ_PTT && req->arg != 0)
++			changed(sm);	// PTT locked: screen shows TX locked, nothing keys
++		return;	// discard retunes and every TX producer while SSTV owns the tap
++	}
+ 	if (req->type == RREQ_MONITOR_SCAN) {
+ 		monitor_command(sm, req->arg, now_ms);
+ 		return;
+@@ -12980,6 +13234,10 @@ static void battery_poll(radio_sm_t *sm, uint32_t now_ms)
+ #if CONFIG_BATTERY_SAVE
+ static bool save_allowed(const radio_sm_t *sm, uint32_t now_ms)
+ {
++#if CONFIG_MONITOR_SCAN
++	if (sm->sstv_active)
++		return false;	// a sleeping receiver misses picture lines
++#endif
+ #if CONFIG_CW
+ 	if (cw_tool_in_use(sm))
+ 		return false;
+@@ -13076,6 +13334,10 @@ static uint8_t close_polls(void)
+ #if CONFIG_VOX
+ static bool vox_enabled(const radio_sm_t *sm)
+ {
++#if CONFIG_MONITOR_SCAN
++	if (sm->sstv_active)
++		return false;	// PTT locked while the SSTV screen is open
++#endif
+ #if CONFIG_CW
+ 	if (cw_tool_in_use(sm) || sm->cw_audio_guard)
+ 		return false;
+@@ -13233,6 +13495,9 @@ void radio_sm_poll(radio_sm_t *sm, uint32_t now_ms)
+ #if CONFIG_APRS
+ #if CONFIG_CW
+ 	if (!cw_tool_in_use(sm) && !sm->cw_audio_guard)
++#endif
++#if CONFIG_MONITOR_SCAN
++	if (!sm->sstv_active)
+ #endif
+ 		aprs_poll(sm, now_ms);	// before battery saving: beacons are due while the receiver sleeps too
+ #endif
+@@ -13626,6 +13891,9 @@ void radio_sm_tick(radio_sm_t *sm, uint32_t now_ms)
+ #if CONFIG_CW
+ 	cw_tool_tick(sm, now_ms);
+ #endif
++#if CONFIG_MONITOR_SCAN
++	sstv_tick(sm, now_ms);
++#endif
+ #if CONFIG_DMR
+ 	if (sm->dmr_running) {
+ 		dmr_call_poll(now_ms);
+diff --git a/core/radio/radio_sm.h b/core/radio/radio_sm.h
+index 81d23d2..7e78a6f 100644
+--- a/core/radio/radio_sm.h
++++ b/core/radio/radio_sm.h
+@@ -10,6 +10,7 @@
+ #include <stdbool.h>
+ #include "radio/radio.h"
+ #if CONFIG_MONITOR_SCAN
++#include "sstv/sstv_rx.h"
+ #include "radio/monitor_session.h"
+ #include "radio/auto_channels.h"
+ #if CONFIG_CW
+@@ -229,6 +230,7 @@ typedef enum {
+ #if CONFIG_MONITOR_SCAN
+ 	RREQ_MONITOR_SCAN_START,	// radio task copies the queued configuration
+ 	RREQ_MONITOR_SCAN,	// arg: RADIO_MONITOR_*
++	RREQ_SSTV,		// arg: 0 start, 1 clear/restart, < 0 stop
+ 	RREQ_SPECTRUM,		// arg: span index to start/change, < 0 stop/restore
+ 
+ #endif
+@@ -333,6 +335,13 @@ typedef struct {
+ 	radio_view_t view;
+ #if CONFIG_MONITOR_SCAN
+ 	struct mc_session monitor_session;
++	// SSTV receive session: decoder + image in the lent codec window
++	// (sstv_dec/sstv_image point into it, NULL when not lent)
++	bool sstv_active, sstv_capture;
++	uint32_t sstv_hz, sstv_sample_last_ms;
++	void *sstv_window;
++	struct sstv_rx *sstv_dec;
++	uint16_t *sstv_image;
+ 	channel_t monitor_saved_ch;
+ 	uint32_t monitor_probe_ms, monitor_clock;
+ 	uint32_t monitor_hold_clear_ms;
+diff --git a/core/radio/radio_task.c b/core/radio/radio_task.c
+index 13ff805..c6208ff 100644
+--- a/core/radio/radio_task.c
++++ b/core/radio/radio_task.c
+@@ -898,6 +898,7 @@ bool radio_req_monitor_scan_list(const uint32_t *hz, uint8_t count, uint16_t mas
+ 	return sent;
+ }
+ void radio_req_monitor_scan(uint8_t cmd) { post(RREQ_MONITOR_SCAN, cmd, pdMS_TO_TICKS(50)); }
++void radio_req_sstv(int32_t arg) { post(RREQ_SSTV, arg, pdMS_TO_TICKS(50)); }
+ void radio_req_spectrum(int32_t arg) { post(RREQ_SPECTRUM, arg, pdMS_TO_TICKS(50)); }
+ 
+ #endif
+diff --git a/core/sstv/sstv_rx.c b/core/sstv/sstv_rx.c
+new file mode 100644
+index 0000000..683025f
+--- /dev/null
++++ b/core/sstv/sstv_rx.c
+@@ -0,0 +1,708 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Copyright (c) 2026 Sean Norris (changes) */
++/* SSTV receive decoder core. See sstv_rx.h. Receive only: no transmit
++ * path, no tuning, no RF state.
++ *
++ * Signal chain, per sample at 8 kHz:
++ *  - a quadrature discriminator centred on 1900 Hz (the middle of the
++ *    1500..2300 Hz picture band) estimates instantaneous frequency:
++ *    mix down, one-pole low-pass I/Q, then
++ *    f = 1900 + (Fs/2pi) * (I*dQ - Q*dI) / (I^2 + Q^2);
++ *  - a 4-tone block Goertzel bank (1100/1200/1300/1900 Hz, 5 ms blocks)
++ *    independently confirms the VIS leader/start tones, so a grey patch
++ *    of picture (~1900 Hz) alone can never fake a lock: the full
++ *    leader/break/leader/start sequence, even parity and a known VIS
++ *    code must all agree.
++ * Line timing is sample-counted from the VIS start-bit edge (segment
++ * lengths kept in 1/256 sample so Martin 1's 446.446 ms line does not
++ * drift), re-anchored each line to the detected sync tone when it lands
++ * within +/-3 ms of where it is expected; otherwise free-running.
++ *
++ * Mode timing (standard SSTV tables, microseconds):
++ *  Martin 1/2: sync 4862, porch 572, G, porch, B, porch, R, porch;
++ *              scan 146432 (M1) / 73216 (M2) per channel, 256 lines
++ *              (446446 / 226798 us per line).
++ *  Scottie 1/2: porch 1500, R, porch, G, porch, B, sync 9000 (sync at
++ *              the END of the line); scan 138240 (S1) / 88064 (S2).
++ *  Robot 36: sync 9000, porch 3000, Y 88000, separator 4500 (1500 Hz
++ *              even line / 2300 Hz odd), porch 1500, chroma 44000
++ *              (B-Y on even lines, R-Y on odd); 240 lines, 150 ms/line.
++ *              A line pair is emitted once both chroma halves are in.
++ */
++#include "sstv_rx.h"
++
++#include <string.h>
++
++/* ---------------- mode tables ---------------- */
++
++enum { SEG_SYNC, SEG_PORCH, SEG_SCAN };
++/* Channel buffer indices */
++enum { CH_R = 0, CH_G = 1, CH_B = 2, CH_Y_EVEN = 0, CH_Y_ODD = 1,
++       CH_BY = 2, CH_RY = 3 };
++
++typedef struct {
++	uint8_t kind;
++	uint8_t chan;		/* for SEG_SCAN; 0xFF = Robot chroma by parity */
++	uint32_t us;
++} seg_t;
++
++typedef struct {
++	uint8_t vis;
++	uint16_t height;
++	uint8_t nseg;
++	seg_t seg[8];
++} mode_def_t;
++
++static const mode_def_t mode_defs[] = {
++	[SSTV_MODE_MARTIN1] = { 44, 256, 8, {
++		{ SEG_SYNC, 0, 4862 }, { SEG_PORCH, 0, 572 },
++		{ SEG_SCAN, CH_G, 146432 }, { SEG_PORCH, 0, 572 },
++		{ SEG_SCAN, CH_B, 146432 }, { SEG_PORCH, 0, 572 },
++		{ SEG_SCAN, CH_R, 146432 }, { SEG_PORCH, 0, 572 } } },
++	[SSTV_MODE_MARTIN2] = { 40, 256, 8, {
++		{ SEG_SYNC, 0, 4862 }, { SEG_PORCH, 0, 572 },
++		{ SEG_SCAN, CH_G, 73216 }, { SEG_PORCH, 0, 572 },
++		{ SEG_SCAN, CH_B, 73216 }, { SEG_PORCH, 0, 572 },
++		{ SEG_SCAN, CH_R, 73216 }, { SEG_PORCH, 0, 572 } } },
++	[SSTV_MODE_SCOTTIE1] = { 60, 256, 7, {
++		{ SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, CH_R, 138240 }, { SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, CH_G, 138240 }, { SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, CH_B, 138240 }, { SEG_SYNC, 0, 9000 } } },
++	[SSTV_MODE_SCOTTIE2] = { 56, 256, 7, {
++		{ SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, CH_R, 88064 }, { SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, CH_G, 88064 }, { SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, CH_B, 88064 }, { SEG_SYNC, 0, 9000 } } },
++	[SSTV_MODE_ROBOT36] = { 8, 240, 6, {
++		{ SEG_SYNC, 0, 9000 }, { SEG_PORCH, 0, 3000 },
++		{ SEG_SCAN, 0xFE, 88000 },	/* Y, buffer by line parity */
++		{ SEG_PORCH, 0, 4500 },		/* separator */
++		{ SEG_PORCH, 0, 1500 },
++		{ SEG_SCAN, 0xFF, 44000 } } },	/* B-Y even / R-Y odd */
++};
++
++static const mode_def_t *def_of(sstv_mode_t mode)
++{
++	if (mode <= SSTV_MODE_NONE || mode > SSTV_MODE_ROBOT36)
++		return NULL;
++	return &mode_defs[mode];
++}
++
++sstv_mode_t sstv_mode_from_vis(uint8_t vis_code)
++{
++	for (int m = SSTV_MODE_MARTIN1; m <= SSTV_MODE_ROBOT36; m++)
++		if (mode_defs[m].vis == vis_code)
++			return (sstv_mode_t)m;
++	return SSTV_MODE_NONE;
++}
++
++uint8_t sstv_vis_from_mode(sstv_mode_t mode)
++{
++	const mode_def_t *d = def_of(mode);
++	return d ? d->vis : 0;
++}
++
++uint16_t sstv_src_height(sstv_mode_t mode)
++{
++	const mode_def_t *d = def_of(mode);
++	return d ? d->height : 0;
++}
++
++const char *sstv_mode_name(sstv_mode_t mode)
++{
++	switch (mode) {
++	case SSTV_MODE_MARTIN1:  return "Martin 1";
++	case SSTV_MODE_MARTIN2:  return "Martin 2";
++	case SSTV_MODE_SCOTTIE1: return "Scottie 1";
++	case SSTV_MODE_SCOTTIE2: return "Scottie 2";
++	case SSTV_MODE_ROBOT36:  return "Robot 36";
++	default:                 return "SSTV";
++	}
++}
++
++uint8_t sstv_freq_to_value(int32_t freq_hz)
++{
++	if (freq_hz <= SSTV_FREQ_BLACK)
++		return 0;
++	if (freq_hz >= SSTV_FREQ_WHITE)
++		return 255;
++	return (uint8_t)(((freq_hz - SSTV_FREQ_BLACK) * 255) /
++			 (SSTV_FREQ_WHITE - SSTV_FREQ_BLACK));
++}
++
++uint16_t sstv_rgb565(uint8_t r, uint8_t g, uint8_t b)
++{
++	return (uint16_t)(((uint16_t)(r & 0xF8u) << 8) |
++			  ((uint16_t)(g & 0xFCu) << 3) | (b >> 3));
++}
++
++/* Segment length in 1/256 sample at 8 kHz: us * 8000/1e6 * 256 = us*2.048 */
++static uint32_t seg_len_q8(uint32_t us)
++{
++	return (uint32_t)(((uint64_t)us * 2048u + 500u) / 1000u);
++}
++
++static uint32_t line_len_q8(const mode_def_t *d)
++{
++	uint32_t total = 0;
++	for (int i = 0; i < d->nseg; i++)
++		total += seg_len_q8(d->seg[i].us);
++	return total;
++}
++
++/* ---------------- Goertzel bank ---------------- */
++
++/* 2*cos(2*pi*f/8000) in Q14 for 1100, 1200, 1300, 1900 Hz */
++static const int32_t gz_coeff[4] = { 21281, 19261, 17121, 2571 };
++static const uint16_t gz_freq[4] = { 1100, 1200, 1300, 1900 };
++#define GZ_BLOCK 40u	/* 5 ms */
++
++static uint32_t gz_power_of(int32_t s1, int32_t s2, int32_t coeff)
++{
++	int64_t p = (int64_t)s1 * s1 + (int64_t)s2 * s2 -
++		    ((int64_t)coeff * s1 * s2 >> 14);
++	if (p < 0)
++		p = 0;
++	p >>= 8;
++	return p > 0xFFFFFFFFLL ? 0xFFFFFFFFu : (uint32_t)p;
++}
++
++uint32_t sstv_goertzel_power(const int16_t *samples, size_t n, uint16_t freq_hz)
++{
++	int idx = -1;
++	for (int i = 0; i < 4; i++)
++		if (gz_freq[i] == freq_hz)
++			idx = i;
++	if (idx < 0)
++		return 0;
++	int32_t s1 = 0, s2 = 0;
++	for (size_t i = 0; i < n; i++) {
++		int32_t s = (int32_t)samples[i] +
++			    (int32_t)(((int64_t)gz_coeff[idx] * s1) >> 14) - s2;
++		s2 = s1;
++		s1 = s;
++	}
++	return gz_power_of(s1, s2, gz_coeff[idx]);
++}
++
++static void gz_feed(sstv_rx_t *dec, int16_t x)
++{
++	for (int i = 0; i < 4; i++) {
++		int32_t s = (int32_t)x +
++			    (int32_t)(((int64_t)gz_coeff[i] * dec->gz_s1[i]) >> 14) -
++			    dec->gz_s2[i];
++		dec->gz_s2[i] = dec->gz_s1[i];
++		dec->gz_s1[i] = s;
++	}
++	if (++dec->gz_pos < GZ_BLOCK)
++		return;
++	dec->gz_pos = 0;
++	uint32_t best = 0;
++	uint8_t best_i = 0xFF;
++	for (int i = 0; i < 4; i++) {
++		dec->gz_power[i] = gz_power_of(dec->gz_s1[i], dec->gz_s2[i],
++					       gz_coeff[i]);
++		dec->gz_s1[i] = dec->gz_s2[i] = 0;
++		if (dec->gz_power[i] > best) {
++			best = dec->gz_power[i];
++			best_i = (uint8_t)i;
++		}
++	}
++	/* Dominant only if it clearly beats the runner-up and is not silence.
++	 * A 40-sample block of amplitude A gives power ~ (A*20)^2 >> 8. */
++	uint32_t second = 0;
++	for (int i = 0; i < 4; i++)
++		if (i != best_i && dec->gz_power[i] > second)
++			second = dec->gz_power[i];
++	dec->gz_dominant = (best_i != 0xFF && best > 40000u &&
++			    best > second * 2u) ? best_i : 0xFF;
++}
++
++/* ---------------- frequency discriminator ---------------- */
++
++/* sin(2*pi*i/128) in Q15 */
++static const int16_t sin128[128] = {
++	0, 1608, 3212, 4808, 6393, 7962, 9512, 11039, 12539, 14010, 15446,
++	16846, 18204, 19519, 20787, 22005, 23170, 24279, 25329, 26319, 27245,
++	28105, 28898, 29621, 30273, 30852, 31356, 31785, 32137, 32412, 32609,
++	32728, 32767, 32728, 32609, 32412, 32137, 31785, 31356, 30852, 30273,
++	29621, 28898, 28105, 27245, 26319, 25329, 24279, 23170, 22005, 20787,
++	19519, 18204, 16846, 15446, 14010, 12539, 11039, 9512, 7962, 6393,
++	4808, 3212, 1608, 0, -1608, -3212, -4808, -6393, -7962, -9512, -11039,
++	-12539, -14010, -15446, -16846, -18204, -19519, -20787, -22005,
++	-23170, -24279, -25329, -26319, -27245, -28105, -28898, -29621,
++	-30273, -30852, -31356, -31785, -32137, -32412, -32609, -32728,
++	-32767, -32728, -32609, -32412, -32137, -31785, -31356, -30852,
++	-30273, -29621, -28898, -28105, -27245, -26319, -25329, -24279,
++	-23170, -22005, -20787, -19519, -18204, -16846, -15446, -14010,
++	-12539, -11039, -9512, -7962, -6393, -4808, -3212, -1608,
++};
++#define NCO_STEP_1900 1020054733u	/* 1900 * 2^32 / 8000 */
++
++static void disc_feed(sstv_rx_t *dec, int16_t x)
++{
++	uint8_t idx = (uint8_t)(dec->nco_phase >> 25);	/* top 7 bits */
++	int32_t sinv = sin128[idx];
++	int32_t cosv = sin128[(idx + 32u) & 127u];
++	dec->nco_phase += NCO_STEP_1900;
++	int32_t i_mix = ((int32_t)x * cosv) >> 15;
++	int32_t q_mix = -(((int32_t)x * sinv) >> 15);
++	/* 2-tap average: null at Fs/2 kills most of the mixer's sum-frequency
++	 * image (3000..4200 Hz) with only half a sample of extra lag, which
++	 * is what biased a plain one-pole discriminator toward centre. */
++	int32_t i_raw = (i_mix + dec->mix_i_prev) >> 1;
++	int32_t q_raw = (q_mix + dec->mix_q_prev) >> 1;
++	dec->mix_i_prev = i_mix;
++	dec->mix_q_prev = q_mix;
++	dec->disc_i_prev = dec->disc_i;
++	dec->disc_q_prev = dec->disc_q;
++	dec->disc_i += (i_raw - dec->disc_i) >> 2;
++	dec->disc_q += (q_raw - dec->disc_q) >> 2;
++	int64_t mag2 = (int64_t)dec->disc_i * dec->disc_i +
++		       (int64_t)dec->disc_q * dec->disc_q;
++	if (mag2 < 20000) {	/* roughly amplitude < 300: no signal */
++		dec->freq_valid = false;
++		dec->freq_hz = 0;
++		return;
++	}
++	int64_t cross = (int64_t)dec->disc_i * (dec->disc_q - dec->disc_q_prev) -
++			(int64_t)dec->disc_q * (dec->disc_i - dec->disc_i_prev);
++	/* cross/mag2 = sin(phase step); offset = (8000/2pi)*asin(that).
++	 * asin(s) ~= s*(1 + s^2/6 + 3*s^4/40), s in Q14; 8000/2pi = 1273.24 */
++	int64_t sq14 = (cross << 14) / mag2;
++	if (sq14 > 16384)
++		sq14 = 16384;
++	else if (sq14 < -16384)
++		sq14 = -16384;
++	int64_t s2 = (sq14 * sq14) >> 14;		/* Q14 */
++	int64_t corr = 16384 + s2 / 6 + (3 * ((s2 * s2) >> 14)) / 40;
++	int32_t freq = SSTV_FREQ_LEADER +
++		       (int32_t)((sq14 * corr * 1273) >> 28);
++	if (!dec->freq_valid)
++		dec->freq_smooth = freq;
++	else
++		dec->freq_smooth += (freq - dec->freq_smooth) >> 2;
++	dec->freq_valid = true;
++	dec->freq_hz = (int16_t)(dec->freq_smooth < -32768 ? -32768 :
++				 dec->freq_smooth > 32767 ? 32767 :
++				 dec->freq_smooth);
++}
++
++/* ---------------- VIS detection ---------------- */
++
++enum {
++	ST_IDLE, ST_LEADER1, ST_BREAK, ST_LEADER2, ST_BITS, ST_LINE
++};
++/* Tone classes for edge tracking */
++enum { CLS_NONE = 0, CLS_1200, CLS_1900 };
++
++#define MS(n) ((uint64_t)(n) * 8u)	/* milliseconds to samples at 8 kHz */
++
++static uint8_t tone_class(const sstv_rx_t *dec)
++{
++	if (!dec->freq_valid)
++		return CLS_NONE;
++	if (dec->freq_smooth >= 1000 && dec->freq_smooth <= 1400)
++		return CLS_1200;
++	if (dec->freq_smooth >= 1750 && dec->freq_smooth <= 2050)
++		return CLS_1900;
++	return CLS_NONE;
++}
++
++static void to_idle(sstv_rx_t *dec)
++{
++	dec->state = ST_IDLE;
++	dec->mode = SSTV_MODE_NONE;
++	dec->lines_done = 0;
++	dec->src_h = 0;
++}
++
++/* A stable tone edge: class became `cls` at sample `at` (backdated). */
++static unsigned vis_edge(sstv_rx_t *dec, uint8_t cls, uint64_t at)
++{
++	switch (dec->state) {
++	case ST_IDLE:
++		if (cls == CLS_1900) {
++			dec->state = ST_LEADER1;
++			dec->state_start = at;
++		}
++		break;
++	case ST_LEADER1:
++		if (cls == CLS_1200 && at - dec->state_start >= MS(80)) {
++			dec->state = ST_BREAK;
++			dec->state_start = at;
++		} else if (cls != CLS_1900) {
++			to_idle(dec);
++			if (cls == CLS_1900) {
++				dec->state = ST_LEADER1;
++				dec->state_start = at;
++			}
++		}
++		break;
++	case ST_BREAK: {
++		uint64_t dur = at - dec->state_start;
++		if (cls == CLS_1900 && dur >= MS(3) && dur <= MS(30)) {
++			dec->state = ST_LEADER2;
++			dec->state_start = at;
++			dec->leader_goertzel_ok = false;
++		} else {
++			to_idle(dec);
++		}
++		break;
++	}
++	case ST_LEADER2:
++		if (cls == CLS_1200 && at - dec->state_start >= MS(80) &&
++		    dec->leader_goertzel_ok) {
++			dec->state = ST_BITS;
++			dec->vis_start = at;
++			dec->vis_bits = 0;
++			dec->vis_value = 0;
++			dec->vis_parity = 0;
++			dec->vis_acc = 0;
++			dec->vis_acc_n = 0;
++		} else if (cls != CLS_1900) {
++			to_idle(dec);
++			if (cls == CLS_1900) {
++				dec->state = ST_LEADER1;
++				dec->state_start = at;
++			}
++		}
++		break;
++	default:
++		break;
++	}
++	return 0;
++}
++
++/* Bit sampling: start bit 30 ms, then 7 data bits (LSB first, 1100 Hz = 1,
++ * 1300 Hz = 0), even parity, stop bit; 30 ms each. Each bit is averaged
++ * over the middle 10 ms. Returns events. */
++static unsigned vis_bits_feed(sstv_rx_t *dec)
++{
++	uint64_t pos = dec->sample_pos - dec->vis_start;	/* samples into VIS */
++	/* Bit k (0..6 data, 7 parity, 8 stop) centre at 45 + 30k ms */
++	if (dec->vis_bits > 8)
++		return 0;
++	uint64_t centre = MS(45 + 30u * dec->vis_bits);
++	if (pos + MS(5) < centre)
++		return 0;
++	if (pos < centre + MS(5)) {
++		if (dec->freq_valid) {
++			dec->vis_acc += dec->freq_smooth;
++			dec->vis_acc_n++;
++		}
++		return 0;
++	}
++	/* Window closed: classify this bit */
++	unsigned ev = 0;
++	int32_t avg = dec->vis_acc_n ? dec->vis_acc / dec->vis_acc_n : 0;
++	dec->vis_acc = 0;
++	dec->vis_acc_n = 0;
++	uint8_t k = dec->vis_bits++;
++	if (k < 8) {
++		if (avg < 1000 || avg > 1400) {
++			dec->vis_rejects++;
++			to_idle(dec);
++			return SSTV_EV_VIS_REJECT;
++		}
++		int bit = avg < 1200 ? 1 : 0;	/* 1100 = 1, 1300 = 0 */
++		if (k < 7) {
++			if (bit)
++				dec->vis_value |= (uint8_t)(1u << k);
++		} else {
++			dec->vis_parity = (uint8_t)bit;
++		}
++		return 0;
++	}
++	/* Stop bit: expect ~1200 Hz, then validate parity and code */
++	int ones = 0;
++	for (int i = 0; i < 7; i++)
++		ones += (dec->vis_value >> i) & 1;
++	sstv_mode_t mode = sstv_mode_from_vis(dec->vis_value);
++	if (avg < 1050 || avg > 1350 || ((ones + dec->vis_parity) & 1) ||
++	    mode == SSTV_MODE_NONE) {
++		dec->vis_rejects++;
++		to_idle(dec);
++		return SSTV_EV_VIS_REJECT;
++	}
++	dec->mode = mode;
++	dec->vis_code = dec->vis_value;
++	dec->src_h = sstv_src_height(mode);
++	dec->line = 0;
++	dec->lines_done = 0;
++	dec->cur_seg = -1;
++	/* Martin/Robot line 0 sync runs straight on from the VIS stop
++	 * bit (also 1200 Hz): no high->low transition, so it cannot
++	 * re-anchor and line 0 free-runs from the VIS edge. Scottie's
++	 * sync is at the end of line 0, preceded by picture, so it can. */
++	dec->sync_seen_high = false;
++	dec->sync_run = 0;
++	/* First line starts at the end of the stop bit: start + 300 ms.
++	 * We are at ~290 ms, so this is still in the future. */
++	dec->line_start_q8 = (dec->vis_start + MS(300)) << 8;
++	dec->state = ST_LINE;
++	ev |= SSTV_EV_VIS_LOCKED;
++	return ev;
++}
++
++/* ---------------- line decode ---------------- */
++
++static uint8_t clamp255(int32_t v)
++{
++	return (uint8_t)(v < 0 ? 0 : v > 255 ? 255 : v);
++}
++
++static void emit_line(sstv_rx_t *dec, uint16_t src_y,
++		      const uint8_t *r, const uint8_t *g, const uint8_t *b,
++		      const uint8_t *y, const uint8_t *by, const uint8_t *ry)
++{
++	if (dec->fb && dec->fb_w && dec->fb_h && dec->src_h) {
++		uint16_t dy = (uint16_t)((uint32_t)src_y * dec->fb_h / dec->src_h);
++		uint16_t *row = dec->fb + (size_t)dy * dec->fb_stride;
++		for (uint16_t dx = 0; dx < dec->fb_w; dx++) {
++			uint16_t sx = (uint16_t)((uint32_t)dx * SSTV_SRC_WIDTH /
++						 dec->fb_w);
++			uint8_t rr, gg, bb;
++			if (y) {	/* Robot Y/B-Y/R-Y -> RGB, BT.601 */
++				int32_t yy = y[sx];
++				int32_t cb = (int32_t)by[sx] - 128;
++				int32_t cr = (int32_t)ry[sx] - 128;
++				rr = clamp255(yy + ((359 * cr) >> 8));
++				gg = clamp255(yy - ((88 * cb + 183 * cr) >> 8));
++				bb = clamp255(yy + ((454 * cb) >> 8));
++			} else {
++				rr = r[sx];
++				gg = g[sx];
++				bb = b[sx];
++			}
++			row[dx] = sstv_rgb565(rr, gg, bb);
++		}
++	}
++	dec->lines_done++;
++	if (dec->line_cb)
++		dec->line_cb(dec->line_ctx, dec, src_y);
++}
++
++static void flush_pixel(sstv_rx_t *dec)
++{
++	if (dec->pix_n && dec->cur_x < SSTV_SRC_WIDTH)
++		dec->chan[dec->cur_chan][dec->cur_x] =
++			(uint8_t)(dec->pix_acc / dec->pix_n);
++	dec->pix_acc = 0;
++	dec->pix_n = 0;
++}
++
++/* One sample while a picture is being received. Returns events. */
++static unsigned line_feed(sstv_rx_t *dec)
++{
++	const mode_def_t *d = def_of(dec->mode);
++	if (!d) {
++		to_idle(dec);
++		return 0;
++	}
++	uint64_t pos_q8 = dec->sample_pos << 8;
++	if (pos_q8 < dec->line_start_q8)
++		return 0;	/* between VIS stop bit and first line */
++	uint32_t in_line = (uint32_t)(pos_q8 - dec->line_start_q8);
++	uint32_t total = line_len_q8(d);
++	unsigned ev = 0;
++
++	/* Emit on the last sample of the line (within half a sample of
++	 * the end) so a picture completes even if audio stops there. */
++	if (in_line + 128u >= total) {
++		/* Line finished: emit, advance (fractional start, no drift) */
++		flush_pixel(dec);
++		if (dec->mode == SSTV_MODE_ROBOT36) {
++			if (dec->line & 1u) {	/* odd line: pair complete */
++				emit_line(dec, dec->line - 1, NULL, NULL, NULL,
++					  dec->chan[CH_Y_EVEN], dec->chan[CH_BY],
++					  dec->chan[CH_RY]);
++				emit_line(dec, dec->line, NULL, NULL, NULL,
++					  dec->chan[CH_Y_ODD], dec->chan[CH_BY],
++					  dec->chan[CH_RY]);
++				ev |= SSTV_EV_LINE;
++			}
++		} else {
++			emit_line(dec, dec->line, dec->chan[CH_R],
++				  dec->chan[CH_G], dec->chan[CH_B],
++				  NULL, NULL, NULL);
++			ev |= SSTV_EV_LINE;
++		}
++		dec->line++;
++		dec->line_start_q8 += total;
++		dec->cur_seg = -1;
++		if (dec->line >= d->height) {
++			dec->frames_done++;
++			ev |= SSTV_EV_FRAME;
++			to_idle(dec);
++			return ev;
++		}
++		in_line = (uint32_t)(pos_q8 - dec->line_start_q8);
++	}
++
++	/* Which segment are we in? */
++	uint32_t seg_start = 0;
++	int seg = -1;
++	uint32_t seg_off = 0, seg_len = 0;
++	for (int i = 0; i < d->nseg; i++) {
++		uint32_t len = seg_len_q8(d->seg[i].us);
++		if (in_line < seg_start + len) {
++			seg = i;
++			seg_off = in_line - seg_start;
++			seg_len = len;
++			break;
++		}
++		seg_start += len;
++	}
++	if (seg < 0)
++		return ev;
++
++	if (seg != dec->cur_seg) {
++		flush_pixel(dec);
++		dec->cur_seg = (int16_t)seg;
++		dec->cur_x = 0xFFFFu;	/* force pixel restart */
++		if (d->seg[seg].kind == SEG_SCAN) {
++			uint8_t ch = d->seg[seg].chan;
++			if (ch == 0xFE)
++				ch = (dec->line & 1u) ? CH_Y_ODD : CH_Y_EVEN;
++			else if (ch == 0xFF)
++				ch = (dec->line & 1u) ? CH_RY : CH_BY;
++			dec->cur_chan = ch;
++		}
++	}
++
++	if (d->seg[seg].kind == SEG_SCAN && dec->freq_valid) {
++		uint16_t x = (uint16_t)(((uint64_t)seg_off * SSTV_SRC_WIDTH) /
++					seg_len);
++		if (x >= SSTV_SRC_WIDTH)
++			x = SSTV_SRC_WIDTH - 1;
++		if (x != dec->cur_x) {
++			flush_pixel(dec);
++			dec->cur_x = x;
++		}
++		dec->pix_acc += sstv_freq_to_value(dec->freq_smooth);
++		dec->pix_n++;
++	}
++
++	/* Sync re-anchor: a high->sync-band transition whose start lands
++	 * within +/-3 ms of the expected sync start of this line or the
++	 * next shifts line timing by the measured error. Transition (not
++	 * level) triggered: with the decoder a few samples behind the
++	 * signal, the sync tone is already playing when a line boundary
++	 * passes, and a level trigger would ratchet the timing later by
++	 * a fraction of a sample every line. The 3-sample subtraction is
++	 * the discriminator's group delay on a falling edge. */
++	if (dec->freq_valid && dec->freq_smooth > 1400) {
++		dec->sync_seen_high = true;
++		dec->sync_run = 0;
++	} else if (dec->freq_valid && dec->sync_seen_high &&
++		   dec->freq_smooth >= 1000 && dec->freq_smooth <= 1350) {
++		if (dec->sync_run == 0)
++			dec->sync_run_start = dec->sample_pos;
++		if (++dec->sync_run == 6) {
++			uint32_t sync_off = 0;
++			for (int i = 0; i < d->nseg; i++) {
++				if (d->seg[i].kind == SEG_SYNC)
++					break;
++				sync_off += seg_len_q8(d->seg[i].us);
++			}
++			int64_t detected_q8 =
++				(int64_t)(dec->sync_run_start << 8) - 3 * 256;
++			int64_t err_q8 = detected_q8 -
++				(int64_t)(dec->line_start_q8 + sync_off);
++			if (err_q8 > (int64_t)MS(3) * 256)
++				err_q8 -= (int64_t)total;	/* next line's sync */
++			if (err_q8 >= -(int64_t)MS(3) * 256 &&
++			    err_q8 <= (int64_t)MS(3) * 256)
++				dec->line_start_q8 = (uint64_t)(
++					(int64_t)dec->line_start_q8 + err_q8);
++			dec->sync_seen_high = false;
++			dec->sync_run = 0;
++		}
++	}
++	return ev;
++}
++
++/* ---------------- public entry points ---------------- */
++
++void sstv_rx_init(sstv_rx_t *dec, uint16_t *fb, uint16_t fb_w, uint16_t fb_h,
++		  uint16_t fb_stride, sstv_line_cb_t line_cb, void *line_ctx)
++{
++	memset(dec, 0, sizeof(*dec));
++	dec->fb = fb;
++	dec->fb_w = fb_w;
++	dec->fb_h = fb_h;
++	dec->fb_stride = fb_stride ? fb_stride : fb_w;
++	dec->line_cb = line_cb;
++	dec->line_ctx = line_ctx;
++	dec->gz_dominant = 0xFF;
++	dec->cur_seg = -1;
++	dec->state = ST_IDLE;
++}
++
++void sstv_rx_reset(sstv_rx_t *dec)
++{
++	uint32_t frames = dec->frames_done, rejects = dec->vis_rejects;
++	uint16_t *fb = dec->fb;
++	uint16_t w = dec->fb_w, h = dec->fb_h, stride = dec->fb_stride;
++	sstv_line_cb_t cb = dec->line_cb;
++	void *ctx = dec->line_ctx;
++	sstv_rx_init(dec, fb, w, h, stride, cb, ctx);
++	dec->frames_done = frames;
++	dec->vis_rejects = rejects;
++}
++
++unsigned sstv_rx_feed(sstv_rx_t *dec, const int16_t *samples, size_t n)
++{
++	unsigned ev = 0;
++	for (size_t i = 0; i < n; i++) {
++		int16_t x = samples[i];
++		disc_feed(dec, x);
++		/* Goertzel bank only gates VIS lock; skip it while a
++		 * picture is decoding (gz_dominant is stale then). */
++		if (dec->state <= ST_LEADER2)
++			gz_feed(dec, x);
++		if (dec->state == ST_LEADER2 && dec->gz_dominant == 3)
++			dec->leader_goertzel_ok = true;
++
++		/* Tone-run edge tracking (VIS states only; in ST_LINE the
++		 * line decoder does its own sync watch) */
++		if (dec->state != ST_LINE && dec->state != ST_BITS) {
++			uint8_t cls = tone_class(dec);
++			if (cls == dec->run_class) {
++				if (dec->run_len < 0xFFFFu)
++					dec->run_len++;
++			} else {
++				dec->run_class = cls;
++				dec->run_len = 1;
++				dec->run_start = dec->sample_pos;
++			}
++			/* 3 ms sustained = a real edge, backdated */
++			if (dec->run_len == 24 && cls != dec->stable_class) {
++				dec->stable_class = cls;
++				ev |= vis_edge(dec, cls, dec->run_start);
++			}
++			/* Timeouts: a leader/break that never completes */
++			/* A leader longer than standard (or a 1900 Hz gap
++			 * tone before it) restarts leader timing instead
++			 * of going deaf until the tone changes. */
++			if ((dec->state == ST_LEADER1 ||
++			     dec->state == ST_LEADER2) &&
++			    dec->sample_pos - dec->state_start > MS(600)) {
++				dec->state = ST_LEADER1;
++				dec->state_start = dec->sample_pos;
++			}
++			if (dec->state == ST_BREAK &&
++			    dec->sample_pos - dec->state_start > MS(40))
++				to_idle(dec);
++		}
++
++		if (dec->state == ST_BITS)
++			ev |= vis_bits_feed(dec);
++		else if (dec->state == ST_LINE)
++			ev |= line_feed(dec);
++		dec->sample_pos++;
++	}
++	return ev;
++}
+diff --git a/core/sstv/sstv_rx.h b/core/sstv/sstv_rx.h
+new file mode 100644
+index 0000000..5392d20
+--- /dev/null
++++ b/core/sstv/sstv_rx.h
+@@ -0,0 +1,135 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Copyright (c) 2026 Sean Norris (changes) */
++/* SSTV receive decoder core (Tools > SSTV): VIS detection and line decode
++ * for Martin 1/2, Scottie 1/2 and Robot 36 from 8 kHz mono int16 receive
++ * audio into a caller-owned RGB565 framebuffer. Receive/display only:
++ * nothing here transmits, tunes, or touches RF settings. Plain C, integer
++ * only, no RTOS, no board, no allocation. The caller owns the framebuffer
++ * (240x320 on the DM32, or any size: lines are nearest-neighbour scaled)
++ * and the PTT lock / screen lifecycle, like Spectrum. On the DM32 the
++ * integration lends the vocoder code window (hal_vocoder_t.lend_window)
++ * for the decoder plus a 160x128 RGB565 image: no SRAM framebuffer, and
++ * DMR voice is paused (codec out) while the SSTV screen is open. */
++#ifndef SSTV_RX_H
++#define SSTV_RX_H
++
++#include <stdbool.h>
++#include <stddef.h>
++#include <stdint.h>
++
++#define SSTV_RX_RATE_HZ   8000u
++#define SSTV_SRC_WIDTH    320u
++#define SSTV_FREQ_SYNC    1200
++#define SSTV_FREQ_BLACK   1500
++#define SSTV_FREQ_WHITE   2300
++#define SSTV_FREQ_LEADER  1900
++
++typedef enum {
++	SSTV_MODE_NONE = 0,
++	SSTV_MODE_MARTIN1,	/* VIS 44, 320x256, ~114 s */
++	SSTV_MODE_MARTIN2,	/* VIS 40, 320x256, ~58 s */
++	SSTV_MODE_SCOTTIE1,	/* VIS 60, 320x256, ~110 s */
++	SSTV_MODE_SCOTTIE2,	/* VIS 56, 320x256, ~71 s */
++	SSTV_MODE_ROBOT36,	/* VIS 8,  320x240, ~36 s */
++} sstv_mode_t;
++
++/* Events returned (ORed) by sstv_rx_feed */
++#define SSTV_EV_VIS_LOCKED 0x01u	/* mode known, picture starting */
++#define SSTV_EV_LINE       0x02u	/* at least one line written */
++#define SSTV_EV_FRAME      0x04u	/* picture complete, back to VIS hunt */
++#define SSTV_EV_VIS_REJECT 0x08u	/* VIS-shaped header failed parity/code */
++
++typedef struct sstv_rx sstv_rx_t;
++/* Called after a source line has been written to the framebuffer. */
++typedef void (*sstv_line_cb_t)(void *ctx, const sstv_rx_t *dec, uint16_t src_y);
++
++struct sstv_rx {
++	/* Caller-owned framebuffer (may be NULL: decode and count only) */
++	uint16_t *fb;
++	uint16_t fb_w, fb_h;
++	uint16_t fb_stride;		/* pixels per row, >= fb_w */
++	sstv_line_cb_t line_cb;
++	void *line_ctx;
++
++	/* Public status */
++	sstv_mode_t mode;
++	uint16_t src_h;			/* 256 or 240 once locked */
++	uint16_t lines_done;		/* source lines written this picture */
++	uint8_t vis_code;		/* raw 7-bit VIS code of last lock */
++	int16_t freq_hz;		/* smoothed discriminator estimate, 0 = no signal */
++	uint32_t frames_done;
++	uint32_t vis_rejects;
++
++	/* --- private state below --- */
++	uint8_t state;
++	uint64_t sample_pos;		/* samples fed since init/reset */
++	uint64_t state_start;		/* sample_pos at state entry (tone start) */
++	uint64_t vis_start;		/* start-bit leading edge, sample_pos */
++	uint8_t vis_bits;		/* data bits collected so far */
++	uint8_t vis_value;
++	uint8_t vis_parity;
++	int32_t vis_acc;		/* freq sum over a bit-centre window */
++	uint16_t vis_acc_n;
++	bool leader_goertzel_ok;	/* 1900 Hz Goertzel-dominant in leader 2 */
++
++	/* Tone-run tracking for VIS edges (backdated to the run start) */
++	uint8_t run_class, stable_class;
++	uint16_t run_len;
++	uint64_t run_start;
++
++	/* Quadrature frequency discriminator (1900 Hz centre) */
++	uint32_t nco_phase;
++	int32_t disc_i, disc_q, disc_i_prev, disc_q_prev;
++	int32_t mix_i_prev, mix_q_prev;
++	int32_t freq_smooth;		/* Hz, Q0; valid when freq_valid */
++	bool freq_valid;
++
++	/* Block Goertzel bank: 1100/1200/1300/1900 Hz, 40-sample blocks */
++	int32_t gz_s1[4], gz_s2[4];
++	uint8_t gz_pos;
++	uint32_t gz_power[4];		/* last finished block, scaled */
++	uint8_t gz_dominant;		/* index into the bank, 0xFF = none */
++
++	/* Line decode */
++	uint64_t line_start_q8;		/* sample_pos << 8 of current line start */
++	uint16_t line;			/* current source line */
++	int16_t cur_seg;		/* segment index in line, -1 = none */
++	uint16_t cur_x;			/* pixel being accumulated */
++	uint32_t pix_acc;
++	uint16_t pix_n;
++	uint8_t cur_chan;		/* channel buffer being filled */
++	/* Channel line buffers: Martin/Scottie R,G,B; Robot Y-even, Y-odd,
++	 * B-Y, R-Y. 4 x 320 B is the bulk of the shared-scratch budget. */
++	uint8_t chan[4][SSTV_SRC_WIDTH];
++	/* Sync re-anchor: transition into the sync band near an expected
++	 * sync start (current or next line) */
++	uint16_t sync_run;
++	uint64_t sync_run_start;
++	bool sync_seen_high;	/* freq was above the sync band since last sync */
++};
++
++/* The design budget: decoder state fits the <=2,048 B shared scratch union
++ * (framebuffer is the caller's, in display RAM). */
++_Static_assert(sizeof(sstv_rx_t) <= 2048, "sstv_rx_t exceeds shared scratch budget");
++
++/* fb may be NULL (decode/count only). stride is in pixels. */
++void sstv_rx_init(sstv_rx_t *dec, uint16_t *fb, uint16_t fb_w, uint16_t fb_h,
++		  uint16_t fb_stride, sstv_line_cb_t line_cb, void *line_ctx);
++/* Back to VIS hunt; keeps framebuffer/callback, clears mode and counters
++ * of the current picture (frames_done/vis_rejects keep counting). */
++void sstv_rx_reset(sstv_rx_t *dec);
++/* Feed receive audio. Returns SSTV_EV_* events seen in this chunk. */
++unsigned sstv_rx_feed(sstv_rx_t *dec, const int16_t *samples, size_t n);
++
++/* Pure helpers, shared with the host test */
++sstv_mode_t sstv_mode_from_vis(uint8_t vis_code);
++uint8_t sstv_vis_from_mode(sstv_mode_t mode);
++uint16_t sstv_src_height(sstv_mode_t mode);
++const char *sstv_mode_name(sstv_mode_t mode);
++uint8_t sstv_freq_to_value(int32_t freq_hz);	/* 1500..2300 Hz -> 0..255, clamped */
++uint16_t sstv_rgb565(uint8_t r, uint8_t g, uint8_t b);
++/* Goertzel power of one block at freq_hz (1100/1200/1300/1900 supported,
++ * other frequencies return 0). Exposed for the host test and diagnostics. */
++uint32_t sstv_goertzel_power(const int16_t *samples, size_t n, uint16_t freq_hz);
++
++#endif
+diff --git a/core/ui/ui_menus.c b/core/ui/ui_menus.c
+index abac433..ffd2c9f 100644
+--- a/core/ui/ui_menus.c
++++ b/core/ui/ui_menus.c
+@@ -8315,7 +8315,7 @@ static bool mixed_rx_start(void)
+ 
+ // Internal tool IDs stay independent of the shortcuts assigned to visible rows.
+ enum { T_SCAN, T_POSITION, T_HOTSPOT, T_USB_NET, T_SFR, T_ROAM, T_DIAG, T_APRS, T_BATTERY, T_ZONE_OFFER,
+-       T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW,
++       T_ZONE_SCAN, T_RX_EXT, T_VFO_SCAN_LOW, T_VFO_SCAN_HIGH, T_TONE_SCAN, T_RSSI_GRAPH, T_MONITOR_SCAN, T_CW, T_SSTV,
+        T_SATELLITE, T_NXDN_CHMAP, T_SPECTRUM, T_COUNT };
+ 
+ // Defined with the generic settings groups below; appended to Tools so every existing tool keeps its number
+@@ -8354,6 +8354,8 @@ static bool tool_shown(uint16_t i)
+ 		return false;
+ #endif
+ 	}
++	if (i == T_SSTV)
++		return CONFIG_MONITOR_SCAN;
+ 
+ 	if (i == T_SPECTRUM)
+ 
+@@ -8419,6 +8421,7 @@ static void tools_item(uint16_t row, ui_item_t *it)
+ 		TRN(TONE_SCAN_TITLE, "Tone search"), TRN(RSSI_GRAPH_TITLE, "RSSI graph"),
+ #if CONFIG_MONITOR_SCAN
+ 		[T_MONITOR_SCAN] = TRN(MSCAN_TITLE, "Frequency Scan"),
++		[T_SSTV] = TRX(SSTV_TITLE, "SSTV"),
+ #endif
+ #if CONFIG_CW
+ 		[T_CW] = TRN(MORSE_TOOL_TITLE, "Morse"),
+@@ -8564,6 +8567,7 @@ static void tools_select(uint16_t row, bool hold)
+ #endif
+ 	#if CONFIG_MONITOR_SCAN
+ 	case T_MONITOR_SCAN: ui_push(SCR_MONITOR_SCAN, 0); break;
++	case T_SSTV: ui_push(SCR_SSTV, 0); break;
+ #endif
+ #if CONFIG_CW
+ 	case T_CW: ui_push(SCR_MORSE, 0); break;
+@@ -11851,6 +11855,7 @@ const ui_scr_def_t *const ui_scr[SCR_COUNT] = {
+ #endif
+ #if CONFIG_MONITOR_SCAN
+ 	[SCR_MONITOR_SCAN] = &monitor_scan_screen,
++	[SCR_SSTV] = &ui_sstv_screen,
+ #endif
+ #if CONFIG_CW
+ 	[SCR_MORSE] = &morse_screen,
+diff --git a/core/ui/ui_nav.h b/core/ui/ui_nav.h
+index d5c9863..a5ef098 100644
+--- a/core/ui/ui_nav.h
++++ b/core/ui/ui_nav.h
+@@ -64,7 +64,7 @@ typedef enum {
+ 	SCR_RSSI_GRAPH,
+ #endif
+ #if CONFIG_MONITOR_SCAN
+-	SCR_MONITOR_SCAN,
++	SCR_MONITOR_SCAN, SCR_SSTV,
+ #endif
+ #if CONFIG_CW
+ 	SCR_MORSE,
+@@ -162,6 +162,9 @@ typedef struct {
+ 	const ui_filter_def_t *filter;			// SF_FILTER: the rows before filtering (NULL: not a filtered list)
+ } ui_scr_def_t;
+ 
++#if CONFIG_MONITOR_SCAN
++extern const ui_scr_def_t ui_sstv_screen;
++#endif
+ extern const ui_scr_def_t *const ui_scr[SCR_COUNT];
+ extern ui_state_t ui_st;
+ extern ui_target_t ui_target;		// the target of SCR_ACTIONS / SCR_COMPOSE
+diff --git a/core/ui/ui_sstv.c b/core/ui/ui_sstv.c
+new file mode 100644
+index 0000000..c7590e9
+--- /dev/null
++++ b/core/ui/ui_sstv.c
+@@ -0,0 +1,144 @@
++// SPDX-License-Identifier: GPL-3.0-or-later
++// Copyright (c) 2026 Sean Norris (changes)
++// Tools > SSTV: receive/display only. The radio core decodes the tuned
++// FM channel's audio (hal_afsk tap, CW-receive pattern) into a 160x128
++// RGB565 picture in the lent vocoder code window; this screen only
++// draws it. PTT is locked while it is open and DMR voice is paused
++// (the codec window is lent); Back stops SSTV and gives the window
++// back, channel/mode/speaker untouched. Caller/main screens unchanged.
++#include "config.h"
++#if CONFIG_MONITOR_SCAN
++#include <string.h>
++#include "ui_nav.h"
++#include "fmt.h"
++#include "sstv/sstv_rx.h"
++
++static void sstv_enter(void)
++{
++	radio_req_sstv(0);
++}
++
++static void sstv_leave(void)
++{
++	radio_req_sstv(-1);	// stop, codec window back
++}
++
++static bool sstv_key(const input_event_t *ev)
++{
++	if (ev->gesture == GESTURE_PRESS && ev->action == ACT_SELECT) {
++		radio_req_sstv(1);	// clear picture, back to VIS hunt
++		ui_dirty();
++		return true;
++	}
++	return false;
++}
++
++static const char *sstv_refused_text(uint8_t why)
++{
++	switch (why) {
++	case RADIO_SSTV_NOT_FM:
++		return TR(SSTV_WHY_FM, "Select an FM channel");
++	case RADIO_SSTV_BUSY:
++		return TR(SSTV_WHY_BUSY, "Stop scan/dual watch first");
++	case RADIO_SSTV_NO_AUDIO:
++		return TR(SSTV_WHY_AUDIO, "No FM audio tap in this build");
++	case RADIO_SSTV_NO_WINDOW:
++		return TR(SSTV_WHY_WINDOW, "No codec window to lend");
++	case RADIO_SSTV_TX:
++		return TR(SSTV_WHY_TX, "Stop transmitting first");
++	default:
++		return "";
++	}
++}
++
++// Nearest-neighbour blit of the 160x128 picture, run-length merged so a
++// redraw is hundreds of fills, not 20k. Rows not yet received stay as
++// the decoder left them (black until their line lands).
++static void sstv_blit(const uint16_t *img, int x0, int y0, int dw, int dh)
++{
++	for (int dy = 0; dy < dh; dy++) {
++		const uint16_t *row = img + (dy * (int)RADIO_SSTV_H / dh) * RADIO_SSTV_W;
++		int run_x = 0;
++		color_t run_c = row[0];
++		for (int dx = 1; dx <= dw; dx++) {
++			color_t c = dx < dw ? row[dx * (int)RADIO_SSTV_W / dw] : (color_t)~run_c;
++			if (c != run_c) {
++				gfx_fill(x0 + run_x, y0 + dy, dx - run_x, 1, run_c);
++				run_x = dx;
++				run_c = c;
++			}
++		}
++	}
++}
++
++static void sstv_draw(void)
++{
++	const radio_view_t *v = ui_view();
++	const radio_sstv_view_t *s = &v->sstv;
++	const font_t *font = ui_layout.small, *tick = ui_layout.tiny;
++	char text[48];
++	sbuf_t b;
++	gfx_clear(ui_col.bg);
++	sb_init(&b, text, sizeof text);
++	sb_freq(&b, s->active ? s->hz : v->ch.rx_hz);
++	int y = ui_draw_top(v, &ui_st, tr(TRX(SSTV_TITLE, "SSTV")), text) + 2;
++	int w = gfx_width();
++	gfx_text(tick, 2, y, "RX", ui_col.rx);
++	sb_init(&b, text, sizeof text);
++	if (!s->active && s->refused != RADIO_SSTV_OK)
++		sb_str(&b, sstv_refused_text(s->refused));
++	else if (s->mode != SSTV_MODE_NONE) {
++		sb_str(&b, sstv_mode_name((sstv_mode_t)s->mode));
++		sb_str(&b, "  ");
++		sb_u32(&b, s->lines, 1);
++		sb_chr(&b, '/');
++		sb_u32(&b, s->src_h, 1);
++	} else
++		sb_str(&b, TR(SSTV_WAITING, "Waiting for VIS"));
++	if (s->active && s->freq_hz != 0) {
++		sb_str(&b, "  ");
++		sb_i32(&b, s->freq_hz);
++		sb_str(&b, " Hz");
++	}
++	gfx_text(tick, 24, y, text, ui_col.fg);
++	y += tick->h + 4;
++	// Picture: as wide as fits, 160:128 kept, above the status card
++	int card_h = font->h + tick->h + 8;
++	int avail_h = ui_layout.hint_y - card_h - y - 4;
++	int dw = w - 8;
++	int dh = dw * (int)RADIO_SSTV_H / (int)RADIO_SSTV_W;
++	if (dh > avail_h) {
++		dh = avail_h;
++		dw = dh * (int)RADIO_SSTV_W / (int)RADIO_SSTV_H;
++	}
++	const uint16_t *img = s->active ? radio_sstv_image() : NULL;
++	if (img != NULL && dw > 0 && dh > 0) {
++		int x0 = (w - dw) / 2;
++		gfx_rect(x0 - 1, y - 1, dw + 2, dh + 2, ui_col.line);
++		sstv_blit(img, x0, y, dw, dh);
++	} else if (dw > 0 && dh > 0) {
++		gfx_rect((w - dw) / 2 - 1, y - 1, dw + 2, dh + 2, ui_col.line);
++	}
++	int card_y = ui_layout.hint_y - card_h;
++	gfx_hline(0, card_y, w, ui_col.line);
++	sb_init(&b, text, sizeof text);
++	sb_str(&b, TR(SSTV_RX_ONLY, "Receive only"));
++	if (s->frames != 0) {
++		sb_str(&b, "  ");
++		sb_u32(&b, s->frames, 1);
++		sb_str(&b, TR(SSTV_FRAMES, " pic"));
++	}
++	gfx_text(font, 4, card_y + 3, text, ui_col.rx);
++	sb_init(&b, text, sizeof text);
++	sb_str(&b, s->active ? TR(SSTV_TX_LOCKED, "TX locked  DMR voice paused")
++			      : TR(SSTV_STARTING, "Starting"));
++	gfx_text(tick, 4, card_y + 5 + font->h, text, ui_col.dim);
++	ui_draw_bottom(&ui_st, TR(SSTV_HINT, "OK clear  Back"));
++	ui_draw_banner(&ui_st);
++}
++
++const ui_scr_def_t ui_sstv_screen = {
++	.name = "sstv", .flags = SF_FIELD, .prefix = TRX(SSTV_TITLE, "SSTV"),
++	.draw = sstv_draw, .key = sstv_key, .enter = sstv_enter, .leave = sstv_leave,
++};
++#endif
+diff --git a/tests/host/Makefile b/tests/host/Makefile
+index 1d5956e..dc30191 100644
+--- a/tests/host/Makefile
++++ b/tests/host/Makefile
+@@ -300,6 +300,10 @@ spectrumTest: spectrumTest.c $(CORE)/radio/spectrum.h
+ 	$(CC) $(CFLAGS) -o $@ spectrumTest.c
+ 
+ # The MDC-1200 burst encoder (multi-mode derivative, core/mdc) and its tones through the 1200 baud modulator
++TESTS   += sstvRxTest
++sstvRxTest: sstvRxTest.c $(CORE)/sstv/sstv_rx.c $(CORE)/sstv/sstv_rx.h
++	$(CC) $(CFLAGS) -o $@ sstvRxTest.c $(CORE)/sstv/sstv_rx.c -lm
++
+ TESTS   += mdc1200Test
+ mdc1200Test: mdc1200Test.c $(CORE)/mdc/mdc1200.c $(CORE)/mdc/mdc1200.h $(APRSLIB) $(CORE)/aprs/afsk.h
+ 	$(CC) $(CFLAGS) -o $@ mdc1200Test.c $(CORE)/mdc/mdc1200.c $(APRSLIB) -lm
+@@ -353,6 +357,7 @@ run: $(TESTS)
+ 	./aprsMapTest
+ 	./spectrumTest
+ 	./mdc1200Test
++	./sstvRxTest
+ 	$(PYTHON) satelliteTleTest.py
+ ifneq ($(TSHARK),)
+ 	@# Independent check of the frames the gateway sent: no malformed packets or bad checksums
+@@ -385,7 +390,7 @@ RFEAT   := $(CORE)/radio/scan.c $(CORE)/radio/beep.c $(CORE)/radio/sigtone.c $(C
+            $(CORE)/radio/vibe.c $(CORE)/radio/mic_gain.c $(CORE)/radio/ref_trim.c $(CORE)/radio/pa_keyup.c $(CORE)/codeplug/codeplug_talk.c $(CORE)/codeplug/zone_shift.c \
+            $(CORE)/codeplug/zone_settle.c \
+            $(CORE)/radio/radio_sfr.c $(CORE)/radio/radio_cwid.c $(CORE)/radio/tx_limit.c $(T3RADIO)
+-RCORE   := radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
++RCORE   := radioCoreTest.c $(CORE)/radio/radio_sm.c $(CORE)/sstv/sstv_rx.c $(CORE)/codeplug/codeplug_keys.c $(CORE)/radio/tones.c $(RFEAT) $(CORE)/dmr/call/dmr_call.c $(CORE)/dmr/fec/dmrCach.c \
+            $(CORE)/dmr/call/dmr_lc.c $(CORE)/dmr/fec/dmrFec.c $(CORE)/dmr/ambe/ambeVoice.c $(CORE)/dmr/ambe/ambeFec.c \
+            $(CORE)/dmr/dmrPrivacy.c $(CORE)/dmr/dmrAes.c sim/dmr_sim_modem.c $(CORE)/dmr/dmrData.c $(CORE)/dmr/dmrDataService.c \
+            $(CORE)/dmr/dmrLrrp.c $(CORE)/dmr/dmr_emergency.c $(CORE)/radio/morse.c $(CORE)/dmr/zoneShare.c $(CORE)/dmr/zoneShareSvc.c $(CORE)/dmr/dmrAirQueue.c \
+@@ -902,6 +907,7 @@ $(shell python3 $(ROOT)/tools/gen_about.py $(ROOT)/AUTHORS $(ROOT)/platform/stm3
+ UIFLAGS := -std=gnu99 -Wall -Wextra -Wno-unused-parameter -Wshadow -g $(COVFLAGS) $(SANFLAGS) -I$(CORE) -I$(ROOT)/hal -I. -Iout/gen \
+            '-DGFX_FB_BYTES=(320u*320u*2u)' -DGFX_MAX_ROWS=320 -DCONFIG_FONT_XL=1 -DFONT_BOTH -DGFX_INDEXED=1 -DGFX_FIT_TRACE
+ UIDEPS  := $(UIAPP) $(ABOUT_H) $(LANG_H) $(wildcard $(CORE)/ui/*.h $(CORE)/ui/fonts/*.inc sim/ui_sim.h)
++UIAPP   += $(CORE)/ui/ui_sstv.c $(CORE)/sstv/sstv_rx.c
+ uiFlowTest: UIFLAGS += -DCONFIG_M17=1
+ TESTS   += uiFlowTest uiFlowTestNoColor uiFlowTestNxdnScrambler uiSim
+ 
+diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
+index 6fa2e84..3d5563f 100644
+--- a/tests/host/sim/ui_sim.c
++++ b/tests/host/sim/ui_sim.c
+@@ -1850,6 +1850,23 @@ bool radio_req_monitor_scan_list(const uint32_t *hz, uint8_t count, uint16_t mas
+ 	(void)mask;
+ 	return hz && count && radio_req_monitor_scan_start(hz[0], hz[0], 6250, -105, 3);
+ }
++void radio_req_sstv(int32_t arg)
++{
++	if (arg < 0) {
++		view.sstv.active = false;
++	} else if (arg == 0) {
++		view.sstv.active = view.ch.mode == RADIO_MODE_FM;
++		view.sstv.refused = view.sstv.active ? RADIO_SSTV_OK : RADIO_SSTV_NOT_FM;
++		view.sstv.hz = view.ch.rx_hz;
++	}
++	view.sstv.seq++;
++	changed();
++}
++const uint16_t *radio_sstv_image(void)
++{
++	static uint16_t img[RADIO_SSTV_W * RADIO_SSTV_H];
++	return view.sstv.active ? img : NULL;
++}
+ void radio_req_monitor_scan(uint8_t command)
+ {
+ 	radio_monitor_view_t *m = &view.monitor_scan;
+diff --git a/tests/host/sstvRxTest.c b/tests/host/sstvRxTest.c
+new file mode 100644
+index 0000000..9754072
+--- /dev/null
++++ b/tests/host/sstvRxTest.c
+@@ -0,0 +1,410 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Copyright (c) 2026 Sean Norris (changes) */
++/* Host test for the SSTV receive decoder core: synthetic phase-continuous
++ * tones generated here in the test only (the firmware core has no transmit
++ * path), fed to the decoder in small chunks like receive audio blocks.
++ * Build: make -C tests/host sstvRxTest && tests/host/sstvRxTest
++ */
++#include <math.h>
++#include <stdio.h>
++#include <stdlib.h>
++#include <string.h>
++
++#include "sstv/sstv_rx.h"
++
++static int failures;
++#define CHECK(cond, ...) do { \
++	if (!(cond)) { \
++		printf("FAIL %s:%d: ", __FILE__, __LINE__); \
++		printf(__VA_ARGS__); \
++		printf("\n"); \
++		failures++; \
++	} \
++} while (0)
++
++/* ---------- synthetic tone source (test only) ---------- */
++
++typedef struct {
++	sstv_rx_t *dec;
++	double phase;
++	double t_us;		/* emitted-sample time */
++	double target_us;	/* cumulative segment end, fraction carried */
++	unsigned events;
++	uint32_t fed;
++	double amp;		/* 0 = default 12000 */
++	double noise;		/* deterministic noise amplitude, 0 = clean */
++	uint32_t rng;
++} synth_t;
++
++static void synth_tone(synth_t *s, double freq_hz, double dur_us)
++{
++	/* Emit whole samples covering dur_us, carrying the fraction. */
++	s->target_us += dur_us;
++	while (s->t_us + 125.0 <= s->target_us + 1e-9) {
++		int16_t buf[160];
++		int n = 0;
++		while (n < 160 && s->t_us + 125.0 <= s->target_us + 1e-9) {
++			s->phase += 2.0 * M_PI * freq_hz / 8000.0;
++			double v = (s->amp ? s->amp : 12000.0) * sin(s->phase);
++			if (s->noise) {
++				s->rng = s->rng * 1664525u + 1013904223u;
++				v += s->noise * ((int)(s->rng >> 17) - 16384) /
++				     16384.0;
++			}
++			if (v > 32767.0) v = 32767.0;
++			if (v < -32768.0) v = -32768.0;
++			buf[n++] = (int16_t)v;
++			s->t_us += 125.0;
++		}
++		s->events |= sstv_rx_feed(s->dec, buf, (size_t)n);
++		s->fed += (uint32_t)n;
++	}
++}
++
++static double value_freq(int v)	/* 0..255 -> 1500..2300 Hz */
++{
++	return 1500.0 + 800.0 * v / 255.0;
++}
++
++/* Test picture: 8 vertical bands; band colours chosen inside Robot's
++ * YCbCr gamut so all five modes can be checked against the same RGB. */
++static const uint8_t bands[8][3] = {
++	{ 0, 0, 0 }, { 255, 255, 255 }, { 192, 64, 64 }, { 64, 192, 64 },
++	{ 64, 64, 192 }, { 192, 192, 64 }, { 64, 192, 192 }, { 128, 128, 128 },
++};
++static void pixel_rgb(int x, int y, int h, uint8_t rgb[3])
++{
++	(void)y; (void)h;
++	memcpy(rgb, bands[x * 8 / 320], 3);
++}
++
++static void synth_vis(synth_t *s, int vis_code, int flip_parity)
++{
++	synth_tone(s, 1900, 300000);
++	synth_tone(s, 1200, 10000);
++	synth_tone(s, 1900, 300000);
++	synth_tone(s, 1200, 30000);	/* start bit */
++	int ones = 0;
++	for (int i = 0; i < 7; i++) {
++		int bit = (vis_code >> i) & 1;
++		ones += bit;
++		synth_tone(s, bit ? 1100 : 1300, 30000);
++	}
++	int parity = (ones & 1) ^ (flip_parity ? 1 : 0);	/* even parity */
++	synth_tone(s, parity ? 1100 : 1300, 30000);
++	synth_tone(s, 1200, 30000);	/* stop bit */
++}
++
++static void synth_scan(synth_t *s, double scan_us, int chan, int y, int h)
++{
++	/* chan: 0=R 1=G 2=B 3=Y 4=B-Y 5=R-Y */
++	double per_px = scan_us / 320.0;
++	for (int x = 0; x < 320; x++) {
++		uint8_t rgb[3];
++		pixel_rgb(x, y, h, rgb);
++		double yy = 0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2];
++		int v;
++		switch (chan) {
++		case 0: v = rgb[0]; break;
++		case 1: v = rgb[1]; break;
++		case 2: v = rgb[2]; break;
++		case 3: v = (int)(yy + 0.5); break;
++		case 4: v = (int)(128.0 + (rgb[2] - yy) / 1.772 + 0.5); break;
++		default: v = (int)(128.0 + (rgb[0] - yy) / 1.402 + 0.5); break;
++		}
++		if (v < 0) v = 0;
++		if (v > 255) v = 255;
++		synth_tone(s, value_freq(v), per_px);
++	}
++}
++
++static void synth_frame(synth_t *s, sstv_mode_t mode)
++{
++	int h = sstv_src_height(mode);
++	synth_vis(s, sstv_vis_from_mode(mode), 0);
++	for (int y = 0; y < h; y++) {
++		switch (mode) {
++		case SSTV_MODE_MARTIN1:
++		case SSTV_MODE_MARTIN2: {
++			double scan = mode == SSTV_MODE_MARTIN1 ? 146432 : 73216;
++			synth_tone(s, 1200, 4862);
++			synth_tone(s, 1500, 572);
++			synth_scan(s, scan, 1, y, h);
++			synth_tone(s, 1500, 572);
++			synth_scan(s, scan, 2, y, h);
++			synth_tone(s, 1500, 572);
++			synth_scan(s, scan, 0, y, h);
++			synth_tone(s, 1500, 572);
++			break;
++		}
++		case SSTV_MODE_SCOTTIE1:
++		case SSTV_MODE_SCOTTIE2: {
++			double scan = mode == SSTV_MODE_SCOTTIE1 ? 138240 : 88064;
++			synth_tone(s, 1500, 1500);
++			synth_scan(s, scan, 0, y, h);
++			synth_tone(s, 1500, 1500);
++			synth_scan(s, scan, 1, y, h);
++			synth_tone(s, 1500, 1500);
++			synth_scan(s, scan, 2, y, h);
++			synth_tone(s, 1200, 9000);
++			break;
++		}
++		case SSTV_MODE_ROBOT36:
++			synth_tone(s, 1200, 9000);
++			synth_tone(s, 1500, 3000);
++			synth_scan(s, 88000, 3, y, h);
++			synth_tone(s, (y & 1) ? 2300 : 1500, 4500);
++			synth_tone(s, 1500, 1500);
++			synth_scan(s, 44000, (y & 1) ? 5 : 4, y, h);
++			break;
++		default:
++			break;
++		}
++	}
++	/* Receive audio continues past the picture; the last line is
++	 * emitted as its end passes. */
++	synth_tone(s, 1500, 50000);
++}
++
++/* ---------- checks ---------- */
++
++static void unpack565(uint16_t px, int rgb[3])
++{
++	rgb[0] = ((px >> 11) & 31) * 255 / 31;
++	rgb[1] = ((px >> 5) & 63) * 255 / 63;
++	rgb[2] = (px & 31) * 255 / 31;
++}
++
++static void check_frame(sstv_mode_t mode, const uint16_t *fb, int fb_w,
++			int fb_h, int tol)
++{
++	int h = sstv_src_height(mode);
++	int worst = 0;
++	for (int band = 0; band < 8; band++) {
++		int src_x = band * 40 + 20;	/* band centre */
++		int dx = src_x * fb_w / 320;
++		for (int src_y = 8; src_y < h - 8; src_y += 61) {
++			int dy = src_y * fb_h / h;
++			int got[3];
++			unpack565(fb[dy * fb_w + dx], got);
++			for (int c = 0; c < 3; c++) {
++				int err = abs(got[c] - bands[band][c]);
++				if (err > worst)
++					worst = err;
++				CHECK(err <= tol,
++				      "%s band %d y %d chan %d: got %d want %d",
++				      sstv_mode_name(mode), band, src_y, c,
++				      got[c], bands[band][c]);
++			}
++		}
++	}
++	printf("%s: worst channel error %d/255 (tol %d)\n",
++	       sstv_mode_name(mode), worst, tol);
++}
++
++static uint16_t fb_full[320 * 256];
++
++static void test_mode(sstv_mode_t mode, int tol)
++{
++	static sstv_rx_t dec;
++	memset(fb_full, 0, sizeof(fb_full));
++	sstv_rx_init(&dec, fb_full, 320, 256, 320, NULL, NULL);
++	synth_t s = { .dec = &dec };
++	/* 200 ms of silence first: no lock, no crash */
++	int16_t silence[160] = { 0 };
++	for (int i = 0; i < 10; i++)
++		sstv_rx_feed(&dec, silence, 160);
++	synth_frame(&s, mode);
++	CHECK(s.events & SSTV_EV_VIS_LOCKED, "%s: no VIS lock",
++	      sstv_mode_name(mode));
++	CHECK(s.events & SSTV_EV_FRAME, "%s: no frame-complete event",
++	      sstv_mode_name(mode));
++	CHECK(dec.frames_done == 1, "%s: frames_done %u",
++	      sstv_mode_name(mode), dec.frames_done);
++	CHECK(dec.vis_code == sstv_vis_from_mode(mode),
++	      "%s: vis_code %u", sstv_mode_name(mode), dec.vis_code);
++	printf("%s: %u samples fed\n", sstv_mode_name(mode), s.fed);
++	/* Framebuffer holds the picture scaled into 320x256 (Robot 240
++	 * source lines map into the same buffer height here). */
++	check_frame(mode, fb_full, 320, 256, tol);
++}
++
++static void test_scaled_fb(void)
++{
++	/* DM32-sized framebuffer: 240x320, Martin 2 */
++	static uint16_t fb[240 * 320];
++	static sstv_rx_t dec;
++	memset(fb, 0, sizeof(fb));
++	sstv_rx_init(&dec, fb, 240, 320, 240, NULL, NULL);
++	synth_t s = { .dec = &dec };
++	synth_frame(&s, SSTV_MODE_MARTIN2);
++	CHECK(dec.frames_done == 1, "scaled: frames_done %u", dec.frames_done);
++	check_frame(SSTV_MODE_MARTIN2, fb, 240, 320, 28);
++}
++
++static void test_window_fb(void)
++{
++	/* The DM32 integration size: decoder + 160x128 RGB565 image must
++	 * fit the lent vocoder code window (DM32: 0x58000-0x43A00). */
++	_Static_assert(sizeof(sstv_rx_t) + 160u * 128u * 2u <= 0x14600u,
++		       "decoder + 160x128 image outgrew the codec window");
++	static sstv_rx_t dec;
++	static uint16_t fb[160 * 128];
++	memset(fb, 0, sizeof(fb));
++	sstv_rx_init(&dec, fb, 160, 128, 160, NULL, NULL);
++	synth_t s = { .dec = &dec };
++	synth_frame(&s, SSTV_MODE_MARTIN2);
++	CHECK(dec.frames_done == 1, "window fb frames %u", dec.frames_done);
++	check_frame(SSTV_MODE_MARTIN2, fb, 160, 128, 28);
++}
++
++static void test_units(void)
++{
++	CHECK(sstv_mode_from_vis(44) == SSTV_MODE_MARTIN1, "VIS 44");
++	CHECK(sstv_mode_from_vis(40) == SSTV_MODE_MARTIN2, "VIS 40");
++	CHECK(sstv_mode_from_vis(60) == SSTV_MODE_SCOTTIE1, "VIS 60");
++	CHECK(sstv_mode_from_vis(56) == SSTV_MODE_SCOTTIE2, "VIS 56");
++	CHECK(sstv_mode_from_vis(8) == SSTV_MODE_ROBOT36, "VIS 8");
++	CHECK(sstv_mode_from_vis(0) == SSTV_MODE_NONE, "VIS 0 unknown");
++	CHECK(sstv_freq_to_value(1200) == 0, "sync clamps to black");
++	CHECK(sstv_freq_to_value(1500) == 0, "black");
++	CHECK(sstv_freq_to_value(2300) == 255, "white");
++	CHECK(sstv_freq_to_value(1900) == 127, "mid grey %u",
++	      sstv_freq_to_value(1900));
++	CHECK(sstv_rgb565(255, 0, 0) == 0xF800, "rgb565 red");
++	CHECK(sstv_rgb565(0, 255, 0) == 0x07E0, "rgb565 green");
++	CHECK(sstv_rgb565(0, 0, 255) == 0x001F, "rgb565 blue");
++	printf("sizeof(sstv_rx_t) = %zu bytes (budget 2048)\n",
++	       sizeof(sstv_rx_t));
++
++	/* Goertzel bank picks the right tone */
++	for (int f = 0; f < 4; f++) {
++		static const int freqs[4] = { 1100, 1200, 1300, 1900 };
++		int16_t buf[40];
++		for (int i = 0; i < 40; i++)
++			buf[i] = (int16_t)(12000.0 *
++					   sin(2.0 * M_PI * freqs[f] * i / 8000.0));
++		uint32_t own = sstv_goertzel_power(buf, 40, (uint16_t)freqs[f]);
++		for (int g = 0; g < 4; g++) {
++			if (g == f)
++				continue;
++			uint32_t other = sstv_goertzel_power(
++				buf, 40, (uint16_t)freqs[g]);
++			CHECK(own > other * 2, "goertzel %d vs %d: %u vs %u",
++			      freqs[f], freqs[g], own, other);
++		}
++	}
++
++	/* Discriminator settles near the true tone */
++	static sstv_rx_t dec;
++	sstv_rx_init(&dec, NULL, 0, 0, 0, NULL, NULL);
++	static const int tones[5] = { 1200, 1500, 1900, 2300, 1100 };
++	for (int t = 0; t < 5; t++) {
++		synth_t s = { .dec = &dec };
++		synth_tone(&s, tones[t], 100000);
++		/* Picture band (1500..2300) is tight; the 1100/1200 VIS and
++		 * sync tones read up to ~70 Hz low, well inside the
++		 * 1000..1400 / 1350 Hz decision bands that use them. */
++		CHECK(abs(dec.freq_hz - tones[t]) <= 80,
++		      "discriminator %d Hz reads %d", tones[t], dec.freq_hz);
++		printf("tone %d Hz -> discriminator %d Hz\n", tones[t],
++		       dec.freq_hz);
++	}
++}
++
++static void test_rejects(void)
++{
++	static sstv_rx_t dec;
++	/* Bad parity: header must be rejected, no lock */
++	sstv_rx_init(&dec, NULL, 0, 0, 0, NULL, NULL);
++	synth_t s = { .dec = &dec };
++	synth_vis(&s, 44, 1);
++	synth_tone(&s, 1500, 200000);
++	CHECK(!(s.events & SSTV_EV_VIS_LOCKED), "bad parity locked");
++	CHECK(s.events & SSTV_EV_VIS_REJECT, "bad parity not rejected");
++	CHECK(dec.vis_rejects == 1, "rejects %u", dec.vis_rejects);
++
++	/* Unknown VIS code with good parity: rejected */
++	sstv_rx_reset(&dec);
++	synth_t s2 = { .dec = &dec };
++	synth_vis(&s2, 99, 0);
++	synth_tone(&s2, 1500, 200000);
++	CHECK(!(s2.events & SSTV_EV_VIS_LOCKED), "unknown VIS locked");
++	CHECK(dec.vis_rejects == 2, "rejects %u", dec.vis_rejects);
++
++	/* Steady grey (1900 Hz) alone never locks */
++	sstv_rx_reset(&dec);
++	synth_t s3 = { .dec = &dec };
++	synth_tone(&s3, 1900, 2000000);
++	CHECK(!(s3.events & SSTV_EV_VIS_LOCKED), "grey tone locked");
++
++	/* Deterministic noise never locks */
++	sstv_rx_reset(&dec);
++	uint32_t rng = 0x12345678u;
++	for (int blk = 0; blk < 200; blk++) {
++		int16_t buf[160];
++		for (int i = 0; i < 160; i++) {
++			rng = rng * 1664525u + 1013904223u;
++			buf[i] = (int16_t)((int)(rng >> 17) - 16384);
++		}
++		unsigned ev = sstv_rx_feed(&dec, buf, 160);
++		CHECK(!(ev & SSTV_EV_VIS_LOCKED), "noise locked");
++	}
++}
++
++static void test_back_to_back(void)
++{
++	/* Two pictures in one stream: Robot 36 then Martin 2 */
++	static sstv_rx_t dec;
++	memset(fb_full, 0, sizeof(fb_full));
++	sstv_rx_init(&dec, fb_full, 320, 256, 320, NULL, NULL);
++	synth_t s = { .dec = &dec };
++	synth_frame(&s, SSTV_MODE_ROBOT36);
++	synth_tone(&s, 1900, 500000);	/* gap */
++	synth_frame(&s, SSTV_MODE_MARTIN2);
++	CHECK(dec.frames_done == 2, "back-to-back frames %u",
++	      dec.frames_done);
++	check_frame(SSTV_MODE_MARTIN2, fb_full, 320, 256, 28);
++}
++
++static void test_noisy_quiet(void)
++{
++	/* Quiet signal with noise, and a loud near-clipping one */
++	static sstv_rx_t dec;
++	memset(fb_full, 0, sizeof(fb_full));
++	sstv_rx_init(&dec, fb_full, 320, 256, 320, NULL, NULL);
++	synth_t s = { .dec = &dec, .amp = 2000.0, .noise = 700.0,
++		      .rng = 0xABCDEF01u };
++	synth_frame(&s, SSTV_MODE_MARTIN2);
++	CHECK(dec.frames_done == 1, "quiet+noise frames %u",
++	      dec.frames_done);
++	check_frame(SSTV_MODE_MARTIN2, fb_full, 320, 256, 44);
++
++	memset(fb_full, 0, sizeof(fb_full));
++	sstv_rx_init(&dec, fb_full, 320, 256, 320, NULL, NULL);
++	synth_t s2 = { .dec = &dec, .amp = 30000.0 };
++	synth_frame(&s2, SSTV_MODE_ROBOT36);
++	CHECK(dec.frames_done == 1, "loud frames %u", dec.frames_done);
++	check_frame(SSTV_MODE_ROBOT36, fb_full, 320, 256, 36);
++}
++
++int main(void)
++{
++	test_units();
++	test_rejects();
++	test_mode(SSTV_MODE_ROBOT36, 36);
++	test_mode(SSTV_MODE_MARTIN2, 28);
++	test_mode(SSTV_MODE_SCOTTIE2, 28);
++	test_mode(SSTV_MODE_MARTIN1, 28);
++	test_mode(SSTV_MODE_SCOTTIE1, 28);
++	test_scaled_fb();
++	test_window_fb();
++	test_back_to_back();
++	test_noisy_quiet();
++	if (failures) {
++		printf("%d FAILURES\n", failures);
++		return 1;
++	}
++	printf("all SSTV RX tests passed\n");
++	return 0;
++}
+diff --git a/tests/host/uiSignalToolsTest.c b/tests/host/uiSignalToolsTest.c
+index e6cf8a3..00979e4 100644
+--- a/tests/host/uiSignalToolsTest.c
++++ b/tests/host/uiSignalToolsTest.c
+@@ -306,14 +306,20 @@ static void signal_tools_access_test(const sim_geom_t *screen)
+ 	sim_reset(screen, SIM_MAP_K);
+ 	ui_push(SCR_TOOLS, 0);
+ 	const ui_scr_def_t *tools = ui_scr[SCR_TOOLS];
+-	bool have_scan = false, have_morse = false;
++	bool have_scan = false, have_morse = false, have_sstv = false;
+ 	for (uint16_t i = 0; i < tools->count(); i++) {
+ 		ui_item_t item = {0};
+ 		tools->item(i, &item);
+ 		have_scan |= strcmp(item.label, "Frequency Scan") == 0;
+ 		have_morse |= strcmp(item.label, "Morse") == 0;
++		have_sstv |= strcmp(item.label, "SSTV") == 0;
+ 	}
+-	CHECK(have_scan && have_morse);
++	CHECK(have_scan && have_morse && have_sstv);
++	// SSTV screen opens (receive only; the sim channel is not FM, so it
++	// shows the refusal) and Back leaves it, nothing transmitted.
++	ui_push(SCR_SSTV, 0);
++	CHECK(run("wait:200 expect:screen=sstv expect:shows=SSTV back expect:screen=tools"));
++	CHECK(sim_rec.tx_count == 0);
+ }
+ 
+ int main(void)
