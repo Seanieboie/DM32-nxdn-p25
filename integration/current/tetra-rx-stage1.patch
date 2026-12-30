@@ -1,0 +1,153 @@
+diff --git a/core/codeplug/codeplug_modes.h b/core/codeplug/codeplug_modes.h
+index 4b1df88..cb33ee9 100644
+--- a/core/codeplug/codeplug_modes.h
++++ b/core/codeplug/codeplug_modes.h
+@@ -57,6 +57,12 @@ bool radio_dstar_fits(void);
+ #define CODEPLUG_RUNS_DSTAR	0
+ #endif
+ 
++// TETRA (kind 12) is registered but not run: no engine in this tree, so a TETRA channel parks
++// (docs/spec/channel-modes.md 6) -- tuned, silent, never scanned, PTT refused as a mode not in
++// this build. Receive only when an engine lands; this radio has no TETRA transmit path at all.
++// Stage 2 replaces 0 with CONFIG_TETRA && radio_tetra_fits(), the shape of the rows above.
++#define CODEPLUG_RUNS_TETRA	0
++
+ // Channel kinds: the first byte of a channel tag
+ #define CODEPLUG_KINDS(X) \
+ 	X(11, AUTO, "AUTO", CONFIG_MONITOR_SCAN) \
+@@ -69,7 +75,8 @@ bool radio_dstar_fits(void);
+ 	X(6, YSF, "YSF", CODEPLUG_RUNS_YSF)	/* YSF conventional: the radio core runs it (core/radio/radio_ysf.c) */ \
+ 	X(7, M17, "M17", CODEPLUG_RUNS_M17)	/* M17 stream mode voice: the radio core runs it (core/radio/radio_m17.c) */ \
+ 	X(8, NXDN_SCRAMBLER, "NXDN-S", CONFIG_NXDN_SCRAMBLER && CODEPLUG_RUNS_NXDN)	/* conventional NXDN, 15-bit voice scrambler */ \
+-	X(9, DSTAR, "D-STAR", CODEPLUG_RUNS_DSTAR)	/* D-STAR DV simplex */
++	X(9, DSTAR, "D-STAR", CODEPLUG_RUNS_DSTAR)	/* D-STAR DV simplex */ \
++	X(12, TETRA, "TETRA", CODEPLUG_RUNS_TETRA)	/* TETRA direct/trunked reception, receive only; parked until the RX engine lands */
+ 
+ // System types: the first byte of a system record
+ #define CODEPLUG_SYSTEM_TYPES(X) \
+diff --git a/docs/spec/channel-modes.md b/docs/spec/channel-modes.md
+index 254e4f5..b04156a 100644
+--- a/docs/spec/channel-modes.md
++++ b/docs/spec/channel-modes.md
+@@ -158,6 +158,7 @@ Ids are only appended and never reused. A kind and a system type that belong tog
+ | 8 | NXDN conventional voice scrambler | NXDN-S | `CONFIG_NXDN_SCRAMBLER` and a board whose air interface carries NXDN | [nxdn-codeplug.md](nxdn-codeplug.md) |
+ | 9 | D-STAR DV | D-STAR | `CONFIG_DSTAR` and a board whose air interface and audio support DV | Optional 24-byte block with URCALL, RPT1 and RPT2, eight space-padded ASCII bytes each. The radio name is the source. An empty block gives CQCQCQ and direct routing. Blank repeater fields select direct routing. |
+ | 11 | Automatic digital reception | AUTO | `CONFIG_MONITOR_SCAN` and a receiver with an RX-only interlock | No parameter block. The frequency comes from the base record, which is always receive-only. |
++| 12 | TETRA direct/trunked reception, receive only | TETRA | Not built yet: `CODEPLUG_RUNS_TETRA` is 0 until a `CONFIG_TETRA` receive engine and a wide-tap board exist, so a kind 12 channel parks (6) | No parameter block in stage 1. The base record is always receive-only; there is no TETRA transmit path on this radio. |
+ 
+ | System type | Name | Short | Built when | Spec |
+ |---|---|---|---|---|
+diff --git a/site/static/js/codeplug/modes.js b/site/static/js/codeplug/modes.js
+index 02c704f..f2cc689 100644
+--- a/site/static/js/codeplug/modes.js
++++ b/site/static/js/codeplug/modes.js
+@@ -31,6 +31,10 @@ export const KINDS = [
+ 	{ id: 7, token: "M17", short: "M17", feature: "M17", module: m17Kind },
+ 	{ id: 8, token: "NXDN_SCRAMBLER", short: "NXDN-S", feature: "NXDN_SCRAMBLER", module: nxdnScramblerKind },
+ 	{ id: 9, token: "DSTAR", short: "D-STAR", feature: "DSTAR", module: dstarKind },
++	// TETRA receive only, no parameter block (the amKind shape); no radio reports feature TETRA yet,
++	// so it is offered only with no radio connected or where the codeplug already holds one, and a
++	// kind 12 channel parks on the radio until the receive engine lands
++	{ id: 12, token: "TETRA", short: "TETRA", feature: "TETRA", module: { ...amKind, id: 12, feature: "TETRA" } },
+ ];
+ 
+ export const SYSTEM_TYPES = [
+diff --git a/site/static/js/codeplug/csv.js b/site/static/js/codeplug/csv.js
+index 1db300a..89dc546 100644
+--- a/site/static/js/codeplug/csv.js
++++ b/site/static/js/codeplug/csv.js
+@@ -181,6 +181,7 @@ const YSF_FORMATS = { [DT_VD1]: "V/D-1", [DT_DATA_FR]: "Data FR", [DT_VD2]: "DN"
+ const asChannelMode = (s) => {
+ 	const v = s.trim().toLowerCase().replace(/[_-]/g, " ").replace(/\s+/g, " ");
+ 	if (v === "dpmr") return { kind: 10 };
++	if (v === "tetra") return { kind: 12 };
+ 	if (v === "dmr tier iii" || v === "dmr tier 3" || v === "t3") return { kind: T3_KIND };
+ 	if (["ysf", "c4fm", "fusion", "system fusion", "yaesu system fusion"].includes(v)) return { kind: YSF_KIND };
+ 	if (v === "d star" || v === "dstar") return { kind: dstarKind.id };
+@@ -189,10 +190,11 @@ const asChannelMode = (s) => {
+ 	if (["nxdn48", "nxdn 48", "nxdn4800", "nxdn 4800"].includes(v)) return { kind: NXDN_KIND, rate9600: false };
+ 	if (["nxdn scrambler", "nxdn 9600 scrambler", "nxdn s"].includes(v)) return { kind: SCRAMBLER_KIND, rate9600: true };
+ 	if (v === "nxdn 4800 scrambler") return { kind: SCRAMBLER_KIND, rate9600: false };
+-	throw new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF, D-STAR" });
++	throw new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF, D-STAR, TETRA" });
+ };
+ const channelModeText = (r) => {
+ 	if (r.kind === 10) return "dPMR";
++	if (r.kind === 12) return "TETRA";
+ 	if (r.kind === T3_KIND) return "DMR Tier III";
+ 	if (r.kind === YSF_KIND) return "YSF";
+ 	if (r.kind === dstarKind.id) return "D-STAR";
+@@ -219,8 +221,8 @@ const setRxOnly = (r, s) => {
+ 	if ((r.kind === YSF_KIND || r.kind === SCRAMBLER_KIND || r.kind === dstarKind.id) && !s.trim()) return;
+ 	const v = asBool(s);
+ 	if (r.kind === T3_KIND && !s.trim()) return;
+-	if (r.kind === 10) {
+-		r.rxOnly = true;
++	if (r.kind === 10 || r.kind === 12) {
++		r.rxOnly = true;	// the stand-in record stays receive only (dPMR TX is the tag's; TETRA never transmits)
+ 		return;
+ 	}
+ 	if (r.kind === T3_KIND || usesTagTx(r)) r.tagTx = !v;
+diff --git a/site/tests/p25-lists.test.mjs b/site/tests/p25-lists.test.mjs
+index dd557fc..7296a29 100644
+--- a/site/tests/p25-lists.test.mjs
++++ b/site/tests/p25-lists.test.mjs
+@@ -58,3 +58,30 @@ test("CSV preserves all CRC modes, existing values in partial files and dPMR mem
+ 	assert.deepEqual(importTable(dest, "Name,Mode,RX Frequency\nDMR2,DMR,446.1\n", "channels").problems, []);
+ 	assert.equal(dest.channels.find(c => c.name === "DMR2").crcRejects, 2);
+ });
++
++test("TETRA kind 12 memories round-trip parked: receive only, no transmit", async () => {
++	const { offeredKinds } = await import("../static/js/codeplug/modes.js");
++	const m = empty();
++	const ch = newChannel({ name: "TETRA", rxHz: 439000000 });
++	m.channels.push(ch);
++	setKind(m, ch, 12);
++	const saved = decode(encode(m)).channels[0];
++	assert.equal(saved.kind, 12);
++	assert.equal(saved.rxOnly, true);
++	assert.equal(saved.tagTx, false);
++	// CSV carries it both ways and never lets it transmit
++	const dest = empty();
++	assert.deepEqual(importTable(dest, exportTable(m, "channels"), "channels").problems, []);
++	assert.equal(dest.channels[0].kind, 12);
++	assert.equal(dest.channels[0].rxOnly, true);
++	assert.equal(dest.channels[0].tagTx, false);
++	const dest2 = empty();
++	assert.deepEqual(importTable(dest2, "Name,Mode,RX Frequency,RX Only\nT2,TETRA,439.0,No\n", "channels").problems, []);
++	assert.equal(dest2.channels[0].kind, 12);
++	assert.equal(dest2.channels[0].rxOnly, true);
++	// Offered only when the radio reports TETRA, the codeplug already holds one, or no radio is connected
++	assert.ok(!offeredKinds(empty(), "FM,DMR").some((k) => k.id === 12));
++	assert.ok(offeredKinds(m, "FM,DMR").some((k) => k.id === 12));
++	assert.ok(offeredKinds(empty(), "FM,DMR,TETRA").some((k) => k.id === 12));
++	assert.ok(offeredKinds(empty(), null).some((k) => k.id === 12));
++});
+diff --git a/tests/host/codeplugTagTest.c b/tests/host/codeplugTagTest.c
+index f28cb93..1cff3ec 100644
+--- a/tests/host/codeplugTagTest.c
++++ b/tests/host/codeplugTagTest.c
+@@ -119,6 +119,9 @@ static void test_tag(void)
+ 	CHECK(codeplug_systype_built(TEST_SYSTYPE) && strcmp(codeplug_systype_name(TEST_SYSTYPE), "TSY") == 0);
+ 	// A kind the registry names with no engine behind it isn't built; one with an engine follows its switch
+ 	CHECK(!codeplug_kind_built(0) && !codeplug_kind_built(0xFF) && !codeplug_kind_built(CODEPLUG_KIND_P25_TRUNK));
++	// TETRA kind 12 is registered but parked: named, never built, until the receive engine lands
++	CHECK(CODEPLUG_KIND_TETRA == 12 && !codeplug_kind_built(CODEPLUG_KIND_TETRA));
++	CHECK(strcmp(codeplug_kind_name(CODEPLUG_KIND_TETRA), "TETRA") == 0);
+ 	CHECK(codeplug_kind_built(CODEPLUG_KIND_DMR_TRUNK) == (CONFIG_DMR_TRUNK != 0));
+ 	CHECK(strcmp(codeplug_kind_name(CODEPLUG_KIND_DMR_TRUNK), "T3") == 0);
+ 
+diff --git a/tests/host/radioCoreTest.c b/tests/host/radioCoreTest.c
+index 3e43e27..f4d83ec 100644
+--- a/tests/host/radioCoreTest.c
++++ b/tests/host/radioCoreTest.c
+@@ -1268,7 +1268,8 @@ static void test_parked_kind(void)
+ 	CHECK(radio_vfo_copy_check(&sm.view.ch, false) != VFO_COPY_OK);
+ 	// P25 trunked and NXDN the same where the board can't carry them (with their switches on or off), unknown ids too.
+ 	// A board that carries the mode runs it: test_p25_stored, test_nxdn_stored
+-	static const uint8_t kinds[] = { CODEPLUG_KIND_P25_TRUNK, CODEPLUG_KIND_NXDN };
++	// TETRA kind 12 parks the same way: registered, no engine in this build, receive only when one lands
++	static const uint8_t kinds[] = { CODEPLUG_KIND_P25_TRUNK, CODEPLUG_KIND_NXDN, CODEPLUG_KIND_TETRA };
+ 	for (unsigned i = 0; i < sizeof kinds; i++) {
+ 		chans[6].kind = kinds[i];
+ 		req(RREQ_ZONE, 0);

@@ -53,6 +53,11 @@ def package(out, source=URL, firmware_dir=ROOT / "dist"):
         git("apply", str(ASSETS / "phase2-release-catalog.patch"))
         # The pinned editor reads a stock DCS word as a decimal number; the stock radio stores BCD nibbles (#338)
         git("apply", str(ASSETS / "stock-dcs-bcd.patch"))
+        # The copied release-lists test (site/tests/p25-lists.test.mjs) now covers dPMR kind 10 with
+        # transmit allowed (ham-band gate is firmware) and TETRA kind 12 parked receive-only; the pinned
+        # editor still has kind 10 as a receive-only amKind and no kind 12 at all. Admit both, last, so
+        # the CSV RX Only line is in its final p25-csv-clone-theme form.
+        git("apply", str(ASSETS / "dpmr-tetra-kinds.patch"))
         for name in ("static/js/codeplug/protected-backup.js", "static/js/editor/protectedpart.js"):
             shutil.copyfile(editor_source / name, tree / name)
         # The matching package uses the same default signal tools as this firmware.

@@ -84,7 +84,10 @@ PICKER_PATCH_SKIPS = {
 # Not built in the plain tree: selecting one is a clear error, never a
 # silent no-op. TETRA/SSTV exist upstream only as separate variants.
 # (Dual/trunk layouts shipped green #272/#276; dPMR RX+TX ham bands
-# is patch-level dpmr-rx-tx.patch stacked after Trunk.)
+# is patch-level dpmr-rx-tx.patch stacked after Trunk. TETRA stage 1
+# plumbing (tetra-rx-stage1.patch, kind 12 parked) is in the plain
+# stack after dPMR, but there is no RX engine yet, so the picker
+# feature stays planned until stage 2 lands.)
 PICKER_PLANNED = {
 	'tetra': 'TETRA RX is a separate upstream variant, not in the plain MR513 stack',
 	'sstv': 'SSTV is in the upstream Signal Tools variant, not in the plain MR513 stack',
@@ -410,11 +413,89 @@ def picker_mic_gain_nodstar(data):
 		data = data.replace(old, new)
 	return data
 
+def picker_tetra_nodstar(data):
+	"""tetra-rx-stage1.patch adapted to a tree without the D-STAR group.
+
+	Same class as picker_card_home_nodstar: the patch anchors on rows
+	only the D-STAR group adds (dstar-channels.patch: the
+	CODEPLUG_RUNS_DSTAR block and X(9, DSTAR) row in codeplug_modes.h,
+	the kind 9 rows in channel-modes.md and modes.js;
+	dstar-hotspot-routing.patch: csv.js's D-STAR mode lines and its
+	allowed-values string), so picker lite/trunk/analog, custom
+	dstar=off and the reduced variants would fail to apply it.
+	Re-anchor on the nodstar neighbors: the TETRA define follows the
+	M17 block, kind 12 appends after the NXDN-S row (X(8) / id 8,
+	gaining the continuation backslash X(9) carried), the doc row
+	still follows AUTO (whose row auto-digital-nodstar.patch words
+	shorter), and the csv allowed list ends at YSF before TETRA. dPMR on or off changes none of these anchors (its kind 10
+	rows predate dpmr-rx-tx.patch and are not anchored on), so one
+	transform covers lite (dPMR off), trunk-listener (dPMR on),
+	analog-aprs and multimode/dmr-fm. The kind 12 result is
+	identical; check_modes.py still sees the same rows in all three
+	registries, just without kind 9. Anchors must match exactly or
+	this fails loudly. Plain full never takes this path.
+	"""
+	edits = (
+		# codeplug_modes.h: no CODEPLUG_RUNS_DSTAR block; the TETRA
+		# define follows the M17 block's #endif instead
+		(b'@@ -57,6 +57,12 @@ bool radio_dstar_fits(void);\n'
+		 b' #define CODEPLUG_RUNS_DSTAR\t0\n',
+		 b'@@ -50,5 +50,11 @@ bool radio_m17_fits(void);\n', 1),
+		# codeplug_modes.h: X(8) is the last kind row and carries no
+		# continuation backslash until kind 12 follows it
+		(b'@@ -69,7 +75,8 @@ bool radio_dstar_fits(void);\n',
+		 b'@@ -61,6 +67,7 @@ bool radio_m17_fits(void);\n', 1),
+		(b' \tX(8, NXDN_SCRAMBLER, "NXDN-S", CONFIG_NXDN_SCRAMBLER && CODEPLUG_RUNS_NXDN)\t/* conventional NXDN, 15-bit voice scrambler */ \\\n'
+		 b'-\tX(9, DSTAR, "D-STAR", CODEPLUG_RUNS_DSTAR)\t/* D-STAR DV simplex */\n'
+		 b'+\tX(9, DSTAR, "D-STAR", CODEPLUG_RUNS_DSTAR)\t/* D-STAR DV simplex */ \\\n',
+		 b'-\tX(8, NXDN_SCRAMBLER, "NXDN-S", CONFIG_NXDN_SCRAMBLER && CODEPLUG_RUNS_NXDN)\t/* conventional NXDN, 15-bit voice scrambler */\n'
+		 b'+\tX(8, NXDN_SCRAMBLER, "NXDN-S", CONFIG_NXDN_SCRAMBLER && CODEPLUG_RUNS_NXDN)\t/* conventional NXDN, 15-bit voice scrambler */ \\\n', 1),
+		# channel-modes.md: no kind 9 row between NXDN-S and AUTO, and
+		# auto-digital-nodstar.patch words the AUTO row shorter
+		(b'@@ -158,6 +158,7 @@', b'@@ -158,5 +158,6 @@', 1),
+		(b' | 9 | D-STAR DV | D-STAR | `CONFIG_DSTAR` and a board whose air interface and audio support DV | Optional 24-byte block with URCALL, RPT1 and RPT2, eight space-padded ASCII bytes each. The radio name is the source. An empty block gives CQCQCQ and direct routing. Blank repeater fields select direct routing. |\n',
+		 b'', 1),
+		(b' | 11 | Automatic digital reception | AUTO | `CONFIG_MONITOR_SCAN` and a receiver with an RX-only interlock | No parameter block. The frequency comes from the base record, which is always receive-only. |\n',
+		 b' | 11 | Automatic digital reception | AUTO | `CONFIG_MONITOR_SCAN` and a receiver with an RX-only interlock | Receive-only base record. |\n', 1),
+		# modes.js: no id 9 row; kind 12 follows id 8
+		(b'@@ -31,6 +31,10 @@ export const KINDS = [\n',
+		 b'@@ -30,5 +30,9 @@ export const KINDS = [\n', 1),
+		(b' \t{ id: 9, token: "DSTAR", short: "D-STAR", feature: "DSTAR", module: dstarKind },\n',
+		 b'', 1),
+		# csv.js asChannelMode: no D-STAR mode line after YSF
+		(b'@@ -181,6 +181,7 @@', b'@@ -180,5 +180,6 @@', 1),
+		(b' \tif (v === "d star" || v === "dstar") return { kind: dstarKind.id };\n',
+		 b'', 1),
+		# csv.js: the allowed list ends at YSF, and channelModeText
+		# has no D-STAR line after YSF
+		(b'@@ -189,10 +190,11 @@', b'@@ -187,9 +188,10 @@', 1),
+		(b'-\tthrow new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF, D-STAR" });\n'
+		 b'+\tthrow new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF, D-STAR, TETRA" });\n',
+		 b'-\tthrow new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF" });\n'
+		 b'+\tthrow new Bad("bad_value", { value: s.trim(), allowed: "FM, DMR, NXDN 4800, NXDN 9600, NXDN Scrambler, YSF, TETRA" });\n', 1),
+		(b' \tif (r.kind === dstarKind.id) return "D-STAR";\n', b'', 1),
+		# csv.js setRxOnly: the early-return guard names no D-STAR kind
+		(b'@@ -219,8 +221,8 @@', b'@@ -216,8 +218,8 @@', 1),
+		(b' \tif ((r.kind === YSF_KIND || r.kind === SCRAMBLER_KIND || r.kind === dstarKind.id) && !s.trim()) return;\n',
+		 b' \tif ((r.kind === YSF_KIND || r.kind === SCRAMBLER_KIND) && !s.trim()) return;\n', 1),
+	)
+	for old, new, count in edits:
+		if data.count(old) != count:
+			raise SystemExit('tetra-rx-stage1.patch changed shape: picker nodstar '
+			                 'anchor %r found %d times, want %d; update '
+			                 'picker_tetra_nodstar with it'
+			                 % (old, data.count(old), count))
+		data = data.replace(old, new)
+	return data
+
+
 # Color-stack patches adapted at apply time when the D-STAR group is
-# skipped (picker lite/trunk/analog/custom with dstar=off).
+# skipped (picker lite/trunk/analog/custom with dstar=off, and the
+# reduced variants).
 PICKER_NODSTAR_TRANSFORMS = {
 	'card-home-ui.patch': picker_card_home_nodstar,
 	'mic-gain-1-20.patch': picker_mic_gain_nodstar,
+	'tetra-rx-stage1.patch': picker_tetra_nodstar,
 }
 
 def picker_card_home_nophase2(data):
@@ -829,6 +910,24 @@ BATCH2_POST_COLOR_PATCHES = (
 	'displays-advanced-stage2-dual.patch',
 	'displays-advanced-stage3-trunk.patch',
 	'dpmr-rx-tx.patch',
+	# TETRA RX stage 1 (Sean, Dec 29, 2026): kind 12 registered and
+	# parked, receive only, no engine yet (TX is hardware-blocked on
+	# this radio); picker 'tetra' stays planned. After dPMR: its
+	# codeplug_modes.h row appends after the D-STAR kind row, and it
+	# also applies without dPMR first. Picker/reduced builds without
+	# the D-STAR group take picker_tetra_nodstar, which re-anchors
+	# those rows on their nodstar neighbors (kind 12 after NXDN-S).
+	'tetra-rx-stage1.patch',
+	# About long-text RX strip (Sean, Dec 29, 2026): a long text page
+	# (About) while receiving drew the status strip through
+	# ui_draw_top, whose palette sync overwrote the scratch text at
+	# byte 200 (License "(c) 20a", maintainers gone); draw the strip
+	# directly on long pages. Last in BATCH2: it anchors only on
+	# card-home's ui_draw_text_page guard and the About divider
+	# test, which Pro/Dual/Trunk/dPMR/TETRA do not touch, so picker
+	# builds that skip those patches still apply it (About is an
+	# invariant, no picker skip).
+	'about-long-text-rx-strip.patch',
 )
 
 

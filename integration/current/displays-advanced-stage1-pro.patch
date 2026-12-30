@@ -69,10 +69,10 @@ index 7afede6..c4105fb 100644
  #define SETTINGS_THEME_NIGHT_GREEN	5u	// appended after the holes; older firmware reads the low bits as Dark
  #define SETTINGS_PAGE_BYTES	236u
 diff --git a/core/ui/card_home.inc b/core/ui/card_home.inc
-index 95f02d2..4904fe5 100644
+index 95f02d2..4970b95 100644
 --- a/core/ui/card_home.inc
 +++ b/core/ui/card_home.inc
-@@ -558,6 +558,388 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
+@@ -558,6 +558,452 @@ static __attribute__((noinline)) bool card_home(const radio_view_t *v, const ui_
  	return true;
  }
  
@@ -93,6 +93,8 @@ index 95f02d2..4904fe5 100644
 +static int8_t pro_spark[PRO_SPARK_N];	// dBm, 0 = no sample that second
 +static uint8_t pro_spark_head;
 +static uint32_t pro_spark_ms;
++static uint32_t pro_prev_sig;	// last Pro frame's state/caller signature (below)
++static bool pro_prev_valid;
 +
 +// Sampled from the draw, only while Pro is the visible home: no timer, no RF probe, and a
 +// gap (menus, another screen) back-fills as no-sample seconds instead of stretching time.
@@ -273,6 +275,36 @@ index 95f02d2..4904fe5 100644
 +			  ui_power_name(v->power, radio_tx_frequency(v)));
 +	}
 +
++	// Clean replacement on a state/caller transition (Sean's Dec 29 video:
++	// the idle channel name ghosted through the caller as RX started).
++	// The frame buffer is fully redrawn either way, but the flush sends
++	// only rows whose hash changed, in bands, so a transition frame can
++	// leave the strip, header and card showing two states at once while
++	// it goes out. A changed signature forces every row out in that one
++	// flush: strip pill, header word and card replace together, and no
++	// stale row of the old state can persist. The timer ticking, RSSI
++	// and the meter are not in the signature, so steady frames keep
++	// their partial flushes. A fallback screen in between needs no
++	// reset: its rows differ from this frame's hashes and go out anyway.
++	{
++		uint32_t sig = (uint32_t)ui_style << 24 | (uint32_t)density << 20 |
++			(uint32_t)ui_theme << 16 | (lg ? 1u << 15 : 0) |
++			(receiving ? 1u << 14 : 0) | (transmitting ? 1u << 13 : 0) |
++			(denied ? 1u << 12 : 0) | (rx ? 1u << 11 : 0) |
++			(s->scanning ? 1u << 10 : 0) | (s->locked ? 1u << 9 : 0) |
++			(s->entry ? 1u << 8 : 0);
++#if CONFIG_DUAL_WATCH
++		sig |= (s->dual.on ? 1u << 7 : 0) | (uint32_t)s->dual.sel << 6 |
++			(uint32_t)s->dual.rx << 4;
++#endif
++		for (const char *p = frame->call; *p; p++)
++			sig = sig * 33u + (uint8_t)*p;
++		if (!pro_prev_valid || sig != pro_prev_sig)
++			gfx_invalidate();
++		pro_prev_sig = sig;
++		pro_prev_valid = true;
++	}
++
 +	gfx_clear(CU_BG);
 +	cu_strip(v, s, v->state, NULL);
 +	int x0 = CU_STRIP_X_PAD, bw = w - 2 * CU_STRIP_X_PAD, cx = w / 2, inner = bw - 24;
@@ -308,19 +340,51 @@ index 95f02d2..4904fe5 100644
 +	if (!s->entry)
 +		cu_temp_dot(frame->buf, sizeof frame->buf, v->temporary);
 +	cu_upper(frame->up, sizeof frame->up, frame->buf);
-+	cu_text_px(40, cx, y + (lg ? 38 : 28), rx && frame->call[0] ? frame->call : frame->up,
-+		   s->entry ? CU_AMBER : transmitting ? RGB565(255, 0, 0) : denied ? CU_AMBER :
-+		   rx ? RGB565(0, 255, 0) : CU_TAN,
-+		   CU_CENTER, inner);
++	// The DMR call timer's lane (Sean's Dec 29 video: 0:01 sat on the last
++	// caller digit). While a DMR call is in, the main line gives up the
++	// card's top-right lane the timer draws in -- measured from the timer
++	// text itself, at least a "00:00" wide so the caller does not shift
++	// when the timer appears at 0:01, plus its right pad and a gap. The
++	// line centers in what is left, shrinking a face only when it must,
++	// so the caller stays main and never runs under the timer in any
++	// style, density, compact or large text. No timer, no lane: idle,
++	// TX and the other modes keep the full centered line.
++	int main_x = cx, main_w = inner;
 +#if CONFIG_DMR
-+	if (rx && v->ch.mode == RADIO_MODE_DMR && v->dmr.call_ms != 0) {
++	bool dmr_timer = rx && v->ch.mode == RADIO_MODE_DMR;
++	if (dmr_timer) {
 +		uint32_t sec = v->dmr.call_ms / 1000u;
 +		sb_init(&b, frame->rest, sizeof frame->rest);
 +		sb_u32(&b, sec / 60u, 1);
 +		sb_chr(&b, ':');
 +		sb_u32(&b, sec % 60u, 2);
-+		cu_text(L->small, x0 + bw - 10, y + 12, frame->rest, RGB565(0, 255, 0), CU_RIGHT, 56);
++		int tw = cu_tw(L->small, frame->rest);
++		int lane_w = cu_tw(L->small, "00:00");
++		if (tw > lane_w)
++			lane_w = tw;
++		if (lane_w > 56)
++			lane_w = 56;	// the timer's own draw cap below
++		int lane = lane_w + 16;	// right pad 10 + gap 6
++		main_w = inner - lane;
++		main_x = cx - lane / 2;
 +	}
++#endif
++	const char *main_text = rx && frame->call[0] ? frame->call : frame->up;
++	int main_px = 40;
++#if !CONFIG_UI_BUBBLE_FONT
++	// Without the proportional font cu_text_px falls from the large face
++	// straight to small when the text is too wide; step through medium
++	// first so a long caller beside the timer lane stays main-sized.
++	if (cu_tw(L->large, main_text) > main_w)
++		main_px = 31;
++#endif
++	cu_text_px(main_px, main_x, y + (lg ? 38 : 28), main_text,
++		   s->entry ? CU_AMBER : transmitting ? RGB565(255, 0, 0) : denied ? CU_AMBER :
++		   rx ? RGB565(0, 255, 0) : CU_TAN,
++		   CU_CENTER, main_w);
++#if CONFIG_DMR
++	if (dmr_timer && v->dmr.call_ms != 0)
++		cu_text(L->small, x0 + bw - 10, y + 12, frame->rest, RGB565(0, 255, 0), CU_RIGHT, 56);
 +#endif
 +	if (denied)
 +		str_copy(frame->l1, sizeof frame->l1, deny_reason(v, frame->rest, sizeof frame->rest));
@@ -708,7 +772,7 @@ index 9ba99f8..64a42a2 100644
  	test_startup_pin();
  #endif
 diff --git a/tests/host/sim/ui_sim.c b/tests/host/sim/ui_sim.c
-index ad1caa6..53feffc 100644
+index ad1caa6..ce7018c 100644
 --- a/tests/host/sim/ui_sim.c
 +++ b/tests/host/sim/ui_sim.c
 @@ -792,6 +792,9 @@ bool ui_svc_setting_set(uint8_t id, int32_t value)
@@ -721,7 +785,35 @@ index ad1caa6..53feffc 100644
  	// Deleted styles (1-4) store as Mr513, as ui_svc_storage.c maps them.
  	if (id == UI_SET_CLASSIC_STYLE && value >= 1 && value <= 4)
  #if CONFIG_UI_BUBBLES
-@@ -3287,6 +3290,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
+@@ -2114,6 +2117,7 @@ static void rx_start(uint32_t src, uint32_t dst, bool group, const char *alias)
+ 	view.dmr.state = RDMR_RX;
+ 	view.dmr.rssi_dbm = -71;
+ 	view.dmr.rx_decrypt = view.dmr.rx_privacy_blocked = false;
++	view.dmr.call_ms = 0;
+ 	memset(&view.dmr.call, 0, sizeof view.dmr.call);
+ 	view.dmr.call.src = src;
+ 	view.dmr.call.dst = group ? dst : view.dmr.own_id;
+@@ -2144,6 +2148,7 @@ static void rx_end(void)
+ 	if (!rx_on)
+ 		return;
+ 	rx_on = false;
++	view.dmr.call_ms = 0;
+ 	view.dmr.last = view.dmr.call;
+ 	view.dmr.last_ms = now_ms;
+ 	view.state = RS_IDLE;
+@@ -3094,6 +3099,11 @@ static void step(void)
+ #endif
+ 	if (view.state == RS_TX)
+ 		view.tx_elapsed_ms += TICK_MS;
++	if (rx_on) {	// the DMR call timer, as the radio core's view carries it
++		view.dmr.call_ms += TICK_MS;
++		if (view.dmr.call_ms % 1000u == 0)
++			changed();
++	}
+ 	if (ptt_up_at && now_ms >= ptt_up_at) {
+ 		ptt_up_at = 0;
+ 		input_event_t ev = { ACT_PTT, GESTURE_UP, 0, false };
+@@ -3287,6 +3297,7 @@ void sim_reset(const sim_geom_t *g, sim_map_t map)
  	ui_svc_setting_set(UI_SET_HOME_ZONE, 1);
  	ui_svc_setting_set(UI_SET_SCAN_CHANNEL_NUMBER, 1);
  	ui_svc_setting_set(UI_SET_HOME_TEXT_COLOR, 0);
@@ -729,7 +821,7 @@ index ad1caa6..53feffc 100644
  	ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, 0);
  	ui_svc_setting_set(UI_SET_BRIGHTNESS, 100);
  	ui_svc_setting_set(UI_SET_TOT_S, 180);
-@@ -4460,6 +4464,13 @@ static bool run_token(char *t, char *err, size_t len)
+@@ -4460,6 +4471,13 @@ static bool run_token(char *t, char *err, size_t len)
  		return true;
  	}
  #endif
@@ -744,7 +836,7 @@ index ad1caa6..53feffc 100644
  		board.bands = extended_bands;
  		board.band_count = sizeof extended_bands / sizeof extended_bands[0];
 diff --git a/tests/host/uiFlowTest.c b/tests/host/uiFlowTest.c
-index 846ac28..19bc78c 100644
+index 846ac28..d29a4b9 100644
 --- a/tests/host/uiFlowTest.c
 +++ b/tests/host/uiFlowTest.c
 @@ -346,7 +346,7 @@ static const flow_t flows[] = {
@@ -799,7 +891,7 @@ index 846ac28..19bc78c 100644
  #else
  			    "back ok 7 2 up up expect:focus=Scan_channel_number ok long:back wait:2000",
  #endif
-@@ -3037,6 +3041,286 @@ static void lock_persistence_checks(void)
+@@ -3037,6 +3041,382 @@ static void lock_persistence_checks(void)
  	printf("# Lock persistence checked\n");
  }
  
@@ -878,6 +970,100 @@ index 846ac28..19bc78c 100644
 +	if (!sim_run("rxend wait:300 pttdown wait:300 expect:shows=TX expect:shows=PRO pttup", err, sizeof err)) {
 +		printf("FAIL Pro TX: %s\n", err);
 +		fails++;
++	}
++	// Caller + DMR call timer (Sean's Dec 29 video): the timer at the card's
++	// top right sat on the last caller digit, and the idle channel name
++	// ghosted through the caller on the transition. The caller keeps a
++	// reserved timer lane in every style, density, compact-dual and large
++	// text, stays on the main line large, and caller on/off replaces the
++	// header+card cleanly (no caller ink left in the card when it ends).
++	{
++		static const struct { int density, large, compact; } cases[] = {
++			{ 0, 0, 0 }, { 1, 0, 0 }, { 2, 0, 0 }, { 3, 0, 0 },
++			{ 0, 1, 0 }, { 3, 1, 0 }, { 0, 0, 1 }, { 2, 0, 1 },
++		};
++		for (unsigned i = 0; i < sizeof styles / sizeof styles[0]; i++) {
++			for (unsigned k = 0; k < sizeof cases / sizeof cases[0]; k++) {
++				sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++				ui_svc_setting_set(UI_SET_LARGE_TEXT, cases[k].large);
++				ui_apply_setting(UI_SET_LARGE_TEXT, cases[k].large);
++				ui_svc_setting_set(UI_SET_MR_DENSITY, cases[k].density);
++				ui_apply_setting(UI_SET_MR_DENSITY, cases[k].density);
++				ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, cases[k].compact);
++				ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, cases[k].compact);
++				ui_svc_setting_set(UI_SET_CLASSIC_STYLE, styles[i].style);
++				ui_apply_setting(UI_SET_CLASSIC_STYLE, styles[i].style);
++				ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++				ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++				char issues[1][160];
++				int card_y = 39 + (cases[k].large ? 12 :
++						   cases[k].density == 1 ? 12 :
++						   cases[k].density == 2 ? 24 : 0) +
++					     (cases[k].large ? 22 : 18);
++				int card_h = cases[k].large ? 120 : 88;
++				bool ok = sim_run("wait:300 expect:shows=PRO expect:shows=COUNTY_DMR",
++						  err, sizeof err);
++				// Unknown caller by number (the video's case), long enough
++				// for the 0:02 timer to be on the card
++				ok = ok && sim_run("rx:3198815,91,g wait:2600 expect:shows=3198815 "
++						   "expect:hides=COUNTY_DMR", err, sizeof err);
++				bool timer_ink = false;
++				for (int py = card_y + 4; py < card_y + 20 && !timer_ink; py++)
++					for (int px = 196; px < 233; px++)
++						if (gfx_get_pixel(px, py) == RGB565(0, 255, 0))
++							timer_ink = true;
++				if (!ok || !timer_ink || sim_text_height("3198815") < 20 ||
++				    sim_layout_issues(issues, 1)) {
++					printf("FAIL Pro caller/timer style %u density %d large %d "
++					       "compact %d: %s (height %d, timer %d, %s)\n",
++					       styles[i].style, cases[k].density, cases[k].large,
++					       cases[k].compact, err, sim_text_height("3198815"),
++					       (int)timer_ink, issues[0]);
++					fails++;
++				}
++				// Caller off: the channel name is back and no caller/timer
++				// green ink is left anywhere in the card (no ghost). The
++				// target line legitimately changes to the reply talkgroup,
++				// so this checks the caller ink, not a whole-card checksum.
++				ok = sim_run("rxend wait:400 expect:shows=COUNTY_DMR", err, sizeof err);
++				bool green_left = false;
++				for (int py = card_y + 2; py < card_y + card_h - 4 && !green_left; py++)
++					for (int px = 6; px < 234; px++)
++						if (gfx_get_pixel(px, py) == RGB565(0, 255, 0))
++							green_left = true;
++				if (!ok || green_left || sim_layout_issues(issues, 1)) {
++					printf("FAIL Pro caller off clean style %u density %d large %d "
++					       "compact %d: %s (%s)\n", styles[i].style,
++					       cases[k].density, cases[k].large, cases[k].compact,
++					       err, issues[0]);
++					fails++;
++				}
++			}
++		}
++		// A named caller (wider than the number) keeps the lane too
++		sim_reset(sim_geom_find("240x320"), SIM_MAP_K);
++		ui_svc_setting_set(UI_SET_LARGE_TEXT, 0);
++		ui_apply_setting(UI_SET_LARGE_TEXT, 0);
++		ui_svc_setting_set(UI_SET_MR_DENSITY, 0);
++		ui_apply_setting(UI_SET_MR_DENSITY, 0);
++		ui_svc_setting_set(UI_SET_HOME_COMPACT_DUAL, 0);
++		ui_apply_setting(UI_SET_HOME_COMPACT_DUAL, 0);
++		ui_svc_setting_set(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_apply_setting(UI_SET_CLASSIC_STYLE, UI_STYLE_CARD_HOME);
++		ui_svc_setting_set(UI_SET_HOME_LAYOUT, 1);
++		ui_apply_setting(UI_SET_HOME_LAYOUT, 1);
++		char issues[1][160];
++		if (!sim_run("wait:300 rx:9991234,91,g wait:2600 expect:shows=Q1ABC_JOE",
++			     err, sizeof err) || sim_text_height("Q1ABC JOE") < 20 ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro named caller/timer: %s (height %d, %s)\n", err,
++			       sim_text_height("Q1ABC JOE"), issues[0]);
++			fails++;
++		}
++		if (!sim_run("rxend wait:300", err, sizeof err)) {
++			printf("FAIL Pro named caller off: %s\n", err);
++			fails++;
++		}
 +	}
 +	// Menu row: appended after Language, OK cycles Standard/Pro in place (ST_LIST, no picker screen),
 +	// down-paths above unchanged; group labels render uppercase, values as written
@@ -972,7 +1158,7 @@ index 846ac28..19bc78c 100644
 +			printf("FAIL Pro DW strip DMR other: %s\n", err);
 +			fails++;
 +		}
-+		if (!sim_run("tune:b rx:9991234,91,g wait:400 expect:shows=Q1ABC_JOE "
++		if (!sim_run("tune:b rx:9991234,91,g wait:2600 expect:shows=Q1ABC_JOE "
 +			     "expect:shows=METRO_DMR expect:shows=444.5000 expect:shows=RX",
 +			     err, sizeof err) || sim_text_height("Q1ABC JOE") < 20 ||
 +		    gfx_get_pixel(4, 201) != RGB565(0, 255, 0) ||
@@ -996,11 +1182,13 @@ index 846ac28..19bc78c 100644
 +			printf("FAIL Pro DW strip swap: %s\n", err);
 +			fails++;
 +		}
-+		if (!sim_run("tune:a rx:9995678,3100,g wait:400 expect:shows=Q1XYZ_JODI "
++		if (!sim_run("tune:a rx:9995678,3100,g wait:2600 expect:shows=Q1XYZ_JODI "
 +			     "expect:shows=COUNTY_DMR expect:shows=453.6250 expect:shows=RX",
 +			     err, sizeof err) || sim_text_height("Q1XYZ JODI") < 20 ||
-+		    gfx_get_pixel(4, 201) != RGB565(0, 255, 0)) {
-+			printf("FAIL Pro DW strip RX swapped/caller main: %s\n", err);
++		    gfx_get_pixel(4, 201) != RGB565(0, 255, 0) ||
++		    sim_layout_issues(issues, 1)) {
++			printf("FAIL Pro DW strip RX swapped/caller main: %s (height %d, %s)\n",
++			       err, sim_text_height("Q1XYZ JODI"), issues[0]);
 +			fails++;
 +		}
 +		// DW off again: sparkline back, strip gone (the DW-off screen unchanged)
@@ -1086,7 +1274,7 @@ index 846ac28..19bc78c 100644
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
  // Trunk following as cards (Mr/Bubble/Default), plus scan/entry in cards
  static void trunk_card_checks(void)
-@@ -3639,7 +3923,7 @@ int main(int argc, char **argv)
+@@ -3639,7 +4019,7 @@ int main(int argc, char **argv)
  {
      (void)argc; (void)argv;
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
@@ -1095,7 +1283,7 @@ index 846ac28..19bc78c 100644
  #endif
  #if CONFIG_UI_COLOR
      if (argc > 1 && !strcmp(argv[1], "--deleted-styles")) { deleted_style_theme_checks(); return fails != 0; }
-@@ -3647,6 +3931,7 @@ int main(int argc, char **argv)
+@@ -3647,6 +4027,7 @@ int main(int argc, char **argv)
  #endif
  	lock_persistence_checks();
  #if CONFIG_UI_KAWAII && CONFIG_UI_COLOR && CONFIG_UI_BUBBLES
