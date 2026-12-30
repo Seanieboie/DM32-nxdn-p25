@@ -242,7 +242,7 @@ jobs:
               # code is unreferenced there, and it keeps DMR call replay.
               REPLAY_OFF=""
               if [ "$PRESET" = multimode ]; then REPLAY_OFF=" CONFIG_DMR_REPLAY=n CONFIG_AIR_RAW=n"; fi
-              export MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_MDC1200=y$REPLAY_OFF"
+              export MAKEFLAGS="CROSS=$GITHUB_WORKSPACE/toolchain/bin/csky-elf- CONFIG_MDC1200=y CONFIG_DMR_IP_GATEWAY=n CONFIG_NET_PPP=n$REPLAY_OFF"
               make -j4 BOARD=dm32 VARIANT="$PRESET" RFOUNDRY_PRESET="$PRESET" GITVERSION="${GITHUB_SHA::8}" GITDIRTY= \
                 RFOUNDRY_GIT_TIME="$(git show -s --format=%ct "$GITHUB_SHA")" all stack-check
               python3 tools/release.py --board dm32 --variant "$PRESET" --version "$VERSION" \

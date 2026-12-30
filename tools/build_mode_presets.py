@@ -63,7 +63,7 @@ def main():
         modes = variants[variant]
         config = ["# SPDX-License-Identifier: GPL-3.0-or-later", "# Copyright (c) 2026 lyra XE1POC"]
         config.extend(f"CONFIG_{name} ?= {'y' if mode in modes else 'n'}" for mode, name in SWITCHES.items())
-        config.extend(("CONFIG_NET_HTTP ?= n", "CONFIG_SFR ?= n", "CONFIG_MDC1200 ?= y"))
+        config.extend(("CONFIG_NET_HTTP ?= n", "CONFIG_SFR ?= n", "CONFIG_MDC1200 ?= y", "CONFIG_DMR_IP_GATEWAY ?= n", "CONFIG_NET_PPP ?= n"))
         (tree / "config" / "variants" / f"{variant}.mk").write_text("\n".join(config) + "\n", encoding="utf-8")
         # The prepared tree carries P25 Phase 2 (tools/build_current.py full build). Presets with
         # P25 compile that code, so DMR call replay stays off there (the RAM trade Phase 2 needs,
