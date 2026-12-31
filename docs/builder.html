@@ -161,7 +161,7 @@
   <div class="fork">Fork version: MR513 V2.0</div>
   <p class="subtitle">Baofeng DM-32UV only. Pick features, check the size, then download or build — flashing is on its own page next.</p>
 </header>
-<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html" aria-current="page">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html">Radio manuals</a><a href="changelog.html">Changelog</a><a href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Latest release</a></nav>
+<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html" aria-current="page">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html">Radio manuals</a><a href="changelog.html">Changelog</a><a href="release.html">Latest release</a></nav>
 <div id="picker"></div>
 
 <main class="grid">
@@ -238,13 +238,15 @@
 <section class="lower">
   <div class="card" aria-labelledby="h-public">
     <h2 id="h-public">Preset downloads — DM-32UV</h2>
-    <p>Every preset, plainly: only <b>MR513 Full</b> is prebuilt in the
-       latest GitHub Release today. The other presets are not fake
-       downloads — pick one and it loads above, then run the custom
-       build below (Sean only) or tick boxes to make your own.</p>
+    <p><b>MR513 Full</b> is ready to download now. The other presets
+       are not prebuilt yet — <b>Load preset</b> puts those choices in
+       the picker above.</p>
     <div class="preset-downloads">
-      <p><b>MR513 Full</b> — everything that fits, build #301.<br>
-      <a class="btn solid" id="release-link" href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Download MR513 Full (latest release)</a></p>
+      <p><b>MR513 Full</b> — everything that fits, build #301.
+      Clicking download starts the file right away.<br>
+      <a class="btn solid" id="release-link" href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/download/v2026.12.31-be67dce5/rfoundry-dm32-2026.12.31-be67dce5.bin" download>Download MR513 Full (.bin)</a>
+      <a class="btn" id="release-json-link" href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/download/v2026.12.31-be67dce5/rfoundry-dm32-2026.12.31-be67dce5.json" download>Download matching .json</a><br>
+      <span class="fine" id="release-version">Latest release: v2026.12.31-be67dce5</span></p>
       <p><b>Lite</b> — DMR/P25/NXDN + APRS map, room to spare. Not prebuilt yet.<br>
       <button class="btn" type="button" data-select-preset="lite">Load Lite preset</button></p>
       <p><b>Trunk Listener</b> — DMR/P25/NXDN + Trunk board. Not prebuilt yet.<br>
@@ -254,17 +256,19 @@
       <p><b>Analog + APRS</b> — DMR core + APRS map + spectrum. Not prebuilt yet.<br>
       <button class="btn" type="button" data-select-preset="analog-aprs">Load Analog + APRS preset</button></p>
     </div>
-    <p class="fine">Full download: take the plain
-       <code>rfoundry-dm32-&lt;date&gt;-&lt;commit&gt;.bin</code> from the release
-       (not a <code>-p25p2</code> or <code>modes-*</code> image), then flash it on the
-       <a href="flash.html">Flash page</a>. See <a href="changelog.html">Changelog</a> for what changed.</p>
+    <p class="fine">Download both files: the <code>.bin</code> is the firmware and the
+       matching <code>.json</code> lets the <a href="flash.html">Flash page</a> check you
+       picked the right file. Back up your radio first. The <code>.bin</code> has no
+       voice codec in it, so read the codec warning on the Flash page before writing.</p>
   </div>
 
   <div class="card" id="custom-panel" aria-labelledby="h-custom">
-    <h2 id="h-custom">Custom build — Sean only</h2>
-    <p>Changed any box? That is a custom build. It runs on GitHub Actions
-       (<code>Seanieboie/DM32-nxdn-p25</code>, workflow <code>feature-picker.yml</code>)
-       and takes about 25 minutes.</p>
+    <h2 id="h-custom">Custom build</h2>
+    <p>Use this only if you changed the feature choices above. A custom
+       build runs on GitHub Actions
+       (<code>Seanieboie/DM32-nxdn-p25</code>, workflow <code>feature-picker.yml</code>),
+       takes about 25 minutes, and needs a GitHub token with access to
+       that repo to start it. MR513 Full above needs none of this.</p>
     <p class="fine">Paste a fine-grained GitHub token (PAT) for that one repo with
        <b>Actions: read and write</b>. It is stored only in this browser
        (<code>localStorage</code>), never put in this page's code, and sent only to
@@ -307,10 +311,13 @@ const CONFIG = {
   repo: "DM32-nxdn-p25",
   workflowFile: "feature-picker.yml",   // workflow_dispatch workflow in the repo
   ref: "main",
-  // Public MR513 Full download: latest release (plain .bin asset).
-  // Verified Dec 30, 2026: releases/latest resolves to the current
-  // plain build. Other presets are not prebuilt there yet.
-  releaseUrl: "https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest",
+  // MR513 Full downloads directly: clicking the button starts the
+  // file, with no guide or GitHub page in between (Sean, Dec 31, 2026).
+  // These pinned links are the fallback; resolveLatestRelease() below
+  // points them at the newest release's plain .bin + matching .json.
+  releaseTag: "v2026.12.31-be67dce5",
+  releaseBinUrl: "https://github.com/Seanieboie/DM32-nxdn-p25/releases/download/v2026.12.31-be67dce5/rfoundry-dm32-2026.12.31-be67dce5.bin",
+  releaseJsonUrl: "https://github.com/Seanieboie/DM32-nxdn-p25/releases/download/v2026.12.31-be67dce5/rfoundry-dm32-2026.12.31-be67dce5.json",
   patStorageKey: "mr513_github_pat",
   pollMs: 15000,
   pollTimeoutMs: 40 * 60 * 1000
@@ -596,7 +603,7 @@ function update() {
   const lines = [
     ["Preset: ", exact ? preset.label : "Custom (based on " + preset.label + ")"]
   ].concat(counts.map(function (c) { return ["", c]; }))
-   .concat([["Est. build time: ", exact ? "instant download" : "~25 min on GitHub"]]);
+   .concat([["Est. build time: ", exact && preset.id === "mr513-full" ? "instant download" : "~25 min on GitHub"]]);
   lines.forEach(function (pair) {
     const li = document.createElement("li");
     li.appendChild(document.createTextNode(pair[0]));
@@ -611,17 +618,21 @@ function update() {
     buildBtn.textContent = "Too big — uncheck something";
     buildHint.textContent = "Over the flash or RAM limit. Nothing builds until both meters fit.";
     dispatchHint.textContent = "Fix the size first — custom build is disabled while over limit.";
+  } else if (exact && preset.id === "mr513-full") {
+    buildBtn.textContent = "Download MR513 Full";
+    buildHint.textContent = "Ready-made latest release. Clicking downloads the .bin " +
+      "right away — also grab the matching .json under Preset downloads below.";
+    dispatchHint.textContent = "MR513 Full is ready-made — no custom build needed.";
   } else if (exact) {
-    buildBtn.textContent = "Download " + preset.label;
-    buildHint.textContent = "Preset exactly as-is: public download, no token needed. " +
-      "You get one .bin file, ready to flash.";
-    dispatchHint.textContent = "This is an exact preset — use the public download. " +
-      "Tick or untick a box to make it custom.";
+    buildBtn.textContent = "Build " + preset.label;
+    buildHint.textContent = preset.label + " is not prebuilt yet, so it needs a " +
+      "custom build below. MR513 Full is the ready-made download.";
+    dispatchHint.textContent = preset.label + " needs a custom build below.";
   } else {
     buildBtn.textContent = "Build my firmware";
     buildHint.textContent = "Custom pick: builds on GitHub Actions (~25 min). " +
       "You get one .bin file, ready to flash.";
-    dispatchHint.textContent = "Custom selection ready. Token required (Sean only).";
+    dispatchHint.textContent = "Custom selection ready. A GitHub token for this repo is required below.";
   }
   return { fits: fits, exact: exact, totals: t };
 }
@@ -629,15 +640,45 @@ function update() {
 buildBtn.addEventListener("click", function () {
   const s = update();
   if (!s.fits) return;
-  if (s.exact) {
-    window.open(CONFIG.releaseUrl, "_blank", "noopener");
+  if (s.exact && activePresetId === "mr513-full") {
+    /* Direct download: same click as the Preset downloads button,
+       no guide page, no GitHub page, no new tab. */
+    document.getElementById("release-link").click();
   } else {
     document.getElementById("custom-panel").scrollIntoView({ behavior: "smooth" });
     document.getElementById("pat").focus({ preventScroll: true });
   }
 });
 
-document.getElementById("release-link").href = CONFIG.releaseUrl;
+/* Point the MR513 Full buttons at the newest release's plain assets.
+   Plain asset = rfoundry-dm32-<date>-<commit>.bin exactly, which
+   excludes -p25p2 / multimode / dmr-fm / modes-* variants; the .json
+   must share its name. Any failure keeps the pinned fallback links,
+   so the buttons always download a real file. */
+async function resolveLatestRelease() {
+  try {
+    const res = await fetch(api("/releases/latest"), {
+      headers: { "Accept": "application/vnd.github+json" }
+    });
+    if (!res.ok) return;
+    const rel = await res.json();
+    const assets = rel.assets || [];
+    const bin = assets.find(function (a) {
+      return /^rfoundry-dm32-\d{4}\.\d{2}\.\d{2}-[0-9a-f]+\.bin$/i.test(a.name);
+    });
+    if (!bin) return;
+    const json = assets.find(function (a) {
+      return a.name === bin.name.replace(/\.bin$/i, ".json");
+    });
+    document.getElementById("release-link").href = bin.browser_download_url;
+    if (json) document.getElementById("release-json-link").href = json.browser_download_url;
+    if (rel.tag_name) {
+      document.getElementById("release-version").textContent =
+        "Latest release: " + rel.tag_name;
+    }
+  } catch (err) { /* keep pinned fallback links */ }
+}
+resolveLatestRelease();
 
 /* ---------------- PAT handling (localStorage only) ---------------- */
 const patInput = document.getElementById("pat");
@@ -714,7 +755,7 @@ dispatchBtn.addEventListener("click", async function () {
   const s = update();
   if (!s.fits) { logStatus("Over the size limit — uncheck something first."); return; }
   const pat = currentPat();
-  if (!pat) { logStatus("Paste your GitHub token first (Sean only)."); patInput.focus(); return; }
+  if (!pat) { logStatus("Paste your GitHub token first."); patInput.focus(); return; }
 
   building = true;
   dispatchBtn.disabled = true;

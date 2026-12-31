@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Latest MR513 release — DM-32UV download</title>
+<meta name="description" content="Download the latest MR513 Full firmware for the Baofeng DM-32UV directly: plain .bin plus matching .json, no GitHub page in between.">
+<style>
+  :root{
+    --bg:#04150d; --bg2:#062117; --card:#0a2e1f; --card2:#0d3826;
+    --line:#1f7a52; --line-soft:#175c3d;
+    --green:#2fe07a; --green-dark:#0b3d27; --ink:#04150d;
+    --text:#ffffff; --muted:#b9d6c6; --muted2:#8fb8a2;
+    --yellow:#ffc61a; --amber:#ffb400; --red:#ff4b3e;
+    --radius:14px;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0; background:radial-gradient(1200px 600px at 70% -10%, #0a3524 0%, var(--bg) 55%);
+    color:var(--text); font-family:system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.4; padding:28px clamp(14px,3vw,40px) 36px;
+  }
+  a{color:var(--green)}
+  :focus-visible{outline:3px solid var(--yellow); outline-offset:2px; border-radius:6px}
+  header{display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 24px; margin-bottom:20px}
+  h1{font-size:clamp(30px,4.5vw,44px); margin:0; letter-spacing:.2px}
+  .subtitle{color:var(--muted); font-size:clamp(15px,2vw,19px); margin:2px 0 0; flex-basis:100%}
+  .fork{margin-left:auto; color:var(--green); font-weight:700; font-size:17px; white-space:nowrap}
+  .grid{display:grid; grid-template-columns:250px 1.15fr 1.15fr 330px; gap:18px; align-items:start}
+  .col{display:grid; gap:18px; align-content:start}
+  .card{background:linear-gradient(180deg,var(--card2),var(--card)); border:1.5px solid var(--line);
+    border-radius:var(--radius); padding:16px 18px}
+  .card h2{margin:0 0 12px; font-size:18px; letter-spacing:.06em; text-transform:uppercase; color:var(--green)}
+  .card h2 .note{text-transform:none; letter-spacing:0; color:var(--muted2); font-size:12px; font-weight:600}
+  /* Presets */
+  .preset{display:block; width:100%; text-align:left; margin:0 0 10px; padding:11px 14px;
+    background:var(--green-dark); color:var(--text); border:1.5px solid var(--line);
+    border-radius:10px; font-size:17px; font-weight:600; cursor:pointer}
+  .preset:hover{border-color:var(--green)}
+  .preset[aria-pressed="true"]{background:var(--green); color:var(--ink); border-color:var(--green)}
+  .preset small{display:block; font-size:12.5px; font-weight:500; color:var(--muted); margin-top:2px}
+  .preset[aria-pressed="true"] small{color:#0a3a24}
+  /* Always on */
+  .always h2{color:var(--yellow)}
+  .locked{display:flex; align-items:center; gap:8px; padding:4px 0; font-size:15.5px}
+  .lock-tag{color:var(--yellow); font-size:10.5px; font-weight:800; text-transform:uppercase; letter-spacing:.05em}
+  /* Feature rows */
+  .feat{display:flex; align-items:flex-start; gap:10px; padding:6px 0; cursor:pointer}
+  .feat input{appearance:none; -webkit-appearance:none; flex:0 0 auto; width:24px; height:24px; margin:1px 0 0;
+    border:2px solid var(--line); border-radius:6px; background:transparent; cursor:pointer; position:relative}
+  .feat input:checked{background:var(--green); border-color:var(--green)}
+  .feat input:checked::after{content:""; position:absolute; left:7px; top:3px; width:6px; height:12px;
+    border:solid var(--ink); border-width:0 3.5px 3.5px 0; transform:rotate(42deg)}
+  .feat input:disabled{cursor:not-allowed; opacity:.55}
+  .feat input:disabled:checked{opacity:1}
+  .feat .lbl{flex:1 1 auto; font-size:16.5px}
+  .feat .desc{display:block; color:var(--muted2); font-size:12.5px}
+  .feat.is-coming .lbl,.feat.is-off .lbl{color:var(--muted)}
+  .feat.is-coming{cursor:not-allowed}
+  .size{flex:0 0 auto; text-align:right; color:var(--muted2); font-size:11.5px; line-height:1.35; padding-top:3px; white-space:nowrap}
+  .badge{display:inline-block; vertical-align:2px; margin-left:7px; padding:1px 7px; border:1.5px solid var(--yellow);
+    color:var(--yellow); border-radius:999px; font-size:10.5px; font-weight:800; letter-spacing:.06em; text-transform:uppercase}
+  .est-note{color:var(--muted2); font-size:12px; margin:10px 0 0}
+  /* Meters */
+  .meter-row{display:flex; justify-content:space-between; align-items:baseline; gap:10px; margin-top:14px}
+  .meter-row:first-of-type{margin-top:2px}
+  .meter-name{font-weight:800; font-size:17px}
+  .meter-nums{color:var(--muted); font-size:14.5px; font-variant-numeric:tabular-nums; text-align:right}
+  .bar{height:20px; border:1.5px solid var(--line); border-radius:999px; overflow:hidden; background:#052015; margin-top:6px}
+  .bar > div{height:100%; width:0; border-radius:999px; transition:width .25s ease, background .25s ease; background:var(--green)}
+  .bar > div.warn{background:var(--amber)} .bar > div.hot,.bar > div.over{background:var(--red)}
+  .free{font-size:14.5px; margin-top:5px; color:var(--green); font-variant-numeric:tabular-nums}
+  .free.warn{color:var(--amber)} .free.hot,.free.over{color:var(--red); font-weight:700}
+  .baseline-note{color:var(--muted2); font-size:13.5px; margin:16px 0 0}
+  /* Your build + button */
+  .summary{color:var(--muted); font-size:15.5px; margin:0; padding:0; list-style:none}
+  .summary li{padding:2.5px 0}
+  .summary b{color:var(--text)}
+  .build-btn{display:block; width:100%; margin-top:18px; padding:18px 14px; border:0; border-radius:var(--radius);
+    background:var(--green); color:var(--ink); font-size:clamp(19px,2.4vw,24px); font-weight:900;
+    letter-spacing:.02em; cursor:pointer; text-transform:uppercase}
+  .build-btn:hover:not(:disabled){filter:brightness(1.07)}
+  .build-btn:disabled{background:#5c2a26; color:#ffb3ab; cursor:not-allowed}
+  .build-hint{color:var(--muted); font-size:14.5px; margin:10px 2px 0}
+  /* Lower panels */
+  .lower{display:grid; grid-template-columns:1fr 1.4fr; gap:18px; margin-top:18px; align-items:start}
+  .lower p{color:var(--muted); margin:0 0 12px}
+  .btn{display:inline-block; padding:12px 18px; border-radius:10px; border:1.5px solid var(--green);
+    background:transparent; color:var(--green); font-size:16px; font-weight:800; cursor:pointer; text-decoration:none}
+  .btn.solid{background:var(--green); color:var(--ink)}
+  .btn:disabled{opacity:.45; cursor:not-allowed}
+  .placeholder-tag{display:inline-block; margin-left:8px; padding:1px 8px; border:1.5px dashed var(--yellow);
+    color:var(--yellow); border-radius:999px; font-size:11px; font-weight:800; text-transform:uppercase; letter-spacing:.05em}
+  label.field{display:block; font-weight:700; margin:14px 0 6px}
+  input[type="password"],input[type="text"]{width:100%; padding:12px 14px; border-radius:10px;
+    border:1.5px solid var(--line); background:#052015; color:var(--text); font-size:15px}
+  .row{display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; align-items:center}
+  .fine{color:var(--muted2); font-size:13px}
+  .status{background:#052015; border:1.5px solid var(--line-soft); border-radius:10px; padding:12px 14px;
+    margin-top:14px; font-size:14.5px; color:var(--muted); white-space:pre-wrap; word-break:break-word; min-height:52px}
+  .status:empty::before{content:"Build status will show here."; color:var(--muted2)}
+  code{background:#052015; border:1px solid var(--line-soft); border-radius:5px; padding:0 5px; font-size:.92em}
+  footer{color:var(--muted); margin-top:26px; font-size:15.5px}
+  @media (max-width:1180px){ .grid{grid-template-columns:230px 1fr 1fr} .col-side{grid-column:1/-1; grid-template-columns:1fr 1fr; display:grid} }
+  @media (max-width:820px){
+    .grid{grid-template-columns:1fr} .lower{grid-template-columns:1fr}
+    .col-side{grid-template-columns:1fr} .fork{margin-left:0}
+  }
+
+  nav.tabs{display:flex;gap:10px;margin:0 0 18px;flex-wrap:wrap}
+  nav.tabs a{padding:12px 20px;border:1.5px solid var(--line);border-radius:999px;color:var(--text);text-decoration:none;font-weight:800;background:var(--green-dark)}
+  nav.tabs a:hover{border-color:var(--green)}
+  .flash-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px;align-items:start}
+  .steps{margin:0;padding-left:22px;color:var(--muted)} .steps li{padding:5px 0}
+  .warn{border-color:var(--yellow)} .warn h2{color:var(--yellow)}
+  progress{width:100%;height:22px;accent-color:var(--green)}
+  input[type=file]{width:100%;color:var(--muted);margin:8px 0}
+  @media(max-width:820px){.flash-grid{grid-template-columns:1fr}}
+
+  /* Radio selector */
+  .radios{margin:0 0 18px}
+  .radios-intro{color:var(--muted);margin:0 0 14px;max-width:1100px}
+  .radio-group{margin:18px 0 10px;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+  .radio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+  .radio-card{background:linear-gradient(180deg,var(--card2),var(--card));border:1.5px solid var(--line);border-radius:var(--radius);padding:15px 16px;display:flex;flex-direction:column;gap:8px}
+  .radio-card.is-ready{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}
+  .radio-card h3{margin:0;font-size:17px;line-height:1.25}
+  .radio-meta{color:var(--muted2);font-size:13px}
+  .radio-note{color:var(--muted);font-size:14px;margin:0;flex:1}
+  .status-badge{display:inline-block;align-self:flex-start;padding:3px 10px;border:1.5px solid;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:.05em;text-transform:uppercase}
+  .status-ready{color:var(--ink);background:var(--green);border-color:var(--green)}
+  .status-beta{color:var(--yellow);border-color:var(--yellow)}
+  .status-planned{color:var(--muted);border-color:var(--muted2)}
+  .status-dev{color:var(--amber);border-color:var(--amber)}
+  .status-watch{color:#c9c9c9;border-color:#8a8a8a}
+  .radio-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px}
+  .radio-actions .btn{padding:9px 14px;font-size:14px}
+  button.btn[disabled]{opacity:.45;cursor:not-allowed}
+
+  .radio-pic{margin:0;background:radial-gradient(circle at 50% 30%,#1d7a4d,#0a3d28 72%);border:1.5px solid var(--line);border-radius:12px;padding:10px 8px 6px;text-align:center}
+  .radio-pic img{width:100%;max-width:190px;height:150px;object-fit:contain;display:block;margin:0 auto;background:radial-gradient(circle at 50% 35%,#123524,#071a10 75%);border-radius:8px}
+  .radio-pic-none{height:150px;display:flex;align-items:center;justify-content:center;color:#9fd8b8;font-size:13px;font-weight:700;line-height:1.5;background:radial-gradient(circle at 50% 35%,#123524,#071a10 75%);border-radius:8px}
+  .radio-pic figcaption{color:#dff5e8;font-size:11px;font-weight:700;letter-spacing:.04em;padding:4px 2px 2px}
+
+  /* Organized site: home hub + section pages */
+  nav.tabs a[aria-current="page"]{background:var(--green);color:var(--ink);border-color:var(--green)}
+  .hub{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:18px;margin:0 0 18px}
+  .hub-card{background:linear-gradient(180deg,var(--card2),var(--card));border:1.5px solid var(--line);border-radius:var(--radius);padding:20px}
+  .hub-card h2{margin:0 0 8px;font-size:21px;color:var(--green)}
+  .hub-card p{color:var(--muted);margin:0 0 16px}
+  .hub-card .step{color:var(--yellow);font-weight:900;letter-spacing:.06em;text-transform:uppercase;font-size:12px}
+  .page-intro{color:var(--muted);max-width:1000px;margin:0 0 18px;font-size:16.5px}
+  .manual-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
+  @media(max-width:820px){.manual-grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Latest MR513 release</h1>
+  <div class="fork">Fork version: MR513 V2.0</div>
+  <p class="subtitle">Baofeng DM-32UV only. Click download and the file starts right away.</p>
+</header>
+<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html">Radio manuals</a><a href="changelog.html">Changelog</a><a href="release.html" aria-current="page">Latest release</a></nav>
+<p class="page-intro">You need <b>two</b> files: the firmware <code>.bin</code> and its
+matching <code>.json</code> check file. Both download directly from the buttons
+below — no other page opens.</p>
+
+<section class="card" aria-labelledby="h-download">
+<h2 id="h-download">Download MR513 Full</h2>
+<ol class="steps">
+<li>Click <b>Download MR513 Full (.bin)</b>. The firmware file downloads right away. Its name looks like
+<code>rfoundry-dm32-2026.12.31-xxxxxxxx.bin</code> — date, then a short code.</li>
+<li>Click <b>Download matching .json</b>. It has the <b>exact same name</b> ending in
+<code>.json</code>, and the flasher uses it to check you picked the right file.</li>
+<li>Go to the <a href="flash.html">Flash page</a>. Back up your radio first, then flash the <code>.bin</code> + <code>.json</code> you just downloaded.</li>
+</ol>
+<p style="margin-top:16px"><a class="btn solid" id="release-link" href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/download/v2026.12.31-be67dce5/rfoundry-dm32-2026.12.31-be67dce5.bin" download>Download MR513 Full (.bin)</a>
+<a class="btn" id="release-json-link" href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/download/v2026.12.31-be67dce5/rfoundry-dm32-2026.12.31-be67dce5.json" download>Download matching .json</a><br>
+<span class="fine" id="release-version">Latest release: v2026.12.31-be67dce5</span></p>
+<p class="fine">The Flash page checks the file against the <code>.json</code> for you before writing.</p>
+</section>
+
+<section class="card warn" aria-labelledby="h-skip" style="margin-top:18px">
+<h2 id="h-skip">Do not download these</h2>
+<ul class="steps">
+<li><b>Source code (zip)</b> and <b>Source code (tar.gz)</b> — that is the program code for builders, not firmware for your radio.</li>
+<li>Anything with <code>-p25p2</code> in the name — experimental P25 Phase 2 test image. Only take it if you were told to test it.</li>
+<li><code>multimode</code>, <code>dmr-fm</code>, and <code>modes-*</code> files — smaller feature-subset images. The plain file above already includes everything that fits.</li>
+<li>Any release for a different radio. This release is <b>DM-32UV only</b> — the other radios on the home page have their own beta builds and manuals.</li>
+</ul>
+</section>
+
+<section class="card" aria-labelledby="h-before" style="margin-top:18px">
+<h2 id="h-before">Before you flash</h2>
+<ul class="steps">
+<li><b>Back up first</b> and keep the backup private — it holds your voice codec, calibration, and channels.</li>
+<li>The release <code>.bin</code> has <b>no voice codec in it</b> (the codec is not ours to hand out). Flashing it through factory update mode erases the codec slot, so DMR voice will not work until the codec is merged back. The <a href="flash.html">Flash page</a> explains this and checks your file before writing.</li>
+<li>Green on GitHub means the build compiled and passed tests. It does not by itself prove every feature on a real radio — see the <a href="changelog.html">Changelog</a> for what is confirmed.</li>
+<li>Only flash the plain <code>.bin</code> from the buttons above, with its same-name <code>.json</code>.</li>
+</ul>
+</section>
+<footer>
+  MR513 V2.0 · Responsible: Sean WW4EOC · Green size = fits. Your cards, About and TX/RX colors can never be removed.
+</footer>
+<script>
+"use strict";
+/* Keep the download buttons on the newest release's plain assets
+   (rfoundry-dm32-<date>-<commit>.bin + same-name .json, which excludes
+   -p25p2 / multimode / dmr-fm / modes-*). Any failure keeps the
+   pinned fallback links in the buttons, so they always download. */
+(async function () {
+  try {
+    const res = await fetch("https://api.github.com/repos/Seanieboie/DM32-nxdn-p25/releases/latest", {
+      headers: { "Accept": "application/vnd.github+json" }
+    });
+    if (!res.ok) return;
+    const rel = await res.json();
+    const assets = rel.assets || [];
+    const bin = assets.find(function (a) {
+      return /^rfoundry-dm32-\d{4}\.\d{2}\.\d{2}-[0-9a-f]+\.bin$/i.test(a.name);
+    });
+    if (!bin) return;
+    const json = assets.find(function (a) {
+      return a.name === bin.name.replace(/\.bin$/i, ".json");
+    });
+    document.getElementById("release-link").href = bin.browser_download_url;
+    if (json) document.getElementById("release-json-link").href = json.browser_download_url;
+    if (rel.tag_name) {
+      document.getElementById("release-version").textContent = "Latest release: " + rel.tag_name;
+    }
+  } catch (err) { /* keep pinned fallback links */ }
+})();
+</script>
+</body>
+</html>
