@@ -161,7 +161,7 @@
   <div class="fork">Fork version: MR513 V2.0</div>
   <p class="subtitle">Baofeng DM-32UV only. Pick features, check the size, then download or build — flashing is on its own page next.</p>
 </header>
-<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html" aria-current="page">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html">Radio manuals</a><a href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Latest release</a></nav>
+<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html" aria-current="page">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html">Radio manuals</a><a href="changelog.html">Changelog</a><a href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Latest release</a></nav>
 <div id="picker"></div>
 
 <main class="grid">
@@ -237,15 +237,27 @@
 
 <section class="lower">
   <div class="card" aria-labelledby="h-public">
-    <h2 id="h-public">Preset download — public</h2>
-    <p>MR513 Full exactly as-is is the plain firmware in the latest
-       GitHub Release. No account, no token — download the plain
-       <code>rfoundry-dm32-&lt;date&gt;-&lt;commit&gt;.bin</code> (not a
-       <code>-p25p2</code> or <code>modes-*</code> image) and flash it on the <a href="flash.html">Flash page</a>.</p>
-    <p><a class="btn solid" id="release-link" href="#" target="_blank" rel="noopener">Download MR513 Full (latest release)</a></p>
-    <p class="fine">Lite, Trunk Listener, Digital Ham and Analog + APRS are
-       not prebuilt in the release yet — those picks run as a custom
-       build below.</p>
+    <h2 id="h-public">Preset downloads — DM-32UV</h2>
+    <p>Every preset, plainly: only <b>MR513 Full</b> is prebuilt in the
+       latest GitHub Release today. The other presets are not fake
+       downloads — pick one and it loads above, then run the custom
+       build below (Sean only) or tick boxes to make your own.</p>
+    <div class="preset-downloads">
+      <p><b>MR513 Full</b> — everything that fits, build #301.<br>
+      <a class="btn solid" id="release-link" href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Download MR513 Full (latest release)</a></p>
+      <p><b>Lite</b> — DMR/P25/NXDN + APRS map, room to spare. Not prebuilt yet.<br>
+      <button class="btn" type="button" data-select-preset="lite">Load Lite preset</button></p>
+      <p><b>Trunk Listener</b> — DMR/P25/NXDN + Trunk board. Not prebuilt yet.<br>
+      <button class="btn" type="button" data-select-preset="trunk-listener">Load Trunk Listener preset</button></p>
+      <p><b>Digital Ham</b> — all digital modes + APRS map + spectrum. Not prebuilt yet.<br>
+      <button class="btn" type="button" data-select-preset="digital-ham">Load Digital Ham preset</button></p>
+      <p><b>Analog + APRS</b> — DMR core + APRS map + spectrum. Not prebuilt yet.<br>
+      <button class="btn" type="button" data-select-preset="analog-aprs">Load Analog + APRS preset</button></p>
+    </div>
+    <p class="fine">Full download: take the plain
+       <code>rfoundry-dm32-&lt;date&gt;-&lt;commit&gt;.bin</code> from the release
+       (not a <code>-p25p2</code> or <code>modes-*</code> image), then flash it on the
+       <a href="flash.html">Flash page</a>. See <a href="changelog.html">Changelog</a> for what changed.</p>
   </div>
 
   <div class="card" id="custom-panel" aria-labelledby="h-custom">
@@ -798,6 +810,16 @@ dispatchBtn.addEventListener("click", async function () {
 });
 
 update();
+/* Preset download list: load a not-prebuilt preset into the picker. */
+document.querySelectorAll("[data-select-preset]").forEach(function (btn) {
+  btn.addEventListener("click", function () {
+    var target = document.querySelector('.preset[data-preset="' + btn.dataset.selectPreset + '"]');
+    if (target) target.click();
+    var panel = document.getElementById("custom-panel");
+    if (panel) panel.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+});
+
 </script>
 </body>
 </html>
