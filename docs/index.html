@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MR513 Firmware Builder & Flasher — DM-32UV</title>
-<meta name="description" content="Pick your MR513 features. We build your DM-32UV firmware.">
+<title>MR513 Firmware Builder & Flasher — DM-32UV ready, more radios planned</title>
+<meta name="description" content="MR513 firmware builder. DM-32UV is ready now; other RadioFoundry radios are listed with honest planned, beta, and watch-only labels.">
 <style>
   :root{
     --bg:#04150d; --bg2:#062117; --card:#0a2e1f; --card2:#0d3826;
@@ -117,6 +117,26 @@
   progress{width:100%;height:22px;accent-color:var(--green)}
   input[type=file]{width:100%;color:var(--muted);margin:8px 0}
   @media(max-width:820px){.flash-grid{grid-template-columns:1fr}}
+
+  /* Radio selector */
+  .radios{margin:0 0 18px}
+  .radios-intro{color:var(--muted);margin:0 0 14px;max-width:1100px}
+  .radio-group{margin:18px 0 10px;font-size:15px;letter-spacing:.06em;text-transform:uppercase;color:var(--green)}
+  .radio-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:14px}
+  .radio-card{background:linear-gradient(180deg,var(--card2),var(--card));border:1.5px solid var(--line);border-radius:var(--radius);padding:15px 16px;display:flex;flex-direction:column;gap:8px}
+  .radio-card.is-ready{border-color:var(--green);box-shadow:0 0 0 1px var(--green)}
+  .radio-card h3{margin:0;font-size:17px;line-height:1.25}
+  .radio-meta{color:var(--muted2);font-size:13px}
+  .radio-note{color:var(--muted);font-size:14px;margin:0;flex:1}
+  .status-badge{display:inline-block;align-self:flex-start;padding:3px 10px;border:1.5px solid;border-radius:999px;font-size:11px;font-weight:900;letter-spacing:.05em;text-transform:uppercase}
+  .status-ready{color:var(--ink);background:var(--green);border-color:var(--green)}
+  .status-beta{color:var(--yellow);border-color:var(--yellow)}
+  .status-planned{color:var(--muted);border-color:var(--muted2)}
+  .status-dev{color:var(--amber);border-color:var(--amber)}
+  .status-watch{color:#c9c9c9;border-color:#8a8a8a}
+  .radio-actions{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin-top:4px}
+  .radio-actions .btn{padding:9px 14px;font-size:14px}
+  button.btn[disabled]{opacity:.45;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -124,13 +144,30 @@
 <header>
   <h1>MR513&nbsp; Firmware Builder</h1>
   <div class="fork">Fork version: MR513 V2.0</div>
-  <p class="subtitle">Pick your features, build it, then flash your DM-32UV — all here.</p>
+  <p class="subtitle">Choose your radio first. DM-32UV is ready now — every other radio is labeled honestly below, with no fake downloads.</p>
 </header>
 <nav class="tabs" aria-label="MR513 tools">
-  <a href="#picker">1 · Pick features</a><a href="#flash">2 · Flash radio</a>
+  <a href="#radios">0 · Choose radio</a><a href="#picker">1 · Pick features (DM-32UV)</a><a href="#flash">2 · Flash radio</a>
   <a href="#program">3 · Program radio (CPS)</a><a href="cps.html">Web CPS</a><a href="#manual">Radio manual</a>
   <a href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Latest release</a>
 </nav>
+
+<section class="card radios" id="radios" aria-labelledby="h-radios">
+  <h2 id="h-radios">0 · Choose your radio</h2>
+  <p class="radios-intro"><b>MR513 is ready for the Baofeng DM-32UV only.</b>
+  Every other RadioFoundry radio is listed here with its honest status.
+  A radio gets a download, flash button, and size meter here only after an
+  MR513 image for that exact model has compiled and been measured — DM32
+  numbers are never reused for another radio. The picker, flasher, CPS, and
+  manual below are DM-32UV only until a card above says READY.</p>
+  <h3 class="radio-group">Supported upstream</h3>
+  <div class="radio-grid"><article class="radio-card is-ready"><span class="status-badge status-ready">READY</span><h3>Baofeng DM-32UV</h3><div class="radio-meta">HR_C7000 · 240×320 color</div><p class="radio-note">Full MR513 build #301: picker, flasher, Web + Windows CPS, and manual on this site.</p><div class="radio-actions"><a class="btn solid" href="#picker">Selected — pick features</a><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>TYT MD-UV380 / MD-UV390 / Retevis RT3S / MD-UV390 Plus</h3><div class="radio-meta">STM32F405 · 160×128 color</div><p class="radio-note">Next MR513 port. Compact dark-green theme planned; DM32 Pro/Dual/Trunk layouts do not copy to this screen without a redesign. No MR513 download or size meter yet.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>Baofeng DM-1701 / Retevis RT84</h3><div class="radio-meta">STM32F405 · 160×128 color</div><p class="radio-note">Same compact 160×128 MR513 planned as the UV380 family. No MR513 download yet.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>TYT MD-380 / MD-390 / Retevis RT3</h3><div class="radio-meta">STM32F405 · 160×128 color · one band per radio</div><p class="radio-note">Compact MR513 planned. A VHF-or-UHF choice will be required — check your exact model and band before flashing anything.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>Baofeng DM-1801 Pro</h3><div class="radio-meta">HR_C7000 · 128×64 mono</div><p class="radio-note">Text MR513 planned: About credit, caller ID, menu order. No color theme or cards on a mono screen. Not the old DM-1801 (2018–2021).</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>Radioddity DB25-D PRO / Kydera CDR-300UV</h3><div class="radio-meta">Mobile · HR_C7000 · 160×128 color</div><p class="radio-note">Compact mobile MR513 planned. Older FD6818 batches are untested upstream. No MR513 download yet.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>TYT MD-9600 / Retevis RT90</h3><div class="radio-meta">Mobile · STM32F405 · 128×64 mono</div><p class="radio-note">Text MR513 planned. Board revision will be required: V1–V3 proven upstream, V4 not run on a radio, V4A/V5 DMR TX dropout reported.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-planned">UPSTREAM ONLY — MR513 PLANNED</span><h3>Retevis RT10</h3><div class="radio-meta">902–928 MHz · HR_C7000 · no screen</div><p class="radio-note">Headless MR513 only: branding in CPS/About/debug text. No display features to port.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article></div>
+  <h3 class="radio-group">In development upstream</h3>
+  <div class="radio-grid"><article class="radio-card"><span class="status-badge status-beta">BETA — COMPILE ONLY</span><h3>AnyTone AT-D578UV / PRO / PLUS</h3><div class="radio-meta">Mobile · GD or AT CPU · 160×128 color</div><p class="radio-note">MR513 stage 1 compiled green (About, TX red/RX green, voltage kept); flashing is unconfirmed and no download is published here. GD vs AT version must be split before any release.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-dev">UPSTREAM IN DEVELOPMENT</span><h3>Radioddity GD-88 / Kydera DR-880UV</h3><div class="radio-meta">2× HR_C7000 · 320×240 color</div><p class="radio-note">Upstream itself is not finished. A wide MR513 layout may come later; no MR513 promise or date.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-dev">UPSTREAM IN DEVELOPMENT</span><h3>Baofeng DM-36 family</h3><div class="radio-meta">DM36UV/PRO/PLUS/Ultra, MD36UV, AT36D, GT36D · 240×320 color</div><p class="radio-note">Same screen class as DM32, so the closest future UI port — but upstream two-way FM/DMR checks are still pending.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article></div>
+  <h3 class="radio-group">Watch only — in progress / planned upstream</h3>
+  <div class="radio-grid"><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>AnyTone AT-D878UV / Plus / UVII Plus · AT-D868UV v2b</h3><div class="radio-meta">Upstream in progress</div><p class="radio-note">No usable MR513 build. Listed so you can see it coming; nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>Radioddity GD-77/GD-77S · TYT MD-760 · Baofeng DM-1801 (old)/DM-860 · RD-5R</h3><div class="radio-meta">128×64 · upstream in progress</div><p class="radio-note">TX/codec/update path still open upstream. Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>AnyTone AT-D890UV · BTECH DA-7X2/PRO · BridgeCom Maverick/Pro</h3><div class="radio-meta">Upstream partly tested</div><p class="radio-note">Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>AnyTone AT-D168UV/PRO · Radioddity GD-168/PRO</h3><div class="radio-meta">Upstream partly tested</div><p class="radio-note">Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>TYT MD-2017 / Retevis RT82</h3><div class="radio-meta">Builds on UV380 family · on-air open upstream</div><p class="radio-note">Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>Radioddity DB40-D / Kydera CDR-700UV</h3><div class="radio-meta">Mobile · upstream planned, follows GD-88</div><p class="radio-note">Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>AnyTone AT-D868UV (64 KB RAM)</h3><div class="radio-meta">Upstream planned, follows 878</div><p class="radio-note">Needs a build that fits 64 KB. Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article><article class="radio-card"><span class="status-badge status-watch">WATCH ONLY</span><h3>BTECH DMR-6X2/PRO · Alinco DJ-MD5 · Radioddity GD-AT10G</h3><div class="radio-meta">Upstream planned, follows 878</div><p class="radio-note">Nothing to download.</p><div class="radio-actions"><button class="btn" type="button" disabled aria-disabled="true">MR513 not available yet</button><a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">Upstream RadioFoundry</a></div></article></div>
+  <p class="fine">Radio list and upstream status: <a href="https://radiofoundry.org/radios/" target="_blank" rel="noopener">radiofoundry.org/radios</a> (checked Dec 31, 2026).</p>
+</section>
 <div id="picker"></div>
 
 <main class="grid">
@@ -250,6 +287,7 @@
 <section class="flash-grid" id="flash" aria-labelledby="h-flash">
   <div class="card">
     <h2 id="h-flash">Flash your DM-32UV</h2>
+    <p class="fine"><b>DM-32UV only.</b> This flasher does not cover any other radio in the selector above.</p>
     <p>Chrome or Edge on a desktop computer, programming cable plugged in, battery charged.
        This writes through the radio's factory update mode (PTT + SK1 at power-on).
        The bootloader is never written, so update mode can always recover the radio.</p>
@@ -292,7 +330,7 @@
 <section class="lower" id="program" aria-labelledby="h-program">
   <div class="card">
     <h2 id="h-program">Program your radio — MR513 CPS</h2>
-    <p>The MR513 CPS is the Windows radio programmer for the DM-32UV: channels, zones, contacts, every mode and ID, boot image, radio settings, and the feature picker (Firmware tab). Dark green, standalone — no browser needed to program.</p>
+    <p>The MR513 CPS is the Windows radio programmer for the DM-32UV only (not the other radios above): channels, zones, contacts, every mode and ID, boot image, radio settings, and the feature picker (Firmware tab). Dark green, standalone — no browser needed to program.</p>
     <ol class="steps">
       <li>Download and unzip the CPS below.</li>
       <li>Run only <code>MR513 DM32 CPS.exe</code> from the unzipped folder.</li>
@@ -305,7 +343,7 @@
   </div>
   <div class="card" id="manual" aria-labelledby="h-manual">
     <h2 id="h-manual">Radio manual</h2>
-    <p>The DM32 radio user manual — buttons, menus, layouts, modes, Tools (APRS, Spectrum, SSTV and more), step by step in plain language.</p>
+    <p>The DM-32UV radio user manual only (not the other radios above) — buttons, menus, layouts, modes, Tools (APRS, Spectrum, SSTV and more), step by step in plain language.</p>
     <p><a class="btn solid" href="https://raw.githubusercontent.com/Seanieboie/DM32-nxdn-p25/main/manual/DM32-Radio-User-Manual.pdf">Download radio manual (PDF)</a></p>
     <p><a class="btn" href="https://raw.githubusercontent.com/Seanieboie/DM32-nxdn-p25/main/manual/DM32-Radio-User-Manual.docx">Word version (DOCX)</a>
        <a class="btn" href="https://github.com/Seanieboie/DM32-nxdn-p25/blob/main/manual/DM32-Radio-User-Manual.md" target="_blank" rel="noopener">Read online</a></p>
