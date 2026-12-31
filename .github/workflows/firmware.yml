@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-# Every commit to main builds the DM-32UV firmware image without the AMBE codec, as the web flasher installs it, and
+# Commits to main (except docs, manual, cps and Markdown) build the MR513 DM-32UV firmware image without the AMBE codec, as the web flasher installs it, and
 # publishes it as a new release: v<YYYY.MM.DD>-<short commit>, with rfoundry-dm32-<version>.bin, its
 # rfoundry-release/1 manifest and SHA256SUMS. The web flasher (dm32-web-cps-flasher, its Sync firmware workflow) picks
 # up the latest release and installs it from then on.
@@ -11,8 +11,9 @@
 name: Firmware
 
 on:
-  push:
-    branches: [main]
+  push: {branches: [main], paths-ignore: ["docs/**", "manual/**", "cps/**", "**/*.md"]}
+    
+    
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -21,7 +22,7 @@ on:
         description: "Version name (default: YYYY.MM.DD-<short commit>); the release is v<version>"
         required: false
       title:
-        description: "Release title (default: NXDN-P25-DM32 <version>)"
+        description: "Release title (default: MR513 DM-32UV <version>)"
         required: false
 
 permissions:
@@ -282,28 +283,28 @@ jobs:
           set -eu
           TAG="v$VERSION"
           {
-            git log -1 --format='%B' "$GITHUB_SHA"
+            echo "## MR513 DM-32UV firmware $VERSION"; echo; echo "Built from commit ${GITHUB_SHA::8} on main."
             echo
             echo "---"
-            echo "Imagen sin códec AMBE para el Baofeng DM-32UV, compilada desde ${GITHUB_SHA::8}. El web flasher la instala sola"
-            echo "en unos minutos: https://donttellmeimcute.github.io/dm32-web-cps-flasher/ (toma el códec de tu propia radio)."
+            echo "AMBE-codec-free image for the Baofeng DM-32UV, built from ${GITHUB_SHA::8}. Flash it with the web flasher:"
+            echo "https://seanieboie.github.io/DM32-nxdn-p25/flash.html (it takes the codec from your own radio). Or download the plain .bin file below and load it in the flasher; the .json file is the release manifest, not a flash file. Guide: https://seanieboie.github.io/DM32-nxdn-p25/"
             echo
-            echo "Incluye la imagen P25 Phase 2 experimental (-p25p2), disponible por defecto en el flasher, junto a los perfiles anteriores."
-            echo "Phase 2 recibe llamadas de grupo sin cifrar desde canales P25T; su TX requiere una compilación con calibración RF medida."
-            echo "La imagen principal ya incluye P25 Phase 2 y vuelve a incluir la repetición de llamadas DMR; la experimental sigue omitiéndola. La interoperabilidad RF de Phase 2 sigue siendo experimental."
+            echo "Includes the experimental P25 Phase 2 image (-p25p2), the flasher default, alongside the previous profiles."
+            echo "Phase 2 receives unencrypted group calls from P25T channels; its TX requires a build with measured RF calibration."
+            echo "The main image already includes P25 Phase 2 and again includes DMR call replay; the experimental image still omits it. Phase 2 RF interoperability remains experimental."
             echo
-            echo "El firmware incluye TX de banco de 220 a 230 MHz mediante PTT manual en FM estrecha."
-            echo "Para medir la salida RF, conecta una carga ficticia de 50 Ω."
+            echo "The firmware includes 220 to 230 MHz bench TX via manual PTT in narrow FM."
+            echo "To measure RF output, connect a 50 ohm dummy load."; echo; echo "Before flashing: make a full backup of your radio (flash, codeplug and calibration) and keep it somewhere safe; use a charged battery or external power, and do not turn the radio off or disconnect the cable while it is flashing."
             echo
             echo '```'
             cat dist/SHA256SUMS
             echo '```'
           } > notes.md
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "${TITLE:-MR513 DM-32UV $VERSION}" --notes-file notes.md; gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           else
             gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
-              --title "${TITLE:-NXDN-P25-DM32 $VERSION}" --notes-file notes.md
+              --title "${TITLE:-MR513 DM-32UV $VERSION}" --notes-file notes.md
           fi
 
       # Optional: with a token that may run workflows in dm32-web-cps-flasher (secret FLASHER_TOKEN), the flasher
