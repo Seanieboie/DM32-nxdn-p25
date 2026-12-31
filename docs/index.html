@@ -128,8 +128,8 @@
 </header>
 <nav class="tabs" aria-label="MR513 tools">
   <a href="#picker">1 · Pick features</a><a href="#flash">2 · Flash radio</a>
+  <a href="#program">3 · Program radio (CPS)</a><a href="#manual">Radio manual</a>
   <a href="https://github.com/Seanieboie/DM32-nxdn-p25/releases/latest" target="_blank" rel="noopener">Latest release</a>
-  <a href="https://github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual" target="_blank" rel="noopener">Radio manual</a>
 </nav>
 <div id="picker"></div>
 
@@ -286,6 +286,30 @@
     </ol>
     <p class="fine">Codec note: the AMBE voice codec is DVSI/Baofeng property and is never hosted here.
        Images with a valid codec slot already merged are detected and flashed as-is.</p>
+  </div>
+</section>
+
+<section class="lower" id="program" aria-labelledby="h-program">
+  <div class="card">
+    <h2 id="h-program">Program your radio — MR513 CPS</h2>
+    <p>The MR513 CPS is the Windows radio programmer for the DM-32UV: channels, zones, contacts, every mode and ID, boot image, radio settings, and the feature picker (Firmware tab). Dark green, standalone — no browser needed to program.</p>
+    <ol class="steps">
+      <li>Download and unzip the CPS below.</li>
+      <li>Run only <code>MR513 DM32 CPS.exe</code> from the unzipped folder.</li>
+      <li>Plug in the programming cable, radio on.</li>
+      <li>Click <b>READ</b> first and save that backup. Do not WRITE until the backup checks out.</li>
+      <li>Edit channels/zones/contacts, then WRITE. Frequencies always show 4 decimals; NXDN uses RAN, DMR uses CC/TS, P25 uses NAC.</li>
+    </ol>
+    <p><a class="btn solid" href="https://raw.githubusercontent.com/Seanieboie/DM32-nxdn-p25/main/cps/MR513-DM32-CPS-PICKER276-2026-12-29.zip">Download MR513 CPS (picker build)</a></p>
+    <p class="fine">All CPS versions: <a href="https://github.com/Seanieboie/DM32-nxdn-p25/tree/main/cps" target="_blank" rel="noopener">github.com/Seanieboie/DM32-nxdn-p25/tree/main/cps</a></p>
+  </div>
+  <div class="card" id="manual" aria-labelledby="h-manual">
+    <h2 id="h-manual">Radio manual</h2>
+    <p>The DM32 radio user manual — buttons, menus, layouts, modes, Tools (APRS, Spectrum, SSTV and more), step by step in plain language.</p>
+    <p><a class="btn solid" href="https://raw.githubusercontent.com/Seanieboie/DM32-nxdn-p25/main/manual/DM32-Radio-User-Manual.pdf">Download radio manual (PDF)</a></p>
+    <p><a class="btn" href="https://raw.githubusercontent.com/Seanieboie/DM32-nxdn-p25/main/manual/DM32-Radio-User-Manual.docx">Word version (DOCX)</a>
+       <a class="btn" href="https://github.com/Seanieboie/DM32-nxdn-p25/blob/main/manual/DM32-Radio-User-Manual.md" target="_blank" rel="noopener">Read online</a></p>
+    <p class="fine">All manual files: <a href="https://github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual" target="_blank" rel="noopener">github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual</a></p>
   </div>
 </section>
 
