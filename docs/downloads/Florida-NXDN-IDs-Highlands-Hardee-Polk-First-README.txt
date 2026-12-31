@@ -1,5 +1,9 @@
 Florida NXDN IDs — Highlands / Hardee / Polk first (DM-32UV / MR513 CPS)
+Posted December 31, 2026.
 Generated 2026-12-31 from RadioID.net public NXDN user list, state=Florida.
+ID listings change as people register, move, or update their details,
+so check the posted date before you rely on this list - if it is old,
+names may be missing or out of date.
 
 File: Florida-NXDN-IDs-Highlands-Hardee-Polk-First-DM32.csv
 1,024 contacts, capped at the DM-32UV 1,024-contact limit.
