@@ -200,9 +200,45 @@
   }
   @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
 </style>
+<meta name="theme-color" content="#04150d">
+<link rel="icon" href="assets/mr513-logo.svg" type="image/svg+xml">
+<meta property="og:image" content="https://seanieboie.github.io/DM32-nxdn-p25/assets/mr513-logo.svg">
+<meta name="twitter:card" content="summary">
+
+<style id="mr513-polish">
+/* MR513 professional polish: brand header, clean sticky nav, consistent finish */
+body{max-width:1280px;margin-left:auto;margin-right:auto}
+::selection{background:#2fe07a;color:#04150d}
+header{background:linear-gradient(135deg,rgba(13,74,46,.92),rgba(6,33,23,.96));border:1px solid #1f7a52;border-radius:18px;padding:18px 22px 20px;box-shadow:inset 0 3px 0 #2fe07a,0 14px 34px rgba(0,0,0,.32);margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:13px;flex-basis:100%;min-width:0}
+.brand img{width:52px;height:52px;flex:0 0 auto;border-radius:13px;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.brand-name{font-size:21px;font-weight:900;letter-spacing:.14em;line-height:1}
+.brand-tag{color:#b9d6c6;font-size:13.5px;margin-top:4px;line-height:1.25}
+.brand .fork{margin-left:auto;border:1.5px solid #2fe07a;border-radius:999px;padding:6px 12px;background:rgba(4,21,13,.55);font-size:14px}
+header>h1{margin-top:14px}
+header>.fork{display:none}
+.subtitle{max-width:76ch}
+nav.tabs{position:sticky;top:10px;z-index:20;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:8px;margin:0 0 20px;background:rgba(4,25,16,.92);border:1px solid #175c3d;border-radius:999px;box-shadow:0 10px 26px rgba(0,0,0,.30);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);scrollbar-width:thin}
+nav.tabs a{flex:0 0 auto;padding:9px 15px;font-size:14.5px;border-color:transparent;background:transparent;white-space:nowrap}
+nav.tabs a:hover{background:#0b3d27;border-color:#1f7a52}
+nav.tabs a[aria-current="page"]{background:#2fe07a;color:#04150d;border-color:#2fe07a}
+.card{border-radius:16px;box-shadow:0 10px 26px rgba(0,0,0,.24)}
+footer{border-top:1px solid #175c3d;padding-top:16px}
+@media(max-width:640px){
+ body{padding-top:14px}
+ header{padding:15px 16px 17px;border-radius:16px}
+ .brand img{width:44px;height:44px}
+ .brand-name{font-size:18px}.brand-tag{font-size:12.5px}
+ .brand .fork{font-size:12px;padding:5px 9px}
+ nav.tabs{top:6px;border-radius:16px;margin-bottom:16px}
+ nav.tabs a{padding:9px 12px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){nav.tabs{backdrop-filter:none}}
+</style>
 </head>
 <body>
 <header>
+  <div class="brand"><img src="assets/mr513-logo.svg" alt="MR513 logo" width="52" height="52"><div><div class="brand-name">MR513</div><div class="brand-tag">Open-source firmware for DM-32UV and other radios</div></div><div class="fork">Fork version: MR513 V2.0</div></div>
   <h1>MR513</h1>
   <div class="fork">Fork version: MR513 V2.0</div>
   <p class="subtitle"><b>MR513 is open-source firmware for the Baofeng DM-32UV and other radios.</b> DM-32UV is ready now; the other radios below are beta or watch only, labeled honestly with no fake downloads. Choose your radio first, then use the section you need. Source code: <a href="https://github.com/Seanieboie/DM32-nxdn-p25" target="_blank" rel="noopener">DM-32UV on GitHub</a> · <a href="https://github.com/Seanieboie/RadioFoundry" target="_blank" rel="noopener">other radios on GitHub</a>.</p>
