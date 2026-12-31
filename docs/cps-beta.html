@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MR513 CPS Beta — All Radios</title>
+<link rel="icon" href="assets/mr513-logo.svg">
+<meta name="theme-color" content="#052417">
+<!--
+  Standalone selector prototype. It does NOT connect to any radio.
+  Source of truth: radio-registry.json beside this file. The DATA array
+  below is an embedded copy so this page also works opened as file://
+  (fetch of a local JSON is blocked there). test-registry.py checks the
+  two agree on models, status, and write locks. Keep them in sync.
+  DM-32UV links the existing cps.html — this shell must not break it.
+-->
+<style>
+  :root{--bg:#052417;--panel:#0a3a24;--panel2:#0d4a2e;--line:#1d7a4a;--text:#fff;--muted:#bfe6d2;--accent:#35d07f;--amber:#ffc857;--red:#ff7a6b}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 system-ui,Segoe UI,Arial,sans-serif}
+  header,main{max-width:1080px;margin:0 auto;padding:20px}
+  h1{margin:0 0 4px;font-size:30px} h2{margin:0 0 10px;font-size:22px}
+  .sub{color:var(--muted);margin:0}
+  .warn{border:2px solid var(--amber);border-radius:12px;padding:12px 16px;margin:16px 0;background:#3a2c05}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px;margin:16px 0}
+  .card{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:14px;text-align:left;color:var(--text);cursor:pointer;font:inherit;width:100%}
+  .card:hover,.card:focus-visible{border-color:var(--accent);outline:none}
+  .card[aria-pressed="true"]{background:var(--panel2);border-color:var(--accent);box-shadow:0 0 0 2px var(--accent) inset}
+  .card b{display:block;font-size:18px}
+  .badge{display:inline-block;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;letter-spacing:.04em;margin-top:8px}
+  .ready{background:var(--accent);color:#03240f}.beta{background:var(--amber);color:#3a2c05}
+  .lock{display:block;color:var(--muted);font-size:13px;margin-top:6px}
+  section.panel{background:var(--panel);border:2px solid var(--line);border-radius:14px;padding:18px;margin:16px 0}
+  label{display:block;margin:14px 0 4px;font-weight:600}
+  select,input[type="text"]{width:100%;padding:10px;border-radius:8px;border:2px solid var(--line);background:#04200f;color:var(--text);font:inherit}
+  .check{display:flex;gap:10px;align-items:flex-start;margin:16px 0;font-weight:600}
+  .check input{width:22px;height:22px;flex:none;margin-top:2px}
+  .actions{display:flex;flex-wrap:wrap;gap:12px;margin-top:18px}
+  .btn{display:inline-block;border-radius:10px;padding:12px 18px;font-weight:700;border:2px solid var(--accent);background:var(--accent);color:#03240f;text-decoration:none;font:inherit;cursor:pointer}
+  .btn[aria-disabled="true"]{background:#234434;border-color:#3c5c4a;color:#9db8a9;pointer-events:none}
+  button.btn:disabled{background:#3a1512;border-color:#7a352c;color:var(--red);cursor:not-allowed}
+  button.btn.read:disabled{background:#234434;border-color:#3c5c4a;color:#cfe8da}
+  .muted{color:var(--muted)} ul{margin:6px 0;padding-left:22px}
+  code{background:#04200f;padding:1px 6px;border-radius:6px}
+</style>
+</head>
+<body>
+<header>
+  <p><a href="index.html" style="color:#35d07f;font-weight:700;text-decoration:none">← MR513 home</a> · <a href="program.html" style="color:#35d07f;font-weight:700;text-decoration:none">Program DM-32UV</a> · <a href="cps.html" style="color:#35d07f;font-weight:700;text-decoration:none">Web CPS (DM-32UV only)</a></p>
+  <h1><img src="assets/mr513-logo.svg" alt="" width="44" height="44" style="vertical-align:-10px;border-radius:10px"> MR513 CPS — All Radios (Beta)</h1>
+  <p class="sub">Beta selector — test page. Pick the exact radio first — model, variant, and backup gates come before any READ or WRITE.</p>
+  <div class="warn"><strong>Plain truth:</strong> only the <strong>Baofeng DM-32UV</strong> CPS is READY today, in the existing <code>cps.html</code>. Every other radio here is <strong>BETA — READ-ONLY / WRITE-DISABLED</strong>: this beta page does not connect to them, and WRITE stays disabled until that exact model/variant is verified on a real radio.</div>
+</header>
+<main>
+  <div class="grid" id="grid" role="group" aria-label="Choose your exact radio"></div>
+  <section class="panel" id="detail" aria-live="polite"></section>
+  <p class="muted">Backup-first, always: save a full backup of the radio before any change, and keep it somewhere safe. A green compile is not on-radio proof.</p>
+</main>
+<script>
+const DATA = [
+ {id:"baofeng-dm-32uv",name:"Baofeng DM-32UV",model:"DM-32UV",status:"READY",write:true,href:"cps.html",
+  variants:["DM-32UV"],
+  gates:[{prompt:"Exact model on the label (not DM-36, DM-1801 Pro, or another model)",options:["DM-32UV"]}],
+  protocol:"Existing MR513 DM32 CPS (Web Serial) in cps.html.",
+  notes:"Use the existing DM32 CPS. This shell must not replace or break it."},
+ {id:"tyt-md-uv380",name:"TYT MD-UV380",model:"MD-UV380",status:"BETA",write:false,
+  variants:["MD-UV380 5W","MD-UV380 10W (Plus)","MD-UV390 5W","MD-UV390 10W (Plus)","Retevis RT3S"],
+  gates:[{prompt:"Exact model on the label (never an MD-380 single-band radio)",options:["MD-UV380","MD-UV390","Retevis RT3S"]},
+         {prompt:"Power variant from label/factory version ('Plus' alone does not prove 10W)",options:["5W","10W"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"Sean's test radio on record is the 5W MD-UV380; 10W and sibling models are separate gates."},
+ {id:"baofeng-dm-1701",name:"Baofeng DM-1701",model:"DM-1701",status:"BETA",write:false,
+  variants:["DM-1701","Retevis RT84"],
+  gates:[{prompt:"Exact model on the label",options:["DM-1701","Retevis RT84"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",notes:"No test radio on record."},
+ {id:"tyt-md-380",name:"TYT MD-380",model:"MD-380",status:"BETA",write:false,
+  variants:["MD-380 UHF","MD-380 VHF","MD-390 UHF","MD-390 VHF","Retevis RT3 UHF","Retevis RT3 VHF"],
+  gates:[{prompt:"Exact model on the label (never a dual-band MD-UV380)",options:["MD-380","MD-390","Retevis RT3"]},
+         {prompt:"Single band of this radio, from the label — VHF and UHF are never interchangeable",options:["UHF","VHF"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"Wrong-model flashing already bit once (MD-380 kit on MD-UV380, 2026-12-16)."},
+ {id:"anytone-at-d578uv",name:"AnyTone AT-D578UV",model:"AT-D578UV",status:"BETA",write:false,
+  variants:["AT-D578UV GD","AT-D578UV AT","AT-D578UV PRO GD","AT-D578UV PRO AT","AT-D578UV PLUS GD","AT-D578UV PLUS AT"],
+  gates:[{prompt:"Exact model on the label",options:["AT-D578UV","AT-D578UV PRO","AT-D578UV PLUS"]},
+         {prompt:"CPU generation (check GD_Ver / factory info): GD to mid-2022, AT from mid-2022 — never guess",options:["GD","AT"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"MR513 stage 1 compiled green for Sean's older GD radio; flashing/CPS round-trip unconfirmed. Upstream still in development."},
+ {id:"baofeng-dm-1801-pro",name:"Baofeng DM-1801 Pro",model:"DM-1801 Pro",status:"BETA",write:false,
+  variants:["DM-1801 Pro"],
+  gates:[{prompt:"Label says DM-1801 Pro — not the old DM-1801 (2018-2021), DM-1801 v2, or DR-1801UV",options:["DM-1801 Pro"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"Mono 128x64; upstream VHF TX and VOX open. No test radio on record."},
+ {id:"radioddity-db25-d",name:"Radioddity DB25-D PRO",model:"DB25-D PRO",status:"BETA",write:false,
+  variants:["DB25-D PRO","DB25-D older FD6818 batch","Kydera CDR-300UV"],
+  gates:[{prompt:"Exact model on the label (not Retevis RT73 — still open upstream)",options:["DB25-D PRO","Kydera CDR-300UV"]},
+         {prompt:"Batch: current PRO, or older FD6818 batch (runs upstream image untested)",options:["DB25-D PRO batch","Older FD6818 batch","Unknown — stop"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",notes:"Mobile. No test radio on record."},
+ {id:"tyt-md-9600",name:"TYT MD-9600",model:"MD-9600",status:"BETA",write:false,
+  variants:["MD-9600 V1","MD-9600 V2","MD-9600 V3","MD-9600 V4","MD-9600 V4A","MD-9600 V5","Retevis RT90"],
+  gates:[{prompt:"Exact model on the label",options:["MD-9600","Retevis RT90"]},
+         {prompt:"Board revision: V1-V3 proven upstream; V4 not run on a radio upstream; V4A/V5 DMR TX dropout report",options:["V1","V2","V3","V4","V4A","V5","Unknown — stop"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"Mobile, mono 128x64. Back up calibration too — factory calibration cannot be remade. No test radio on record."},
+ {id:"retevis-rt10",name:"Retevis RT10",model:"RT10",status:"BETA",write:false,
+  variants:["RT10 902-928 MHz"],
+  gates:[{prompt:"Label says RT10, 902-928 MHz — headless, no screen/keypad, so the label check is the gate",options:["RT10 902-928 MHz"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"Headless — CPS is the only UI, so backup-first and exact-model gates are critical. No test radio on record."},
+ {id:"radioddity-gd-88",name:"Radioddity GD-88",model:"GD-88",status:"BETA",write:false,
+  variants:["GD-88","Kydera DR-880UV"],
+  gates:[{prompt:"Exact model on the label",options:["GD-88","Kydera DR-880UV"]},
+         {prompt:"Which SoC/image: A (main/display) or B (second receiver) — never cross-flash A/B",options:["SoC A","SoC B","Unknown — stop"]}],
+  protocol:"unknown — not yet verified in MR513 CPS.",
+  notes:"Upstream in development; power levels unchecked upstream. Dual HR_C7000. No test radio on record."}
+];
+const grid = document.getElementById('grid'), detail = document.getElementById('detail');
+let current = null;
+DATA.forEach(r => {
+  const b = document.createElement('button');
+  b.className = 'card'; b.type = 'button'; b.setAttribute('aria-pressed','false'); b.dataset.id = r.id;
+  b.innerHTML = `<b>${r.name}</b><span class="badge ${r.status==='READY'?'ready':'beta'}">${r.status}${r.status==='BETA'?' — READ-ONLY':''}</span>` +
+    `<span class="lock">${r.write ? 'READ + WRITE in existing cps.html' : 'WRITE — DISABLED until verified'}</span>`;
+  b.onclick = () => select(r);
+  grid.appendChild(b);
+});
+function select(r){
+  current = r;
+  document.querySelectorAll('.card').forEach(c => c.setAttribute('aria-pressed', String(c.dataset.id===r.id)));
+  const gates = r.gates.map((g,i) =>
+    `<label for="gate-${i}">${g.prompt}</label>
+     <select id="gate-${i}" class="gate"><option value="">— choose —</option>${g.options.map(o=>`<option>${o}</option>`).join('')}</select>`).join('');
+  detail.innerHTML = `
+    <h2>${r.name} <span class="badge ${r.status==='READY'?'ready':'beta'}">${r.status}${r.status==='BETA'?' — READ-ONLY / WRITE-DISABLED':''}</span></h2>
+    <p class="muted">Variants covered by this gate set: ${r.variants.join(' · ')}</p>
+    <p><strong>Protocol:</strong> ${r.protocol}</p>
+    <p>${r.notes}</p>
+    ${gates}
+    <label for="confirm">Type the exact model from your radio's label to confirm: <code>${r.model}</code></label>
+    <input type="text" id="confirm" autocomplete="off" placeholder="${r.model}">
+    <label class="check"><input type="checkbox" id="backup">
+      <span>Backup-first: I will READ and save a full backup of this radio before making any change, and keep that file safe.</span></label>
+    <div class="actions" id="actions"></div>
+    <p class="muted" id="hint"></p>`;
+  const actions = document.getElementById('actions'), hint = document.getElementById('hint');
+  if (r.write) {
+    actions.innerHTML = `<a class="btn" id="go" href="${r.href}" aria-disabled="true">Open DM-32UV CPS (cps.html) →</a>`;
+    hint.textContent = 'Answer every gate, type the exact model, and tick backup-first to enable the link. READ first inside the CPS; do not WRITE until the backup checks out.';
+  } else {
+    // Beta: both buttons are hard-disabled in this prototype. WRITE is
+    // never enabled by gates/checkboxes — only by on-radio verification
+    // recorded in radio-registry.json (write_enabled stays false).
+    actions.innerHTML =
+      `<button class="btn read" type="button" disabled>READ — not yet implemented (protocol unknown)</button>
+       <button class="btn" type="button" disabled>WRITE — DISABLED until verified</button>`;
+    hint.textContent = 'WRITE unlocks only after: protocol identified for this exact model/variant, a real READ backup saved and re-opened, codeplug round-trip checked, and a WRITE + READ-back test on a named radio that still boots and operates.';
+  }
+  detail.querySelectorAll('select,input').forEach(el => el.addEventListener('input', refresh));
+  refresh();
+}
+function refresh(){
+  const go = document.getElementById('go');
+  if (!go || !current) return;
+  const gatesOk = [...detail.querySelectorAll('.gate')].every(s => s.value && !s.value.includes('Unknown'));
+  const typed = document.getElementById('confirm').value.trim() === current.model;
+  const backup = document.getElementById('backup').checked;
+  go.setAttribute('aria-disabled', String(!(gatesOk && typed && backup)));
+}
+select(DATA[0]);
+</script>
+</body>
+</html>

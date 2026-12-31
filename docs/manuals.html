@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MR513 Radio Manuals</title>
-<meta name="description" content="MR513 manuals by exact radio: DM-32UV, MD-UV380, DM-1701, MD-380, AT-D578UV.">
+<meta name="description" content="MR513 manuals by exact radio: DM-32UV and every beta radio — MD-UV380, DM-1701, MD-380, DM-1801 Pro, DB25-D PRO, MD-9600, RT10, AT-D578UV, GD-88.">
 <style>
   :root{
     --bg:#04150d; --bg2:#062117; --card:#0a2e1f; --card2:#0d3826;
@@ -153,16 +153,84 @@
   .page-intro{color:var(--muted);max-width:1000px;margin:0 0 18px;font-size:16.5px}
   .manual-grid{display:grid;grid-template-columns:1fr 1fr;gap:18px;align-items:start}
   @media(max-width:820px){.manual-grid{grid-template-columns:1fr}}
+
+  /* Polish Dec 31, 2026: design, screenshots, mobile */
+  body>*{max-width:1280px;margin-left:auto;margin-right:auto}
+  img{max-width:100%}
+  .card,.hub-card,.radio-card{box-shadow:0 10px 28px rgba(0,0,0,.28)}
+  .hub-card,.shot{transition:border-color .15s ease,transform .15s ease}
+  .hub-card:hover,.shot:hover{border-color:var(--green);transform:translateY(-2px)}
+  .btn{min-height:44px;text-align:center;margin:4px 6px 4px 0;vertical-align:middle}
+  .hub{grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr))}
+  .radio-grid{grid-template-columns:repeat(auto-fill,minmax(min(280px,100%),1fr))}
+  .shots{grid-template-columns:repeat(auto-fit,minmax(min(220px,100%),1fr))}
+  .shot a{display:block;border-radius:8px}
+  .shot img{aspect-ratio:3/4;object-fit:contain;background:#02120a}
+  details.faq{margin:0 0 14px}
+  details.faq summary{cursor:pointer;font-weight:900;color:var(--green);font-size:17px;min-height:44px}
+  details.faq p,details.faq li{color:var(--muted)}
+  .dl-meta{color:var(--muted2);font-size:13px;margin:6px 0 12px}
+  @media(max-width:640px){
+    body{padding:16px 12px 28px}
+    h1{font-size:30px}.subtitle{font-size:15px}.fork{margin-left:0;font-size:15px}
+    nav.tabs{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+    nav.tabs a{padding:11px 8px;text-align:center;font-size:14px;line-height:1.25}
+    .card{padding:14px}.hub-card{padding:16px}
+    .hub-card .btn,.card>p>.btn,details.faq .btn{display:block;width:100%;margin:6px 0}
+    .radio-filter label,.radio-filter label[style]{flex:1 1 100%!important}
+    .radio-filter select{width:100%}
+    .shots{grid-template-columns:1fr 1fr;gap:10px}
+    .shot{padding:8px}.shot figcaption{font-size:12px;padding:8px 0 0}
+    .radio-pic img{height:120px}
+    .steps{padding-left:20px}
+  }
+  @media(prefers-reduced-motion:reduce){*{transition:none!important;scroll-behavior:auto!important}}
+</style>
+<meta name="theme-color" content="#04150d">
+<link rel="icon" href="assets/mr513-logo.svg" type="image/svg+xml">
+<meta property="og:image" content="https://seanieboie.github.io/DM32-nxdn-p25/assets/mr513-logo.svg">
+<meta name="twitter:card" content="summary">
+
+<style id="mr513-polish">
+/* MR513 professional polish: brand header, clean sticky nav, consistent finish */
+body{max-width:1280px;margin-left:auto;margin-right:auto}
+::selection{background:#2fe07a;color:#04150d}
+header{background:linear-gradient(135deg,rgba(13,74,46,.92),rgba(6,33,23,.96));border:1px solid #1f7a52;border-radius:18px;padding:18px 22px 20px;box-shadow:inset 0 3px 0 #2fe07a,0 14px 34px rgba(0,0,0,.32);margin-bottom:14px}
+.brand{display:flex;align-items:center;gap:13px;flex-basis:100%;min-width:0}
+.brand img{width:52px;height:52px;flex:0 0 auto;border-radius:13px;box-shadow:0 6px 16px rgba(0,0,0,.35)}
+.brand-name{font-size:21px;font-weight:900;letter-spacing:.14em;line-height:1}
+.brand-tag{color:#b9d6c6;font-size:13.5px;margin-top:4px;line-height:1.25}
+.brand .fork{margin-left:auto;border:1.5px solid #2fe07a;border-radius:999px;padding:6px 12px;background:rgba(4,21,13,.55);font-size:14px}
+header>h1{margin-top:14px}
+header>.fork{display:none}
+.subtitle{max-width:76ch}
+nav.tabs{position:sticky;top:10px;z-index:20;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;padding:8px;margin:0 0 20px;background:rgba(4,25,16,.92);border:1px solid #175c3d;border-radius:999px;box-shadow:0 10px 26px rgba(0,0,0,.30);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);scrollbar-width:thin}
+nav.tabs a{flex:0 0 auto;padding:9px 15px;font-size:14.5px;border-color:transparent;background:transparent;white-space:nowrap}
+nav.tabs a:hover{background:#0b3d27;border-color:#1f7a52}
+nav.tabs a[aria-current="page"]{background:#2fe07a;color:#04150d;border-color:#2fe07a}
+.card{border-radius:16px;box-shadow:0 10px 26px rgba(0,0,0,.24)}
+footer{border-top:1px solid #175c3d;padding-top:16px}
+@media(max-width:640px){
+ body{padding-top:14px}
+ header{padding:15px 16px 17px;border-radius:16px}
+ .brand img{width:44px;height:44px}
+ .brand-name{font-size:18px}.brand-tag{font-size:12.5px}
+ .brand .fork{font-size:12px;padding:5px 9px}
+ nav.tabs{top:6px;border-radius:16px;margin-bottom:16px}
+ nav.tabs a{padding:9px 12px;font-size:14px}
+}
+@media(prefers-reduced-motion:reduce){nav.tabs{backdrop-filter:none}}
 </style>
 </head>
 <body>
 <header>
+  <div class="brand"><img src="assets/mr513-logo.svg" alt="MR513 logo" width="52" height="52"><div><div class="brand-name">MR513</div><div class="brand-tag">Open-source firmware for DM-32UV and other radios</div></div><div class="fork">Fork version: MR513 V2.0</div></div>
   <h1>Radio manuals</h1>
   <div class="fork">Fork version: MR513 V2.0</div>
   <p class="subtitle">One manual per exact radio — DM-32UV first, then the beta radios.</p>
 </header>
-<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html" aria-current="page">Radio manuals</a><a href="changelog.html">Changelog</a><a href="release.html">Latest release</a></nav>
-<p class="page-intro">Pick your <b>exact</b> radio. The DM-32UV manual covers only the DM-32UV; beta radios with a manual are listed below. Newer beta radios (DM-1801 Pro, DB25-D PRO, MD-9600, RT10, GD-88) compiled green Dec 31, 2026 but have no MR513 manual yet. Planned/watch-only radios have no MR513 manual until a build exists.</p><section class="manual-grid"><div class="card" id="manual" aria-labelledby="h-manual">
+<nav class="tabs" aria-label="MR513 tools"><a href="index.html">Home · Choose radio</a><a href="builder.html">1 · Build firmware (DM-32UV)</a><a href="flash.html">2 · Flash DM-32UV</a><a href="program.html">3 · Program DM-32UV (CPS)</a><a href="cps.html">Web CPS (DM-32UV only)</a><a href="manuals.html" aria-current="page">Radio manuals</a><a href="downloads.html">Downloads</a><a href="help.html">Help</a><a href="search.html">Search</a><a href="videos.html">Videos</a><a href="changelog.html">Changelog</a><a href="release.html">Latest release</a></nav>
+<p class="page-intro">Pick your <b>exact</b> radio. The DM-32UV manual covers only the DM-32UV, and every beta radio below has its own manual. DM-36 cannot compile yet and planned/watch-only radios have no MR513 manual until a build exists.</p><section class="manual-grid"><div class="card" id="manual" aria-labelledby="h-manual">
     <h2 id="h-manual">Radio manuals — pick your exact radio</h2>
     <p><b>DM-32UV manual:</b> for the Baofeng DM-32UV only — buttons, menus, layouts, modes, Tools (APRS, Spectrum, SSTV and more), step by step in plain language.</p>
     <p><a class="btn solid" href="https://raw.githubusercontent.com/Seanieboie/DM32-nxdn-p25/main/manual/DM32-Radio-User-Manual.pdf">DM-32UV manual (PDF)</a>
@@ -172,8 +240,13 @@
     <p><a class="btn" href="manuals/md-uv380.html">MD-UV380 / MD-UV390 / RT3S manual</a>
        <a class="btn" href="manuals/dm-1701.html">DM-1701 / RT84 manual</a>
        <a class="btn" href="manuals/md-380.html">MD-380 / MD-390 / RT3 manual</a>
-       <a class="btn" href="manuals/at-d578uv.html">AT-D578UV manual</a></p>
-    <p class="fine">DM-1801 Pro, DB25-D PRO, MD-9600, RT10, and GD-88 are beta compile-only with no manual yet; DM-36 cannot compile yet (upstream board files missing) and planned/watch-only radios have no MR513 manual — no manual is published until it is written for that exact radio. All DM32 manual files: <a href="https://github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual" target="_blank" rel="noopener">github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual</a></p>
+       <a class="btn" href="manuals/dm-1801-pro.html">DM-1801 Pro manual</a>
+       <a class="btn" href="manuals/db25-d.html">DB25-D PRO / CDR-300UV manual</a>
+       <a class="btn" href="manuals/md-9600.html">MD-9600 / RT90 manual</a>
+       <a class="btn" href="manuals/rt10.html">RT10 manual</a>
+       <a class="btn" href="manuals/at-d578uv.html">AT-D578UV manual</a>
+       <a class="btn" href="manuals/gd-88.html">GD-88 / DR-880UV manual</a></p>
+    <p class="fine">DM-36 cannot compile yet (upstream board files missing) and planned/watch-only radios have no MR513 manual — no manual is published until it is written for that exact radio. Stuck? See <a href="help.html">Help</a> or <a href="downloads.html">Downloads</a>. All DM32 manual files: <a href="https://github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual" target="_blank" rel="noopener">github.com/Seanieboie/DM32-nxdn-p25/tree/main/manual</a></p>
   </div></section>
 <footer>
   MR513 V2.0 · Responsible: Sean WW4EOC · Green size = fits. Your cards, About and TX/RX colors can never be removed.
